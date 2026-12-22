@@ -293,6 +293,22 @@ def test_a_button_in_a_shadow_root_gets_no_click_unless_every_field_is_in_one_an
     assert clicked == []
 
 
+@pytest.mark.parametrize(
+    "outside",
+    [
+        '<form><input type="file" name="cv" style="display: none"></form>',
+        '<input name="q" disabled>',
+        "<select hidden></select>",
+    ],
+    ids=["dropzone", "disabled", "hidden"],
+)
+def test_a_field_outside_shadow_roots_though_not_shown_leaves_their_buttons_alone(outside: str):
+    result, clicked = _submit(_in_shadow(SHADOW_FIELDS + SENT_BY, outside))
+
+    assert result == {"ok": False, "reason": "no_button"}
+    assert clicked == []
+
+
 def test_a_form_outside_shadow_roots_is_sent_by_its_own_submit_beside_a_button_in_one():
     form = _apply('<button type="submit">Postuler</button>')
     result, clicked = _submit(_in_shadow(SHADOW_FIELDS + SENT_BY, form))
@@ -340,6 +356,43 @@ def test_a_confirmation_is_read_as_the_page_shows_it_block_by_block(
             assert sent["ok"] is True
             page.evaluate("(html) => { document.body.innerHTML = html; }", shown)
             return page.evaluate("(before) => isConfirmed('', before)", sent["beforeText"])
+        finally:
+            page.close()
+
+    assert run_in_chromium(_run) is confirmed
+
+
+@pytest.mark.parametrize(
+    ("before", "shown", "confirmed"),
+    [
+        ("", "<h2>Candidature envoyée</h2>", True),
+        ("", "Application submitted", True),
+        ("", '<div style="display: contents"><p>Candidature envoyée</p></div>', True),
+        ("", "<x-wrap><p>Candidature envoyée</p></x-wrap>", True),
+        ("", "<p hidden>Candidature envoyée</p><p>Champ requis</p>", False),
+        ("", '<div hidden>Candidature <b style="display: contents">envoyée</b></div>', False),
+        ("<p>Merci de remplir ce formulaire</p>", "<p>Merci de remplir ce formulaire</p>", False),
+    ],
+    ids=["block", "bare-text", "contents", "nested", "hidden", "hidden-around", "there-before"],
+)
+def test_a_confirmation_shown_in_the_forms_shadow_root_is_read(
+    before: str, shown: str, confirmed: bool
+):
+    script = SEND_JS.read_text(encoding="utf-8").replace("export ", "")  # globals
+
+    def _run(browser: Browser) -> bool:
+        page = browser.new_page()
+        try:
+            page.set_content(f"<body>{_in_shadow(SHADOW_FIELDS + SENT_BY + before)}</body>")
+            page.add_script_tag(content=script)
+            sent = page.evaluate("() => submitForm()")
+            assert sent["ok"] is True
+            replace = "(html) => { document.querySelector('x-form').shadowRoot.innerHTML = html; }"
+            page.evaluate(replace, shown)
+            return page.evaluate(
+                "([text, shadows]) => isConfirmed('', text, null, shadows)",
+                [sent["beforeText"], sent["shadows"]],
+            )
         finally:
             page.close()
 
