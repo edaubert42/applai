@@ -32,6 +32,36 @@ CV_PDF = "cv.pdf"  # likewise, when the profile has cv_sources
 # The date of the CV card LinkedIn selected, as the form_filler reports it.
 CV_DATE: dict[str, Any] = {"type": ["string", "null"], "pattern": r"^\d{4}-\d{2}-\d{2}$"}
 
+# For a file input no tool finds, in a shadow root (SmartRecruiters): the file is uploaded to an
+# input added to the page, then copied, INDEX being the field's place in the list.
+_FILE_INPUTS = """const inputs = [];
+const walk = (root) => root.querySelectorAll("*").forEach((el) => {
+  if (el.matches("input[type=file]") && el.id !== "applai-file") inputs.push(el);
+  if (el.shadowRoot) walk(el.shadowRoot);
+});
+walk(document);
+"""
+LIST_FILE_INPUTS = f"""{_FILE_INPUTS}const added = document.createElement("input");
+Object.assign(added, {{type: "file", id: "applai-file", ariaLabel: "applai file", multiple: true}});
+document.body.prepend(added);
+const around = (el) => {{
+  const blocks = [];
+  for (let at = el; at; at = at.parentElement ?? at.getRootNode().host) blocks.push(at);
+  return blocks;
+}};
+inputs.map((el, i) => {{ // the text of the largest block that holds no other file input
+  const others = new Set(inputs.filter((one) => one !== el).flatMap(around));
+  const own = around(el).filter((block) => !others.has(block));
+  return i + ": " + own.at(-1).innerText.trim().slice(0, 200);
+}}).join(" ## ");"""
+COPY_FILES = f"""{_FILE_INPUTS}const added = document.getElementById("applai-file");
+const files = new DataTransfer();
+for (const file of added.files) files.items.add(file);
+added.remove();
+inputs[INDEX].files = files.files;
+for (const type of ["input", "change"])
+  inputs[INDEX].dispatchEvent(new Event(type, {{bubbles: true, composed: true}}));"""
+
 
 def easy_apply(form_url: str | None, offer_url: str) -> bool:
     """Whether the form opens from a LinkedIn offer, whose site keeps the CVs it was sent."""
