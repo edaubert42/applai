@@ -86,6 +86,37 @@ def test_a_photo_field_is_neither_the_cv_nor_the_cover_letters_field(tmp_path: P
     assert [drafted_fields(form)[1] for form in forms] == [None, None, None]  # no letter takes it
 
 
+def _attached_by_code(tmp_path: Path, form: list[dict[str, Any]]) -> list[tuple[int, Any]]:
+    _photo(tmp_path)
+    actions = by_code(form, {}, load_profile(tmp_path), True, photo=True)
+    return [(a.field, a.value) for a in actions if a.kind == "attach"]
+
+
+@pytest.mark.parametrize(
+    "label",
+    [
+        "Chargez une photo de profil",
+        "Photo de profil",
+        "Profile image",
+        "Upload your profile picture",
+    ],
+)
+def test_a_profile_photo_field_gets_the_photo_never_the_cover_letter(tmp_path: Path, label: str):
+    form = [NAME, {**PHOTO, "label": label}, CV]
+
+    assert drafted_fields(form)[1] is None
+    assert _attached_by_code(tmp_path, form) == [(1, "photo"), (2, "cv")]
+
+
+@pytest.mark.parametrize("label", ["Pièce d'identité avec photo", "Image du projet"])
+def test_a_file_field_that_only_mentions_a_photo_never_gets_the_candidates_photo(
+    tmp_path: Path, label: str
+):
+    form = [NAME, {**PHOTO, "label": label}, CV]
+
+    assert _attached_by_code(tmp_path, form) == [(2, "cv")]
+
+
 def test_a_photo_field_without_the_photo_file_is_left_unfilled_with_a_reason_and_the_fill_goes_on(
     tmp_path: Path, engine: Engine
 ):

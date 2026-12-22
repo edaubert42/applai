@@ -30,7 +30,11 @@ POSTAL_CODE = re.compile(r"\b(code postal|postal code|zip code|zip|postcode)\b")
 COUNTRY = re.compile(r"^((votre|your) )?(pays|country)( de residence| of residence)?$")
 _LETTER = re.compile(r"\b(cover letter|lettre de motivation|motivation letter)\b")
 CV_LABEL = re.compile(r"\b(cv|resume|curriculum)\b")  # a file field for the CV
-_PHOTO = re.compile(r"^((votre|your) )?(photo|picture)\b")  # a file field for the candidate's photo
+# A file field for the candidate's photo; one that only mentions a photo (an ID card's) is not.
+_PHOTO = re.compile(
+    r"^((votre|your) )?(photo|picture)\b"
+    r"|\b(photo|image) de profil\b|\bprofile (photo|picture|image)\b"
+)
 # A file field that names another document: it never takes the cover letter.
 _OTHER_DOCUMENT = re.compile(r"\b(portfolio|diplomes?|diplomas?|releves? de notes|transcripts?)\b")
 _MESSAGE = re.compile(r"\bmessage\b")
@@ -124,8 +128,8 @@ def shared_file(fields: Fields) -> int | None:
 
 
 def is_photo(field: dict[str, Any]) -> bool:
-    """Whether a field is a file field asking for the candidate's photo (« Photo », « Picture »):
-    Filling attaches cv/photo.jpg there, and it is neither the CV's nor the letter's."""
+    """Whether a field is a file field asking for the candidate's photo (« Photo », « Profile
+    image »): Filling attaches cv/photo.jpg there, and it is neither the CV's nor the letter's."""
     return field["type"] == "file" and bool(_PHOTO.search(fold(field["label"])))
 
 
