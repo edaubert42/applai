@@ -27,7 +27,7 @@ test("isConfirmed ignores pre-existing text, and detects new confirmation text o
 
 async function sendFormsWith(
   sends,
-  { tabs = [{ id: 7, url: LEVER, status: "complete", windowId: 1, groupId: -1 }], groups = [], submit = { ok: true, beforeText: "Form" }, tabAfter, confirmedAfter = true, postStatus = 204, pending = new Map(), stored = {}, storeFails = false, sending = { now: false }, shown = null } = {},
+  { tabs = [{ id: 7, url: LEVER, status: "complete", windowId: 1, groupId: -1 }], groups = [], submit = { ok: true, beforeText: "Form", url: LEVER }, tabAfter, confirmedAfter = true, postStatus = 204, pending = new Map(), stored = {}, storeFails = false, sending = { now: false }, shown = null } = {},
 ) {
   // What readForm finds in the tab before the send: its fields, an Error, or "hang" (never answers).
   const read = (args) => calls.push(["read", args]) && (shown === "hang" ? new Promise(() => {}) : shown instanceof Error ? Promise.reject(shown) : [{ result: shown }]);

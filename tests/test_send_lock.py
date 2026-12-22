@@ -95,8 +95,9 @@ def test_final_validation_lifts_the_lock_and_the_send_authorization_is_served_to
     assert done.status_code == 204
     assert client.get("/api/browser/locks").json() == []
     assert client.get(f"/api/browser/locks/{app_id}").json()["status"] == "lifted"
-    to_send = [{"application_id": app_id, "url": FORM, "tab_id": TAB}]
-    assert client.get("/api/browser/sends").json() == to_send
+    assert client.get("/api/browser/sends").json() == [
+        {"application_id": app_id, "url": FORM, "tab_id": TAB, "labels": []}
+    ]
     assert _lock(client, app_id) == 409  # a lifted application's agent takes no lock again
 
 

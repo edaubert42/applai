@@ -87,7 +87,7 @@ from applai.texts.capture import MAX_FIELDS, MAX_LABEL, MAX_TEXT
 from applai.texts.choice_picker import RULES, base_answers, choosing, json_object, pick_schema
 from applai.texts.draft.answer import COVER_LETTER
 from applai.texts.draft.fields import STREET
-from applai.texts.form_reader import CHROME_NOT_CONNECTED, UNREADABLE
+from applai.texts.form_reader import CHROME_NOT_CONNECTED, OPEN_LISTS, UNREADABLE
 from applai.trace import UNEXPECTED
 from applai.watch.scan import Clock
 
@@ -188,7 +188,9 @@ when the page marks it required; options, the choices of a select, radio or chec
 written, else []; multiple, for a file field only, true when it takes several files; page, the
 number of its page, the form's first page being 1; error, only for such an entry's field: the
 page's error, as written, on whatever page it is. [] when you met none. Invent no field.
-
+"""
+    + OPEN_LISTS
+    + """
 choices, only when you received choices: under each choice field's number, options, the
 options you pick, copied exactly from its options (at most one for a select or a radio), and
 """
