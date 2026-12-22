@@ -33,34 +33,46 @@ CV_PDF = "cv.pdf"  # likewise, when the profile has cv_sources
 CV_DATE: dict[str, Any] = {"type": ["string", "null"], "pattern": r"^\d{4}-\d{2}-\d{2}$"}
 
 # For a file input no tool finds, in a shadow root (SmartRecruiters): the file is uploaded to an
-# input added to the page, then copied, INDEX being the field's place in the list.
-_FILE_INPUTS = """const inputs = [];
+# input added to the page, then copied, INDEX being the field's place in the list. Without a file
+# uploaded, the field keeps what it holds.
+_FILE_INPUTS = """(() => {
+const inputs = [], added = document.getElementById("applai-file");
 const walk = (root) => root.querySelectorAll("*").forEach((el) => {
-  if (el.matches("input[type=file]") && el.id !== "applai-file") inputs.push(el);
+  if (el.matches("input[type=file]") && el !== added) inputs.push(el);
   if (el.shadowRoot) walk(el.shadowRoot);
 });
 walk(document);
+added?.remove();
 """
-LIST_FILE_INPUTS = f"""{_FILE_INPUTS}const added = document.createElement("input");
-Object.assign(added, {{type: "file", id: "applai-file", ariaLabel: "applai file", multiple: true}});
-document.body.prepend(added);
+LIST_FILE_INPUTS = f"""{_FILE_INPUTS}const file = document.createElement("input");
+Object.assign(file, {{type: "file", id: "applai-file", ariaLabel: "applai file", multiple: true}});
+document.body.prepend(file);
 const around = (el) => {{
   const blocks = [];
   for (let at = el; at; at = at.parentElement ?? at.getRootNode().host) blocks.push(at);
   return blocks;
 }};
-inputs.map((el, i) => {{ // the text of the largest block that holds no other file input
+const textOf = (node) => {{ // through slots and shadow roots
+  if (node.nodeType === Node.TEXT_NODE) return node.data;
+  if (["style", "script"].includes(node.localName)) return "";
+  const slotted = node.localName === "slot" ? node.assignedNodes() : [];
+  const inside = slotted.length ? slotted : (node.shadowRoot ?? node).childNodes;
+  return [...inside].map(textOf).join(" ");
+}};
+return inputs.map((el, i) => {{ // the text of the largest block that holds no other file input
   const others = new Set(inputs.filter((one) => one !== el).flatMap(around));
-  const own = around(el).filter((block) => !others.has(block));
-  return i + ": " + own.at(-1).innerText.trim().slice(0, 200);
-}}).join(" ## ");"""
-COPY_FILES = f"""{_FILE_INPUTS}const added = document.getElementById("applai-file");
+  const own = around(el).filter((block) => !others.has(block)).at(-1);
+  return i + ": " + textOf(own).replace(/\\s+/g, " ").trim().slice(0, 200);
+}}).join(" ## ");
+}})();"""
+COPY_FILES = f"""{_FILE_INPUTS}if (!added?.files.length) return "no file uploaded";
 const files = new DataTransfer();
 for (const file of added.files) files.items.add(file);
-added.remove();
 inputs[INDEX].files = files.files;
 for (const type of ["input", "change"])
-  inputs[INDEX].dispatchEvent(new Event(type, {{bubbles: true, composed: true}}));"""
+  inputs[INDEX].dispatchEvent(new Event(type, {{bubbles: true, composed: true}}));
+return "copied";
+}})();"""
 
 
 def easy_apply(form_url: str | None, offer_url: str) -> bool:

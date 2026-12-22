@@ -145,7 +145,8 @@ it is one of them. Your pick on a choice field is its action: "choose" the optio
    run SCRIPT A below with javascript_tool: it lists the page's file inputs, each with the text
    around it, and adds one labeled "applai file". Find that one, upload the file to it, then run
    SCRIPT B with INDEX replaced by the number of the field's own input, and check that the page
-   shows the file's name under the field. When it does not, the field is "not_found".
+   shows the file's name under the field. After an upload that failed, run SCRIPT B all the same:
+   it only removes the added input. When the page does not show the name, the field is "not_found".
    After each upload, look for an entry the site opened itself, still in edit mode with a
    required field in error (a section it filled from the CV, as « Experience »): cancel it
    (« Cancel », « Annuler »); when it stays listed without its required field, delete it: its
