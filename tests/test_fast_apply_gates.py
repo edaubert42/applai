@@ -86,7 +86,9 @@ def test_a_clean_fast_apply_application_passes_its_gates_and_the_extension_sends
     filled_in_chrome(engine, data_dir, application_id, FILLED, CLEAN)
     with fast_apply_client(data_dir) as client:
         sends = client.get("/api/browser/sends", headers=EXTENSION).json()
-        assert sends == [{"application_id": application_id, "url": FORM, "tab_id": TAB}]
+        assert [(s["application_id"], s["url"], s["tab_id"]) for s in sends] == [
+            (application_id, FORM, TAB)
+        ]
         assert client.post(f"/api/browser/sends/{application_id}",
                            headers=EXTENSION).status_code == 204  # fmt: skip
 

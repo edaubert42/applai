@@ -218,7 +218,9 @@ def test_a_failed_send_is_listed_with_its_error_until_the_send_is_authorized_aga
         [row] = _board(client)["waiting"]
         assert row["send_error"] is None
         queued = client.get("/api/browser/sends", headers=extension).json()
-        assert queued == [{"application_id": application_id, "url": form, "tab_id": None}]
+        assert queued == [
+            {"application_id": application_id, "url": form, "tab_id": None, "labels": []}
+        ]
 
 
 def test_a_row_carries_its_offers_logo_as_the_review_cards_do(engine: Engine, client: TestClient):
