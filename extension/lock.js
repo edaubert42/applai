@@ -15,7 +15,8 @@
 // cancels events, preloads forms.js, and reads fields on next-page controls, sends and pagehide.
 // Classic script, no import: Chrome runs it in the extension's own world, out of the page's reach.
 (() => {
-  const lock = (globalThis.applaiSendLock ??= { state: "unknown", asks: 0, installed: false, readForm: null, loading: false, hosts: [] });
+  const lock = (globalThis.applaiSendLock ??= { state: "unknown", asks: 0, late: document.readyState !== "loading", installed: false, readForm: null, loading: false, hosts: [] });
+  const LIFTED = "applai-lock-lifted";
   const loadForms = () => {
     if (lock.readForm || lock.loading) return;
     lock.loading = true;
@@ -36,6 +37,7 @@
         lock.hosts = Array.isArray(answer?.hosts) ? answer.hosts.filter((host) => typeof host === "string") : [];
         lock.copilot = answer?.copilot === true;
         if (lock.state === "reads") loadForms();
+        if (lock.late && lock.state !== "locked") window.dispatchEvent(new Event(LIFTED));
       }, () => { if (lock.asks === asked) lock.state = "locked"; });
     } catch { if (lock.asks === asked) lock.state = "locked"; }
   };
@@ -147,11 +149,10 @@
     "touchstart", "touchend", "keydown", "keypress", "keyup"];
   for (const type of EVENTS) window.addEventListener(type, guard, { capture: true, passive: false });
   // Reloading the extension leaves the lock of the one before in the page, cut off from any worker:
-  // it would cancel the authorized send for ever. It goes off when another, now on, takes over (or
-  // unlockPage says the tab is lifted). As a page loads there is none, and the page is told nothing.
-  const TAKEN = "applai-lock-taken";
-  if (document.readyState !== "loading") window.dispatchEvent(new Event(TAKEN));
-  window.addEventListener(TAKEN, () => {
+  // it would cancel the authorized send for ever. It goes off when the new extension says the tab is
+  // no longer locked (LIFTED, or unlockPage), and not before: it runs ahead of the page's own
+  // handlers, the new lock after them. Only a lock put on a page already loaded says so (late).
+  window.addEventListener(LIFTED, () => {
     if (!chrome.runtime?.id) [lock.asks, lock.state] = [lock.asks + 1, "free"];
   });
   ask();

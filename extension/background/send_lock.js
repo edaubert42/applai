@@ -185,7 +185,7 @@ export async function syncLocks(fetch = globalThis.fetch, browser = globalThis.c
 export function unlockPage() {
   const lock = globalThis.applaiSendLock;
   if (lock) [lock.asks, lock.state] = [lock.asks + 1, "free"];
-  globalThis.dispatchEvent?.(new Event("applai-lock-taken"));
+  globalThis.dispatchEvent?.(new Event("applai-lock-lifted"));
 }
 
 // lock.js's question: whether the sender's tab is locked (and reads for copilot), with the hosts a

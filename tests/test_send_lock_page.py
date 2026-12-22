@@ -419,6 +419,24 @@ def test_a_reloaded_extension_s_lock_takes_over_the_one_left_in_the_page():
     assert _after_a_reload("undefined", lambda run, _: run("lock.js")) == 0
 
 
+def test_until_the_tab_is_lifted_the_lock_left_there_still_runs_before_the_page_s_own_handlers():
+    send = "addEventListener('click', () => fetch('/apply/send', {method: 'POST'}), true)"
+
+    def locked_again(run: Callable[[str], None], page: Page) -> None:
+        page.evaluate(send)  # on the page before the new lock, which it would outrun
+        run("lock.js")
+
+    assert _after_a_reload("undefined", locked_again) == 0
+
+
+def test_a_copilot_tab_ready_for_the_candidate_is_theirs_to_send_after_a_reload():
+    def reads(run: Callable[[str], None], _: Page) -> None:
+        run("chrome.runtime.sendMessage = async () => ({locked: true, reads: true});")
+        run("lock.js")
+
+    assert _after_a_reload("undefined", reads) == 1
+
+
 def test_a_lock_lifted_before_the_reloaded_extension_locked_again_lets_the_send_through():
     assert _after_a_reload("undefined", lambda run, _: run("unlockPage")) == 1
 
