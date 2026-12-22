@@ -36,7 +36,7 @@ from applai.text import fold, has_words
 from applai.texts.choice_picker import json_object, picks
 
 AGENT = "filling"
-FILLING_MODEL = "claude-sonnet-5-5"  # pinned, as the bench measures one version
+FILLING_MODEL = "claude-sonnet-5-6"  # pinned, as the bench measures one version
 FILLING_EFFORT: Effort = "medium"
 
 _YEAR = re.compile(r"\b[0-9]{4}\b")

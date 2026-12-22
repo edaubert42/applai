@@ -196,7 +196,7 @@ def test_a_linkedin_page_with_no_link_runs_the_form_reader_in_chrome_once_with_i
     [spec] = [spec for spec in backend.specs if spec.name == "form_reader"]
     [hook] = backend.hooks
     assert (stopped.status_code, again.status_code) == (204, 409)
-    assert (spec.model, spec.effort) == ("claude-sonnet-5-5", "medium")
+    assert (spec.model, spec.effort) == ("claude-sonnet-5-6", "medium")
     assert json.loads(spec.input)["form_url"] is None  # the offer's page, and its « Postuler »
     host = "www.linkedin.com"
     assert (hook["state"]["hosts"], hook["state"]["application_id"]) == ([host], application_id)

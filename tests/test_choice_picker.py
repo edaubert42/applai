@@ -74,7 +74,7 @@ def test_each_pick_is_a_choose_action_of_the_plan_and_kept_with_what_it_rests_on
 
     [spec] = [spec for spec in backend.specs if spec.name == "choice_picker"]
     sent, profile = json.loads(spec.input), load_profile(tmp_path)
-    assert (spec.model, spec.effort) == ("claude-sonnet-5-5", "medium")
+    assert (spec.model, spec.effort) == ("claude-sonnet-5-6", "medium")
     assert sent["choices"] == [7, 8, 9]
     assert sent["fields"] == [{"field": i, **_as_read(CHOOSING[i])} for i in (7, 8, 9)]
     assert sent["facts"] == [{"id": f.id, "text": f.text} for f in prompt_facts(profile)]

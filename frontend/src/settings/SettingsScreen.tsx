@@ -65,7 +65,7 @@ export default function SettingsScreen() {
             aria-current={name === section ? "true" : undefined}
             onClick={() => setSection(name)}
             className={`min-h-11 cursor-pointer rounded-block px-4 text-left font-medium focus-visible:outline-2 focus-visible:outline-link ${
-              name === section ? "bg-primary text-on-primary hover:brightness-90" : "text-muted hover:text-text"
+              name === section ? "blue-pill hover:brightness-90" : "text-muted hover:text-text"
             }`}
           >
             {t(`settings.section.${name}`)}
@@ -314,7 +314,7 @@ function Choice<T extends string>({
             aria-pressed={option.value === value}
             onClick={() => onChange(option.value)}
             className={`inline-flex min-h-11 items-center gap-2 rounded-pill px-5 font-medium focus-visible:outline-2 focus-visible:outline-link ${
-              option.value === value ? "bg-primary text-on-primary" : "text-muted hover:text-text"
+              option.value === value ? "blue-pill" : "text-muted hover:text-text"
             }`}
           >
             {option.icon}

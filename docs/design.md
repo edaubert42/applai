@@ -6,21 +6,36 @@ The validated mockup, written down. The tokens live in `frontend/src/shared/lib/
 
 | Token | Dark | Light | Use |
 |---|---|---|---|
-| `background` | `#1C1D22` | `#F6F7F9` | page |
-| `surface` | `#26282F` | `#FFFFFF` | header, cards |
-| `raised` | `#2C2F37` | `#EEF0F3` | navigation track, hover |
-| `border` | `#3D414B` | `#D5D8DE` | card and header borders |
-| `outline` | `#4A4E58` | `#B4B9C2` | button outlines |
-| `text` | `#E8EAED` | `#1C1D22` | body text |
-| `muted` | `#9AA0A6` | `#5A5F66` | secondary text |
-| `primary` / `on-primary` | `#1A73E8` / `#FFFFFF` | same | current pill, main action |
-| `link` | `#7DB3FF` | `#1557B0` | links, focus ring |
-| `plus` on `plus-bg`, `plus-border` | `#7EE2A0` on `#1D2E24`, `#2E7D46` | `#1E6B3A` on `#E3F5EA`, `#7EC99A` | a point in the offer's favour |
-| `minus` on `minus-bg`, `minus-border` | `#FF9A92` on `#33201F`, `#A3403B` | `#A8322C` on `#FCE9E7`, `#E8A39D` | a point against |
-| `unknown` on `unknown-bg`, `unknown-border` | `#FFC857` on `#1C1D22`, `#9A6B12` | `#7A5200` on `#FFF6E0`, `#E0B24F` | a doubt |
-| `status-green`, `status-orange`, `status-red` | `#4ADE80`, `#FFC857`, `#FF6B61` | `#22A55A`, `#F29D12`, `#E0443C` | a service's light in Réglages, never text |
+| `background` | `#0F1014` | `#EDF2FB` | page |
+| `surface` | `#1D2029` | `#FFFFFF` | header, cards |
+| `raised` | `#292D3A` | `#E3EBF9` | navigation track, hover |
+| `border` | `#444B5E` | `#BFCDE6` | card and header borders, the score ring's track |
+| `outline` | `#5E677D` | `#8FA3C7` | button outlines |
+| `text` | `#FFFFFF` | `#0F1014` | body text |
+| `muted` | `#B3BAC8` | `#4A5468` | secondary text |
+| `primary` / `on-primary` | `#0A6CFF` / `#FFFFFF` | same | current pill, main action |
+| `link` | `#7CB8FF` | `#0650C4` | links, focus ring |
+| `plus` on `plus-bg`, `plus-border` | `#5CF598` on `#083D20`, `#1FC662` | `#075F2C` on `#C9F7DA`, `#1FC662` | a point in the offer's favour |
+| `minus` on `minus-bg`, `minus-border` | `#FFA199` on `#561512`, `#FF5246` | `#A3180F` on `#FFDAD6`, `#FF5246` | a point against |
+| `unknown` on `unknown-bg`, `unknown-border` | `#FFCB3D` on `#0F1014`, `#D99A1C` | `#6E4A00` on `#FFF0C2`, `#F0A900` | a doubt |
+| `status-green`, `status-orange`, `status-red` | `#2BE07A`, `#FFCB3D`, `#FF6B61` | `#1FC662`, `#F0A900`, `#E0443C` | a service's light in Réglages, the score ring, the Glassdoor stars; never text |
+| `score` | `#2E86FF` | `#0A6CFF` | the score ring from 75 |
+| `selected` | `#14264A` | `#FFFFFF` | the selected offer's row |
 
-The light theme keeps the dark theme's hues. Every text token reaches 4.5:1 on each background it is drawn on, in both themes; `frontend/src/shared/lib/theme.test.ts` checks it.
+The light theme keeps the dark theme's hues. Every text token reaches 4.5:1 on each background it is drawn on, in both themes; `frontend/src/shared/lib/theme.test.ts` checks it. The extension's `popup.css` copies the dark theme's values.
+
+**Score**: a ring filled to the score, the number in its middle in `text`, on a `border` track, its inside transparent. `score` from 75, `status-green` from 65, `status-orange` from 55, `muted` below. 72 px in a card's header, 52 px in a row and a compact header.
+
+**Gradient, glow and shadow** (`frontend/src/index.css`), a slight glow at night and a slight blue shadow by day:
+
+| Where | Dark | Light |
+|---|---|---|
+| Blue pill (the current choice, the main action), background | `linear-gradient(#0A6CFF, #0056D6)` | same |
+| Blue pill, shadow; none when disabled | `inset 0 1px 0 #7CB8FF55, 0 2px 8px -3px #0A6CFF66` | `0 3px 8px -4px #0A6CFF66` |
+| Selected offer's row | `0 0 0 2px #4C9BFF, 0 0 22px -6px #0A6CFF80` | `0 0 0 2px #0A6CFF, 0 8px 22px -12px #0A6CFF66` |
+| Score ring | `drop-shadow(0 0 5px <ring colour at 35 %>)` | none |
+| Pour, Contre | `0 0 26px -14px` in `plus-border`, `minus-border` | none |
+| Other rows of À revoir, the offer's card, the scan bar | none | `0 8px 26px -16px #1A56B066` |
 
 - Font: Figtree, self-hosted (`@fontsource-variable/figtree`), never from a CDN.
 - Radius: pills `999px` (`rounded-pill`), cards `32px` (`rounded-card`), blocks `20px` (`rounded-block`).
@@ -43,9 +58,9 @@ From top to bottom, in a `max-width` column on `background`:
 
 - **Scan status bar**, a `surface` block (`rounded-block`): a dot (green after a clean scan, red after one with errors), the last scan's time, the number of new offers, the next scan's time and the LinkedIn reads left today; the errors in `minus`, with a link when the fix is the candidate's (reconnect the mailbox). On the right, the pill button "Chercher les offres": outlined and disabled with the time left ("dans 18 min") after a clean scan, `primary` and enabled otherwise.
 - **Views**: three pill tabs on a `surface` track, the current one in `primary`, each with its count ("À revoir · 7", "Plus tard · 2", "Écartées · 23"); on the right, the sort: "Par date" (newest first, the default) or "Par score".
-- **Rows** (À revoir): a column of rows at the left, 420 px wide, and the selected offer's card in a panel at the right (below the rows on a phone); the screen is at most 1400 px wide. An offer is a row on `surface` (`rounded-block`, 12 px apart): the logo or initials (40 px); the company as a small uppercase `link` eyebrow, followed by its Glassdoor rating (a star and « 4,3 » in `unknown`) when one was read; the title; under it the source's logo, the offer's age in `muted` and the contract type as a small pill; the score as a `primary` pill. The first row is selected (a `link` ring) and its card shows in the panel; opening an offer does not move the list. A click on a row, or ↑/↓, selects it and the panel follows. A decision removes the row and selects the next one (the one above when it was the last). → is Intéressé and ← opens "Pas intéressé" inside the panel; ↓ moves to the next offer and is no longer Plus tard, which keeps its button. With no offer left the panel says "Aucune offre ici." Under the rows, in `muted`: "Clavier : ↑ ↓ choisir une offre · → intéressé · ← pas intéressé · 1 à 9 pour la raison".
+- **Rows** (À revoir): a column of rows at the left, 420 px wide, and the selected offer's card in a panel at the right (below the rows on a phone); the screen is at most 1400 px wide. An offer is a row on `surface` (`rounded-block`, 12 px apart): the logo or initials (40 px); the company as a small uppercase `link` eyebrow, followed by its Glassdoor rating (a star in `status-orange` and « 4,3 » in `unknown`) when one was read; the title; under it the source's logo, the offer's age in `muted` and the contract type as a small pill; the score ring. The first row is selected (on `selected`, also when hovered) and its card shows in the panel; opening an offer does not move the list. A click on a row, or ↑/↓, selects it and the panel follows. A decision removes the row and selects the next one (the one above when it was the last). → is Intéressé and ← opens "Pas intéressé" inside the panel; ↓ moves to the next offer and is no longer Plus tard, which keeps its button. With no offer left the panel says "Aucune offre ici." Under the rows, in `muted`: "Clavier : ↑ ↓ choisir une offre · → intéressé · ← pas intéressé · 1 à 9 pour la raison".
 - **Cards**: the card in the panel of À revoir (sticky, no taller than the screen: its decision buttons stay at the bottom while the rest scrolls), and every card of Plus tard, which keeps its one scrolling column, 28 px apart. A card is a `surface` block (`rounded-card`, 28 px padding) holding, 22 px apart:
-  - a **header frame** on `raised` with a `border` line (radius 22 px): the logo, or the company's initials on a pastel square (56 px, radius 16 px); above the job title (24 px, semibold), the company as an uppercase `link` eyebrow (13 px) and, after a thin `outline` line, its Glassdoor rating: five stars in `unknown` on `outline`, each filled to its share of the rating, the rating and « Glassdoor » in `muted`, the whole a link to the company's page; the score on the right, a `primary` pill. Under them the tags as small pills on `background`, each with its mark and the colours of its kind: `+` in `plus`, `−` in `minus`, `?` in `unknown`. Last line, in `muted`, led by the source's logo: "Vue dans une alerte WTTJ, il y a 2 jours · Voir l'offre d'origine" (a link).
+  - a **header frame** on `raised` with a `border` line (radius 22 px): the logo, or the company's initials on a pastel square (56 px, radius 16 px); above the job title (24 px, semibold), the company as an uppercase `link` eyebrow (13 px) and, after a thin `outline` line, its Glassdoor rating: five stars in `status-orange` on `outline`, each filled to its share of the rating, the rating and « Glassdoor » in `muted`, the whole a link to the company's page; the score ring on the right. Under them the tags as small pills on `background`, each with its mark and the colours of its kind: `+` in `plus`, `−` in `minus`, `?` in `unknown`. Last line, in `muted`, led by the source's logo: "Vue dans une alerte WTTJ, il y a 2 jours · Voir l'offre d'origine" (a link).
   - **L'entreprise**: an uppercase `muted` label (13 px), then a paragraph.
   - **La mission**: the same label, then a bulleted list.
   - **Pour** and **Contre** side by side, each `flex: 1 1 280px` so they stack on a phone: Pour on `plus-bg` with a `plus-border` line, title "+ Pour" in `plus`; Contre on `minus-bg` with a `minus-border` line, title "− Contre" in `minus`, each point led by its mark (`−` in `minus`, `?` in `unknown`).

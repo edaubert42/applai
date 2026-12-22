@@ -94,7 +94,7 @@ export default function DeclinePanel<R extends Reason | DropReason>({
             onClick={() => toggle(reason)}
             className={`${action} flex cursor-pointer items-center gap-2 border ${
               chosen.includes(reason)
-                ? "border-primary bg-primary text-on-primary hover:brightness-90"
+                ? "blue-pill border-primary hover:brightness-90"
                 : "border-outline hover:bg-raised"
             }`}
           >
@@ -130,7 +130,7 @@ export default function DeclinePanel<R extends Reason | DropReason>({
           disabled={ordered.length === 0}
           aria-describedby={ordered.length === 0 ? hintId : undefined}
           onClick={() => onSave(ordered, note.trim())}
-          className={`${action} enabled:cursor-pointer disabled:cursor-not-allowed bg-primary text-on-primary enabled:hover:brightness-90 disabled:bg-raised disabled:text-muted`}
+          className={`${action} enabled:cursor-pointer disabled:cursor-not-allowed blue-pill enabled:hover:brightness-90 disabled:bg-raised disabled:text-muted`}
         >
           {t("decline.save")}
         </button>

@@ -396,25 +396,6 @@ describe("the list of offers", () => {
     expect(document.querySelector("[data-wide]")).toBeNull();
   });
 
-  it("shows the score as its number alone, in a pill coloured from blue for the best to grey for the lowest", async () => {
-    const offers = [
-      aCard({ id: 1, title: "Excellente", company: "Acme", logo: null, score: 75 }),
-      aCard({ id: 2, title: "Bonne", company: "Globex", logo: null, score: 74 }),
-      aCard({ id: 3, title: "Moyenne", company: "Initech", logo: null, score: 55 }),
-      aCard({ id: 4, title: "Faible", company: "Umbrella", logo: null, score: 54 }),
-    ];
-    await openScreen(reviewRoutes({ to_review: offers }), false);
-    const pill = (title: RegExp) => rowOf(title).querySelector<HTMLElement>("[data-score]")!;
-
-    expect(pill(/Excellente/).className).toMatch(/\bbg-primary\b/);
-    expect(pill(/Bonne/).className).toMatch(/bg-\[#188038\]/);
-    expect(pill(/Moyenne/).className).toMatch(/bg-\[#B06000\]/);
-    expect(pill(/Faible/).className).toMatch(/bg-\[#5F6368\]/);
-    expect(pill(/Excellente/).querySelector("[aria-hidden]")?.textContent).toBe("75");
-    expect(within(pill(/Excellente/)).getByText(fill(fr["card.score"], { n: 75 }))).toBeTruthy();
-    expect(within(screen.getByRole("article")).getByText(fill(fr["card.score"], { n: 75 }))).toBeTruthy();
-  });
-
   it("folds the offer's text behind a « Lire l’offre » button with a chevron, not the browser's triangle", async () => {
     await openScreen(reviewRoutes({ to_review: [aCard(), bob] }), false);
     const summary = within(screen.getByRole("article")).getByText(fr["card.readOffer"]).closest("summary")!;

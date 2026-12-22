@@ -4,10 +4,10 @@ a copilot application's before the candidate's send, which it never holds back (
 review_form() compares what is sent against the offer, validated facts (ADR 0008), checked and
 base answers (applai.form.choice_answers.held): the filled fields, and the CV and cover letter
 attached. What code flags in them is applai.form.review.problems'. No tools, never sends
-(ADR 0003). A form filled again is reviewed again, from reviewed (applai.api.browser). A reviewed
-form whose letter's slot holds no letter drafted, on a page the form_filler met past those read,
-moves back to form_captured: Drafting writes the letter, the page's own answers gate plans the
-fill again.
+(ADR 0003). A form filled again is reviewed again, from reviewed (applai.api.browser). A page the
+form_filler met past those read, with a required field or the letter's slot, joins the form
+reviewed (applai.form.unread_fields), which moves back to form_captured: Drafting drafts that page,
+its own answers gate plans the fill again.
 """
 
 from collections.abc import Callable
@@ -19,6 +19,7 @@ from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
 from applai.agents import AgentError, AgentRunner
+from applai.database import hold_write_lock
 from applai.form.choice_answers import held
 from applai.form.review import agent
 from applai.form.review.problems import (
@@ -27,12 +28,13 @@ from applai.form.review.problems import (
     code_problems,
     merged_fields,
 )
+from applai.form.unread_fields import join, joining
 from applai.models import Application, DraftAnswer, Offer
 from applai.offers.triage import prompt_facts
 from applai.orchestrator import SENT_STATES, Actor, ApplicationState, move
 from applai.profile import Profile
 from applai.texts.draft.answer import COVER_LETTER, AnswerStatus
-from applai.texts.draft.fields import drafted_fields, last_page, page_range
+from applai.texts.draft.fields import drafted_fields
 from applai.texts.drafting import Draft
 from applai.texts.pdf.cv_source import CvError
 from applai.watch.scan import Clock
@@ -65,8 +67,9 @@ def review_form(
     model's. gate, if handed in, runs in the same transaction, at the time clock gives; one that
     raises rolls it back and is kept as the error. An application copilot took stays filled,
     its send the candidate's click (ADR 0016): its problems warn in the extension's window, and
-    are kept when they come after the send. A letter left to a later page moves the application
-    back to form_captured, and draft, if handed in, drafts it. Nothing else follows (ADR 0018)."""
+    are kept when they come after the send. A later page to answer joins the form, reviewed with
+    it, and moves the application back to form_captured, in that same transaction; draft, if
+    handed in, then drafts it. Nothing else follows (ADR 0018)."""
     with Session(database) as session:
         app = session.get_one(Application, application_id)
         if app.state not in (ApplicationState.FILLED, ApplicationState.REVIEWED):
@@ -77,7 +80,9 @@ def review_form(
             DraftAnswer.application_id == application_id,
             DraftAnswer.status.in_([AnswerStatus.ACCEPTED, AnswerStatus.EDITED]),
         ).order_by(DraftAnswer.field_index))  # fmt: skip
-        fields = merged_fields(app.fields_to_fill, app.filled_fields, app.fill_plan)
+        page = joining(app)
+        form = [*app.fields_to_fill, *page]
+        fields = merged_fields(form, app.filled_fields, app.fill_plan)
         answers: list[dict[str, Any]] = [{"field_index": a.field_index, "kind": a.kind,
                                           "label": a.label, "text": a.edited_text or a.text}
                                          for a in checked]  # fmt: skip
@@ -94,7 +99,7 @@ def review_form(
             "filled_fields": [f.model_dump(exclude={"drafted", "asked"}) for f in fields],
         }  # fmt: skip
         offer_id, cv_headline, choices = offer.id, app.cv_headline, app.fill_choices
-        unread, letter_at = app.unread_fields, drafted_fields(app.fields_to_fill)[1]
+        unread, letter_at = app.unread_fields or [], drafted_fields(form)[1]
         sent_offer = (offer.company, offer.title, offer.description, offer.contract, offer.url)
         letter = next((a["text"] for a in answers if a["kind"] == COVER_LETTER), None)
         language, cv_date = app.copilot_language, app.fill_cv_date
@@ -104,7 +109,7 @@ def review_form(
                                language)  # fmt: skip
         payload["attachments"] = attached
         found = code_problems(fields, answers, attached, profile.cv_sources is not None, choices,
-                              cv_date, unread, letter_at)  # fmt: skip
+                              cv_date, [f for f in unread if f not in page], letter_at)  # fmt: skip
         problems, run_id = agent.run(runner, database, offer_id, application_id, payload, found)
     except Exception as error:
         _record(database, application_id, reviewed, error)
@@ -112,39 +117,28 @@ def review_form(
 
     try:
         with Session(database) as session, session.begin():
+            hold_write_lock(session)  # a fill again stored meanwhile is read, not replaced
             app = session.get_one(Application, application_id)
             if _fill(app) != reviewed:
                 raise ReviewError(f"Application {application_id} moved while being reviewed.")
             app.review_problems = [p.model_dump() for p in problems]
             app.review_agent_run_id, app.review_error = run_id, None
-            letter_page = False
             if app.copilot_at is None:
                 if app.state == ApplicationState.FILLED:
                     move(session, app, ApplicationState.REVIEWED, Actor.REVIEW)
-                if letter_page := _no_letter(session, app, letter_at):
+                if page:
+                    join(app)
                     move(session, app, ApplicationState.FORM_CAPTURED, Actor.FORM_CAPTURE)
-                    app.fill_plan = app.fill_again_at = None  # planned again at the page's gate
+                    # planned again at the page's gate; a fill again asked meanwhile ends
+                    app.fill_plan = app.fill_again_at = app.fill_error = None
                 elif gate is not None:
                     gate(session, app, clock().astimezone(UTC).replace(tzinfo=None))
     except Exception as error:  # rolled back: the application stays where the fill left it
         _record(database, application_id, reviewed, error)
         raise
-    if letter_page and draft is not None:
+    if page and draft is not None:
         draft(database, data_dir, runner, application_id)
     return problems
-
-
-def _no_letter(session: Session, app: Application, letter_at: int | None) -> bool:
-    """Whether the form has a slot for the letter and no letter is drafted: its page is one the
-    form_filler met past those read (applai.form.form_filler): the form's last page, the second
-    at least. A form read at once, or whose slot is on an earlier page, is none."""
-    fields = app.fields_to_fill
-    page = last_page(fields)
-    if letter_at is None or page is None or page < 2 or letter_at not in page_range(fields, page):
-        return False
-    letter = select(DraftAnswer.id).where(DraftAnswer.application_id == app.id,
-                                          DraftAnswer.kind == COVER_LETTER)  # fmt: skip
-    return session.scalar(letter.limit(1)) is None
 
 
 def _fill(app: Application) -> tuple[Any, ...]:

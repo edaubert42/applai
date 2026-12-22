@@ -1,4 +1,5 @@
-"""CLAUDE.md's rules on tests: what a change to a state, or a reader of page text, must cover."""
+"""CLAUDE.md's rules on tests: what a change to a state, to a form-page matcher or to a reader of
+page text must cover."""
 
 from pathlib import Path
 
@@ -18,6 +19,28 @@ def _state_rule() -> str:
 
 def _page_text_rule() -> str:
     return _rule("form page's text")
+
+
+def _matcher_rule() -> str:
+    return _rule("click or tick on a form page")
+
+
+def test_a_change_to_what_is_clicked_or_ticked_tests_each_near_miss():
+    rule = _matcher_rule()
+    assert "tests each one through the public interface" in rule
+    for near_miss in (
+        "a refusal or unrelated sentence with the same words",
+        "another kind of send control",
+        "a neighbouring button",
+        "several matching controls with none named",
+    ):
+        assert near_miss in rule
+
+
+def test_when_unsure_the_control_is_left_alone_and_nothing_reads_as_success():
+    rule = _matcher_rule()
+    assert "When unsure, the code leaves the control alone" in rule
+    assert "the result does not read as success" in rule
 
 
 def test_the_rule_names_retry_reopen_restart_and_the_lock_as_paths_to_test():
