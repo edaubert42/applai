@@ -19,7 +19,7 @@ again, in its new tab.
 A report the lock refuses raises Refused, with the HTTP status the route answers.
 """
 
-from collections.abc import Collection, Mapping
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
@@ -72,6 +72,17 @@ class ReaderTab:
 type ReaderTabs = dict[int, ReaderTab]  # by application, kept by the app (app.state.reader_tabs)
 
 
+@dataclass
+class GroupTab:
+    """The blank tab of a copilot agent's group, as its hook reported it for this run."""
+
+    tab_id: int
+    taken: bool = False  # the extension was given it: it moves the candidate's tab there
+
+
+type GroupTabs = dict[int, GroupTab]  # by application (app.state.copilot_group_tabs)
+
+
 class LockFailure(LockedTab):
     reason: Literal["left_site"] | None = None  # copilot: the tab left the lock's hosts
 
@@ -79,6 +90,7 @@ class LockFailure(LockedTab):
 class LockStatus(BaseModel):
     status: Literal["pending", "set", "failed", "lifted"]
     tab_id: int | None
+    group_taken: Literal[True] | None = None  # copilot: the extension was given the agent's group
     # Lifted and sent or dropped: the extension closes the tab, if still on these hosts.
     ended: Literal[True] | None = None
     hosts: list[str] | None = None
@@ -134,12 +146,19 @@ def _allowed_hosts(session: Session, app: Application) -> list[str] | None:
         return None
 
 
+def _take(group: GroupTab | None) -> int | None:
+    if group is None:
+        return None
+    group.taken = True
+    return group.tab_id
+
+
 def locks(
-    session: Session, group_tabs: Mapping[int, int], working: Collection[int], readers: ReaderTabs
+    session: Session, group_tabs: GroupTabs, working: Collection[int], readers: ReaderTabs
 ) -> list[Lock]:
     """The agents' tabs the extension locks against sending, below final validation, then those
-    of readers. group_tabs: the blank tab of each copilot agent's group, by application; working:
-    the applications an agent that works in a copilot tab runs on."""
+    of readers. group_tabs: the blank tab of each copilot agent's group, taken once listed here;
+    working: the applications an agent that works in a copilot tab runs on."""
     tabs = {i: tab for i, tab in list(readers.items()) if tab.tab_id is not None}
     again = session.scalars(select(Application).where(Application.id.in_(list(tabs))))
     rows = session.scalars(
@@ -153,7 +172,7 @@ def locks(
             tab_id=a.lock_tab,
             set=a.lock_set_at is not None,
             send=_send_mode(a),
-            group_tab_id=group_tabs.get(a.id) if a.copilot_tab_id is not None else None,
+            group_tab_id=_take(group_tabs.get(a.id)) if a.copilot_tab_id is not None else None,
             hosts=_hosts(session, a, working),
             allowed_hosts=_allowed_hosts(session, a),
             working=_working(a, working) or None,
@@ -173,10 +192,13 @@ def locks(
     ]
 
 
-def status(session: Session, application_id: int, readers: ReaderTabs) -> LockStatus:
-    """Whether the tab its agent works in is locked yet, its lock failed, or final validation
-    lifted it; once sent or dropped, ended, with the hosts its agents were held to (none when its
-    URL is not a web page's)."""
+def status(
+    session: Session, application_id: int, readers: ReaderTabs, group_tabs: GroupTabs
+) -> LockStatus:
+    """Whether the tab its agent works in is locked yet (group_taken: the extension was given its
+    copilot agent's group too), its lock failed, or final validation lifted it; once sent or
+    dropped, ended, with the hosts its agents were held to (none when its URL is not a web
+    page's)."""
     app = session.get(Application, application_id)
     if app is None or app.user_id != LOCAL_USER_ID:
         raise Refused(404, "no such application")
@@ -190,7 +212,10 @@ def status(session: Session, application_id: int, readers: ReaderTabs) -> LockSt
     if app.fill_error in (LOCK_FAILED, TAB_LEFT):
         return LockStatus(status="failed", tab_id=None)
     status = "set" if app.lock_set_at is not None else "pending"
-    return LockStatus(status=status, tab_id=app.lock_tab)
+    lock = LockStatus(status=status, tab_id=app.lock_tab)
+    if (group := group_tabs.get(application_id)) is not None and group.taken:
+        lock.group_taken = True
+    return lock
 
 
 def assign_tab(app: Application, tab_id: int) -> None:
