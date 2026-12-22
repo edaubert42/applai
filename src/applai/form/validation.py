@@ -260,9 +260,9 @@ def mark_sent(session: Session, user_id: int, application_id: int) -> Label:
     )  # fmt: skip
 
 
-def to_send(session: Session, user_id: int) -> list[tuple[int, str]]:
-    """The id and form URL of each validated application with an active send authorization
-    and a form URL (ADR 0003)."""
+def to_send(session: Session, user_id: int) -> list[tuple[int, str, int | None]]:
+    """The id, form URL and tab of each validated application with an active send authorization
+    and a form URL (ADR 0003). The tab is the last fill's, the form checked; none once it closed."""
     rows = session.scalars(
         select(Application)
         .where(
@@ -273,7 +273,7 @@ def to_send(session: Session, user_id: int) -> list[tuple[int, str]]:
         )
         .order_by(Application.id)
     )
-    return [(app.id, app.form_url) for app in rows if app.form_url]
+    return [(app.id, app.form_url, app.send_tab) for app in rows if app.form_url]
 
 
 def _waiting_send(session: Session, user_id: int, application_id: int) -> Application:

@@ -76,7 +76,7 @@ async function opened(infos?: (Reply | Promise<Reply>)[]) {
 test("with rows of the three groups, the screen lists each under its group, by its French label", async () => {
   const tab = await opened();
   const headings = [...tab.view.querySelectorAll("h2")].map((h) => h.textContent);
-  expect(headings).toEqual(["Mes infos", "Contact", "Réponses de base", "Cette candidature"]);
+  expect(headings).toEqual(["Mes infos", "Contact", "Candidature", "Cette candidature"]);
   const text = tab.view.textContent ?? "";
   for (const label of ["Prénom", "E-mail", "Code postal", "linkedin", "availability", "Prétentions", "Titre du CV"]) expect(text).toContain(label);
   expect(text).toContain("camille.martin@example.org");

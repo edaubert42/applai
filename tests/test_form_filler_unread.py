@@ -12,6 +12,7 @@ from chrome_filling import (
     CV_NAME,
     FILLED,
     LOCALES,
+    TAB,
     ask_for_fills,
     checked_application,
     fill_client,
@@ -156,7 +157,7 @@ def test_a_fill_with_no_unread_field_behaves_as_today(tmp_path: Path, engine: En
     assert (application.filled_fields, application.unread_fields) == (FILLED, [])
     assert (application.state, application.fast_apply_stopped) == ("validated", None)
     assert review["problems"] == []
-    assert sends == [{"application_id": application_id, "url": FORM}]
+    assert sends == [{"application_id": application_id, "url": FORM, "tab_id": TAB}]
 
 
 def test_an_entry_the_site_left_in_error_blocks_the_review_and_the_form_gate_even_with_a_note(

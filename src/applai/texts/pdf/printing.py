@@ -41,13 +41,23 @@ class CvChecks:
 
     @property
     def problems(self) -> list[str]:
-        found: list[str] = []
+        return [english for _, english in self._failed()]
+
+    @property
+    def codes(self) -> list[str]:
+        """problems as message codes, which the screens word in the candidate's language."""
+        return [code for code, _ in self._failed()]
+
+    def _failed(self) -> list[tuple[str, str]]:
+        found: list[tuple[str, str]] = []
         if self.pages != 1:
-            found.append(f"{self.pages} pages, expected 1")
+            found.append((f"cv_pages:{self.pages}", f"{self.pages} pages, expected 1"))
         if self.title_lines > 1:
-            found.append(f"the title line takes {self.title_lines} lines, expected 1")
+            english = f"the title line takes {self.title_lines} lines, expected 1"
+            found.append((f"cv_title_lines:{self.title_lines}", english))
         if self.dashes:
-            found.append(f"{self.dashes} em or en dash found (U+2014, U+2013)")
+            english = f"{self.dashes} em or en dash found (U+2014, U+2013)"
+            found.append((f"cv_dashes:{self.dashes}", english))
         return found
 
 

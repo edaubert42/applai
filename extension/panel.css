@@ -1,4 +1,5 @@
 /* The side panel (panel.js): the window's look (popup.css), as wide as Chrome draws the panel. */
+:root { color-scheme: dark; }
 body { width: auto; }
 .answers, .todo { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .state { visibility: hidden; }
@@ -31,48 +32,63 @@ button.answer {
   text-align: left;
 }
 button.answer.picked { border-color: var(--primary); }
-.ask { display: flex; flex-direction: column; gap: 8px; padding: 10px 4px 0; }
-.ask label { display: flex; flex-direction: column; gap: 4px; color: var(--muted); font-size: 12px; }
-.ask label.keep { flex-direction: row; align-items: center; gap: 8px; }
-
-.changes { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
-.changes li { padding: 8px 14px; border: 1px solid var(--border); border-radius: 16px; background: var(--surface); }
+.files .open { display: block; width: 100%; min-height: 0; padding: 0; overflow: hidden; border-radius: 0; background: none; color: var(--text); font-weight: 500; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
 .file > .note { grid-column: 1 / -1; } /* under the file's name, across the row */
-button.open { display: block; width: 100%; min-height: 0; padding: 0; overflow: hidden; border: 0; border-radius: 0; background: none; color: var(--link); font-weight: 500; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
 
-.ask textarea, textarea.intro, input.title {
-  padding: 8px;
-  border: 1px solid var(--outline);
-  border-radius: 12px;
-  background: var(--raised);
-  color: var(--text);
-  font: inherit;
-  resize: vertical;
-}
-.head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; }
-.preview { width: 100%; height: calc(100vh - 170px); min-height: 320px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); } /* the room left under the header */
+/* The other screens: their own top in place of applAI's, and what they are made of. */
+main:has(.head) > header { display: none; }
+.head { display: flex; align-items: center; gap: 12px; min-height: 28px; }
+.head h2 { flex: 1; min-width: 0; margin: 0; color: var(--text); font-size: 15px; font-weight: 600; letter-spacing: 0; text-transform: none; overflow-wrap: anywhere; }
+button.back { flex: none; min-height: 0; padding: 4px 0; background: none; color: var(--link); }
+.box { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border: 1px solid var(--outline); border-radius: 14px; background: var(--raised); }
+.box:focus-within, .send:focus-within { border-color: var(--link); }
+.box > :is(input, textarea), .send textarea { width: 100%; padding: 0; border: 0; outline: none; background: none; color: var(--text); font: inherit; resize: vertical; }
+.box .line { display: flex; align-items: baseline; justify-content: space-between; }
+.box .note { font-size: 11px; text-align: left; }
+.box .back { padding: 0; font-size: 11px; }
+.actions { align-items: center; margin-top: 0; }
+.actions > * { min-height: 36px; }
+.actions .start { min-height: 36px; padding: 0 18px; }
+.actions a.voir { display: inline-flex; align-items: center; padding: 0 14px; }
+.changes { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+
+.ask { display: flex; flex-direction: column; gap: 10px; }
+.ask label:not(.box) { display: flex; flex-direction: column; gap: 6px; color: var(--muted); font-size: 12px; }
+.ask label.box { color: var(--muted); font-size: 11px; }
+.ask label.box textarea { font-size: 13px; }
+.ask label.keep { flex-direction: row; align-items: center; gap: 8px; }
+.ask label:not(.box) > textarea, .card textarea { width: 100%; padding: 8px 10px; border: 1px solid var(--outline); border-radius: 10px; background: var(--raised); color: var(--text); font: inherit; font-size: 13px; resize: vertical; }
+input[type="checkbox"] { width: 16px; height: 16px; margin: 0; accent-color: var(--primary); }
+.preview { width: 100%; height: calc(100vh - 190px); min-height: 280px; border: 0; border-radius: 6px; background: var(--surface); } /* the room left on the screen */
+.preview:has(~ .box) { height: 300px; } /* the CV's: its title and intro stay in sight */
 .text, .current p { white-space: pre-wrap; }
-.shown { display: flex; align-items: flex-start; gap: 8px; }
-.current { flex: 1; }
-.current p { margin: 0 0 10px; font-size: 14px; line-height: 1.6; }
-button.copy { padding: 4px; border: 0; background: none; color: var(--muted); cursor: pointer; }
-.meta { display: flex; justify-content: space-between; margin: 0; }
-.send { display: flex; align-items: flex-end; gap: 8px; }
-.send textarea { flex: 1; }
-.entry { margin: 14px 0 0; padding: 0; list-style: none; }
-.infos h2 { margin-bottom: 6px; }
-.infos-rows { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
-.entry button.answer { position: relative; }
-.entry button.answer::after { position: absolute; top: 50%; right: 14px; transform: translateY(-50%); }
-.entry button.answer { font-weight: 500; }
-.entry .note, .info .note { display: block; margin: 0; font-size: 11px; font-weight: 400; text-align: left; }
-.infos-rows li { display: flex; align-items: center; gap: 8px; padding: 8px 10px 8px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
-.infos-rows button.copy { padding: 6px; border: 1px solid var(--border); border-radius: 8px; }
-.infos-rows button.copy:has([data-icon="check"]) { border-color: var(--primary); color: var(--primary); }
-.info { display: flex; flex: 1; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
-input[type="search"] { width: 100%; padding: 8px 12px; border: 1px solid var(--outline); border-radius: 12px; background: var(--raised); color: var(--text); font: inherit; box-sizing: border-box; }
+.current.box { padding: 14px 16px; border-color: var(--border); background: var(--surface); }
+.current p { margin: 0; font-size: 14px; line-height: 1.6; }
+.current.box p + p { margin-top: 6px; }
+.card { padding: 10px 12px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); }
+.card + .card { margin-top: 10px; }
+.card p { font-size: 13px; line-height: 1.45; }
+.card.ticked { border-color: var(--primary); box-shadow: 0 0 0 1px var(--primary); }
+.card textarea { margin-top: 8px; }
+.ask label.tick { flex-direction: row; justify-content: space-between; margin-bottom: 4px; }
+.meta { display: flex; justify-content: space-between; }
+.meta .same { color: var(--plus); }
+button.copy { display: grid; flex: none; place-items: center; width: 36px; min-height: 36px; padding: 0; border: 1px solid var(--outline); background: none; color: var(--link); }
+button.copy:has([data-icon="check"]) { border-color: var(--plus-border); background: var(--plus-bg); color: var(--plus); }
+.quick button { min-height: 28px; padding: 0 12px; font-size: 12px; }
+.send { display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 14px; border: 1px solid var(--outline); border-radius: 24px; background: var(--raised); }
+.send button { display: grid; flex: none; place-items: center; width: 32px; min-height: 32px; padding: 0; }
+.hint { text-align: left; }
 .variants { display: flex; flex-direction: column; gap: 8px; }
-.card { margin: 0 0 8px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 12px; }
-.card.ticked { border-color: var(--primary); }
-.card textarea { width: 100%; box-sizing: border-box; }
-.ask label.tick { flex-direction: row; align-items: center; gap: 6px; }
+
+.entry { margin: 14px 0 0; padding: 0; list-style: none; }
+.entry button.answer { position: relative; font-weight: 500; }
+.entry button.answer::after { position: absolute; top: 50%; right: 14px; transform: translateY(-50%); }
+.entry .note, .info .note { display: block; margin: 0; font-size: 11px; font-weight: 400; text-align: left; }
+input[type="search"] { width: 100%; padding: 9px 14px; border: 1px solid var(--outline); border-radius: 999px; background: var(--raised); color: var(--text); font: inherit; }
+.infos h2 { margin: 14px 0 6px; }
+.infos h2:first-child { margin-top: 4px; }
+.infos-rows { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.infos-rows li { display: flex; align-items: center; gap: 8px; padding: 8px 10px 8px 12px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); }
+.infos-rows button.copy { width: 32px; min-height: 32px; border-radius: 10px; }
+.info { display: flex; flex: 1; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }

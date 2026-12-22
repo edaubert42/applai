@@ -148,6 +148,29 @@ def tab_closed(application: Application) -> bool:
     return application.copilot_at is not None and application.copilot_tab_id is None
 
 
+def fill_failed(application: Application) -> bool:
+    """Whether a click fills the application again: its fill failed, or the tab of its filled
+    form closed (fill_error says either)."""
+    planned = application.fill_plan is not None
+    filled = application.state == ApplicationState.FILLED and planned
+    checked = application.state == ApplicationState.ANSWERS_CHECKED
+    return application.fill_error is not None and (checked or filled)
+
+
+def clear_failed_fill(application: Application, now: datetime) -> bool:
+    """Forget a failed fill (fill_failed), for a new one in the click's tab: a filled form's keeps
+    its plan, asked again at now of the form_filler. Whether it is to be planned again instead."""
+    application.fill_error = application.fill_failed_at = None
+    if application.state == ApplicationState.FILLED:  # a send not confirmed stays asked about
+        application.fill_again_at = now
+        return False
+    application.copilot_by_hand_at = application.copilot_send_unconfirmed_at = None
+    application.copilot_send_note = None
+    application.fill_plan = application.fill_fields = None
+    application.code_fill_reports = None  # the new plan is not code's first fill
+    return True
+
+
 def start(
     session: Session,
     user_id: int,

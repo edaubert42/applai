@@ -96,6 +96,21 @@ _CONSENT = re.compile(
     r"\b(privacy|confidentialite|donnees personnelles|personal data|rgpd|gdpr"
     r"|mes donnees|traitees|processed)\b"
 )
+# The candidate says yes, then their own CV or application is kept for a stated time, with no word
+# of refusal between the two. fold drops a curly apostrophe: jaccepte is a yes, wont a refusal.
+_AGREES = re.compile(
+    r"\b(i ((hereby|also|expressly|explicitly|freely) )*(agree|accept|consent|authori[sz]e|allow)"
+    r"|j ?(accepte|autorise)|je consens)\b"
+)
+_MINE = r"\b(my|mon|ma) (cv|resume|application|candidature|profile?|data)"
+_KEPT = re.compile(
+    rf"{_MINE} ((soit|to|may|can|will|is|be|being) )*(conservee?|gardee?|retained|kept|stored)\b"
+    rf"|\b(keep|retain|stor|conserv|gard)(e|er|s|es|ing)? {_MINE}\b"
+)
+_REFUSES = re.compile(
+    r"\b(not|no|never|ne|n|pas|aucun\w*|refus\w*|object\w*|\w*oppos\w*|cannot|\w+n t"
+    r"|(do|does|did|wo|ca|would|could|should|is|are|must|may|need|has|have)nt)\b"
+)
 YEARLY = 10_000  # a figure below is a month's, a day's or an hour's pay, not a year's
 _EURO = r"(?:€|\beur(?:os?)?\b)"
 _THOUSAND = r"\d{1,3}(?:[\s.,]\d{3})+"  # 40 000, with a no-break space too, 40.000 or 40,000
@@ -133,7 +148,8 @@ def consent_boxes(fields: list[dict[str, Any]]) -> dict[int, str]:
     A checkbox with no options, required, whose label consents to the privacy policy or to the
     use of personal data (privacy, confidentialité, données personnelles, personal data, RGPD,
     GDPR), or to the candidate's data being processed (mes données, traitées, processed; #1071,
-    a box without « personnelles »): the plan ticks it with its own label
+    a box without « personnelles »), or to the CV or application being kept (#1298): the plan
+    ticks it with its own label
     (applai.form.code_fields.by_code), and final validation shows it among the filled fields. An
     optional box (a talent pool, a newsletter) is never ticked, nor any other required lone box:
     Review blocks that one while the page shows it empty."""
@@ -143,8 +159,17 @@ def consent_boxes(fields: list[dict[str, Any]]) -> dict[int, str]:
         if field["type"] == "checkbox"
         and not field["options"]
         and field.get("required")
-        and _CONSENT.search(fold(field["label"]))
+        and _consents(fold(field["label"]))
     }
+
+
+def _consents(label: str) -> bool:
+    """Whether a box's folded label consents to the use of personal data, or to the CV kept."""
+    yes = _AGREES.search(label)
+    kept = yes and _KEPT.search(label, yes.end())
+    if yes and kept and not _REFUSES.search(label, yes.end(), kept.end()):
+        return True
+    return _CONSENT.search(label) is not None
 
 
 def _yearly_range(text: str) -> tuple[int, int] | None:

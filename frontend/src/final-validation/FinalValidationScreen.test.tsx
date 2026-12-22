@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
 import type { FormReview } from "../api";
@@ -350,6 +350,26 @@ describe("FinalValidationScreen", () => {
     expect(screen.getByRole("alert").textContent).toBe(words["validation.cv_warning"].replace("{warning}", warning));
   });
 
+  it.each(["fr", "en"] as const)("shows the whole warning of a CV left untailored and its failed checks in %s", async (language) => {
+    const review = aFormReview({
+      cv_warning: "cv_untailored: cv_changes_stale",
+      fill_error: "cv_checks_failed:cv_fr.yaml: cv_pages:2; cv_title_lines:2; cv_dashes:1",
+    });
+    const { words } = await openValidation({}, language, review);
+
+    const warning = words["message.cv_untailored"].replace("{reason}", words["message.cv_changes_stale"]);
+    const checks = [
+      words["message.cv_pages"].replace("{detail}", "2"),
+      words["message.cv_title_lines"].replace("{detail}", "2"),
+      words["message.cv_dashes"].replace("{detail}", "1"),
+    ].join(" ");
+    const failed = words["message.cv_checks_failed"].replace("{detail}", "cv_fr.yaml").replace("{reason}", checks);
+    expect(screen.getAllByRole("alert").map((alert) => alert.textContent)).toEqual(expect.arrayContaining([
+      words["validation.cv_warning"].replace("{warning}", warning),
+      words["validation.fill_error"].replace("{error}", failed),
+    ]));
+  });
+
   it.each(["fr", "en"] as const)("lists the choices made with what each rests on, and the choice fields left blank, in %s", async (language) => {
     expect([fr["validation.choices.title"], fr["validation.choices.blank"]]).toEqual(["Choix faits", "Laissé vide"]);
     const review = aFormReview({
@@ -680,6 +700,43 @@ describe("FinalValidationScreen", () => {
     expect(calls.filter((c) => c.method === "POST")).toEqual([
       { method: "POST", path: "/api/applications/1/validate-and-authorize", body: { state: "validated" } },
     ]);
+  });
+
+  describe("a send authorized while the screen stays open", () => {
+    const authorized = aFormReview({ state: "validated", send_authorized: true });
+    /** The screen on an authorized send, then what each later read answers; the last one stays. */
+    const opened = async (...reads: (FormReview | Response)[]) => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      let read = -1;
+      const { calls } = await openValidation({
+        "GET /api/applications/1/review": () => (++read === 0 ? authorized : reads[Math.min(read, reads.length) - 1]),
+      }, "fr", authorized);
+      const reviews = () => calls.filter((c) => c.method === "GET" && c.path === "/api/applications/1/review").length;
+      return { calls, reviews };
+    };
+    afterEach(() => vi.useRealTimers());
+
+    it("shows why it failed and offers it again, a read that fails in between changing nothing", async () => {
+      const { calls } = await opened(new Response(null, { status: 500 }), aFormReview({ state: "validated", send_error: "send_no_tab" }));
+      await act(() => vi.advanceTimersByTimeAsync(3000));
+      expect(screen.getByRole("button", { name: fr["validation.send_authorized"] })).toBeTruthy();
+
+      await act(() => vi.advanceTimersByTimeAsync(3000));
+      expect(screen.getByRole("alert").textContent).toContain(fr["message.send_no_tab"]);
+      expect((screen.getByRole("button", { name: fr["validation.all_good"] }) as HTMLButtonElement).disabled).toBe(false);
+      expect(calls.filter((c) => c.method === "POST")).toEqual([]);
+    });
+
+    it("shows it sent, and reads no more", async () => {
+      const { reviews } = await opened(aFormReview({ state: "sent", send_authorized: true }));
+      await act(() => vi.advanceTimersByTimeAsync(3000));
+      expect(screen.getByText(fr["applications.state.sent"])).toBeTruthy();
+      expect(screen.queryByRole("button", { name: fr["validation.send_authorized"] })).toBeNull();
+
+      const read = reviews();
+      await act(() => vi.advanceTimersByTimeAsync(9000));
+      expect(reviews()).toBe(read);
+    });
   });
 
   describe("reopening the answers", () => {

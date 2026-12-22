@@ -9,7 +9,8 @@ application's tab (the route names the applications they run on), GET /locks say
 (the extension frames the tab) and gives its hosts (applai.chrome.settings.allowed_hosts); the
 extension reports the tab leaving them as a failure with reason left_site, which ends the lock as
 one failed, shows fill_tab_left, and keeps the tab for « Réessayer ». The next agent's tab
-replaces the lock and clears the failure. Final validation lifts the lock: the tab is no longer
+replaces the lock and clears the failure. A stored read ends its tab's lock too, outside
+copilot. Final validation lifts the lock: the tab is no longer
 listed, and sends as any other; a validated form the agent is asked to fill again is locked
 again, in its new tab.
 

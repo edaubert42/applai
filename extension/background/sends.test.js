@@ -27,7 +27,7 @@ test("isConfirmed ignores pre-existing text, and detects new confirmation text o
 
 async function sendFormsWith(
   sends,
-  { tabs = [{ id: 7, url: LEVER, status: "complete", windowId: 1, groupId: -1 }], groups = [], submit = { ok: true, beforeText: "Form" }, tabAfter, confirmedAfter = true, postStatus = 204, pending = new Map(), stored = {}, shown = null } = {},
+  { tabs = [{ id: 7, url: LEVER, status: "complete", windowId: 1, groupId: -1 }], groups = [], submit = { ok: true, beforeText: "Form" }, tabAfter, confirmedAfter = true, postStatus = 204, pending = new Map(), stored = {}, storeFails = false, sending = { now: false }, shown = null } = {},
 ) {
   // What readForm finds in the tab before the send: its fields, an Error, or "hang" (never answers).
   const read = (args) => calls.push(["read", args]) && (shown === "hang" ? new Promise(() => {}) : shown instanceof Error ? Promise.reject(shown) : [{ result: shown }]);
@@ -40,7 +40,10 @@ async function sendFormsWith(
       // chrome.storage.local: what it holds (`stored`) survives a service-worker restart
       local: {
         get: async (key) => (key in stored ? { [key]: structuredClone(stored[key]) } : {}),
-        set: async (items) => calls.push(["store", Object.keys(items)]) && Object.assign(stored, structuredClone(items)),
+        set: async (items) => {
+          if (storeFails) throw new Error("quota");
+          calls.push(["store", Object.keys(items)]) && Object.assign(stored, structuredClone(items));
+        },
         remove: async (key) => { delete stored[key]; },
       },
     },
@@ -55,19 +58,19 @@ async function sendFormsWith(
         fake.overlay(target.tabId, func) ||
         (calls.push(["run", target, func]) && (func === readForm ? read(args)
           : submit instanceof Error && func === submitForm ? Promise.reject(submit)
-          : [{ result: func === isConfirmed ? confirmedAfter : submit }])),
+          : [{ result: func !== isConfirmed ? submit : typeof confirmedAfter === "function" ? await confirmedAfter() : confirmedAfter }])),
     },
   };
   await sendForms(
     async (url, init) => {
       calls.push([url, init]);
-      if (url === `${APPLAI}/api/browser/sends`) return Response.json(sends);
+      if (url === `${APPLAI}/api/browser/sends`) return Response.json(sends.map((s) => ({ tab_id: 7, ...s })));
       if (postStatus === null) throw new Error("down");
       return new Response(null, { status: postStatus });
     },
     chrome,
     async (ms) => { calls.push(["wait", ms]); await new Promise((done) => setImmediate(done)); }, // after any read
-    pending,
+    pending, sending,
   );
   return plain(calls);
 }
@@ -91,6 +94,57 @@ test("sendForms uses open tabs only, reports failures, and retries reporting wit
   const retry = await sendFormsWith([{ application_id: 26, url: LEVER }], { postStatus: 204, pending });
   assert.equal(retry.some(([k, , fn]) => k === "run" && fn === submitForm), false);
   assert.deepEqual(retry.at(-1), [`${APPLAI}/api/browser/sends/26`, { ...SENT, body: "{}" }]);
+});
+
+const clicks = (log) => log.filter(([k, , fn]) => k === "run" && fn === submitForm).length;
+
+test("sendForms waits for a slow site's confirmation, a CV still uploading, before it calls a send not confirmed (#1306)", async () => {
+  let checks = 0;
+  const slow = await sendFormsWith([{ application_id: 38, url: LEVER }], { confirmedAfter: () => ++checks === 31 }); // at once, then 30 s
+  assert.deepEqual([clicks(slow), slow.at(-1)], [1, [`${APPLAI}/api/browser/sends/38`, { ...SENT, body: "{}" }]]);
+});
+
+test("a send whose worker stops while it waits is reported not confirmed by the next one, and never clicked again (#1306)", async () => {
+  const stored = {}, send = [{ application_id: 39, url: LEVER }];
+  await new Promise((waiting) => { sendFormsWith(send, { stored, confirmedAfter: () => new Promise(() => waiting()) }); });
+  const next = await sendFormsWith(send, { stored });
+  const notConfirmed = [`${APPLAI}/api/browser/sends/39/failure`, { ...SENT, body: JSON.stringify({ reason: "not_confirmed" }) }];
+  assert.deepEqual([clicks(next), next.at(-1), stored], [0, notConfirmed, {}]);
+});
+
+test("a round that starts while an earlier one waits for a confirmation sends nothing: each form is clicked once (#1306)", async () => {
+  const shared = { stored: {}, sending: { now: false }, pending: new Map() };
+  const send = [{ application_id: 41, url: LEVER }, { application_id: 42, url: LEVER }];
+  let confirm, first, checks = 0;
+  await new Promise((waiting) => {
+    first = sendFormsWith(send, { ...shared, confirmedAfter: () => ++checks > 1 || new Promise((done) => { confirm = done; waiting(); }) });
+  });
+  const second = await sendFormsWith(send, shared);
+  confirm(true);
+  const done = await first;
+  assert.deepEqual([second, clicks(done), shared.stored], [[], 2, {}]);
+  const posted = done.filter(([url]) => String(url).startsWith(`${APPLAI}/api/browser/sends/`)).map(([url]) => url);
+  assert.deepEqual(posted, [41, 42].map((id) => `${APPLAI}/api/browser/sends/${id}`));
+  assert.equal(clicks(await sendFormsWith([{ application_id: 43, url: LEVER }], shared)), 1); // the next round sends again
+});
+
+test("a send that cannot be noted before its click is not clicked (#1306)", async () => {
+  const log = await sendFormsWith([{ application_id: 40, url: LEVER }], { storeFails: true });
+  assert.deepEqual([clicks(log), log.at(-1)], [0, [`${APPLAI}/api/browser/sends/40/failure`, { ...SENT, body: JSON.stringify({ reason: "not_sent" }) }]]);
+});
+
+test("sendForms sends only in the tab of the last fill: another tab on the same form is never clicked", async () => {
+  const before = { id: 6, url: LEVER, status: "complete", windowId: 1, groupId: -1 }, last = { ...before, id: 7 };
+  const inTab = async (tabs, tab_id) => {
+    const log = await sendFormsWith([{ application_id: 37, url: LEVER, tab_id }], { tabs });
+    return [log.filter(([k, , fn]) => k === "run" && fn === submitForm).map(([, target]) => target.tabId), log.at(-1)];
+  };
+  const noTab = [`${APPLAI}/api/browser/sends/37/failure`, { ...SENT, body: JSON.stringify({ reason: "no_tab" }) }];
+
+  assert.deepEqual(await inTab([before, last], 7), [[7], [`${APPLAI}/api/browser/sends/37`, { ...SENT, body: "{}" }]]);
+  assert.deepEqual(await inTab([before], 7), [[], noTab]); // the last fill's tab closed, the one before open
+  assert.deepEqual(await inTab([before], null), [[], noTab]); // it closed before final validation
+  assert.deepEqual(await inTab([{ ...last, url: OFFER }], 7), [[], noTab]); // it left the form
 });
 
 test("sendForms reads the tab's fields before it submits, clicks nothing to read, and posts them with the send", async () => {

@@ -128,21 +128,27 @@ def test_a_reader_run_whose_close_is_refused_or_fails_keeps_its_fields(
     tmp_path: Path, engine: Engine, closing: str
 ):
     application_id = add_application(engine)
+    locks: list[tuple[str, int | None]] = []
+
+    def lock() -> None:
+        now = httpx2.get(f"{url}/api/browser/locks/{application_id}").json()
+        locks.append((now["status"], now["tab_id"]))
 
     def during(settings: Path) -> None:
         agent_opens_its_tab(settings, url, application_id)
+        lock()
         _closes_last(settings, closing)
 
     app = chrome_app(tmp_path, Chrome(form_read(NAME), during=during))
     with served_app(app) as url:
         httpx2.put(f"{url}/api/applications/{application_id}/form-url", json={"url": FORM})
         wait_until(lambda: get_application(engine, application_id).state != "created")
-        lock = httpx2.get(f"{url}/api/browser/locks/{application_id}").json()
+        lock()
 
     application = get_application(engine, application_id)
     assert application.form_fields == [NAME] and application.form_agent_error is None
     assert application.state in ("form_captured", "drafted")  # drafting runs on after it
-    assert (lock["status"], lock["tab_id"]) == ("set", MINE)
+    assert locks == [("set", MINE), ("pending", None)]  # the read stored ends its tab's lock
 
 
 @pytest.mark.parametrize("closing", ["refused", "failed"])

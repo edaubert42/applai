@@ -15,7 +15,8 @@
 // cancels events, preloads forms.js, and reads fields on next-page controls, sends and pagehide.
 // Classic script, no import: Chrome runs it in the extension's own world, out of the page's reach.
 (() => {
-  const lock = (globalThis.applaiSendLock ??= { state: "unknown", asks: 0, installed: false, readForm: null, loading: false, hosts: [] });
+  const lock = (globalThis.applaiSendLock ??= { state: "unknown", asks: 0, late: document.readyState !== "loading", installed: false, readForm: null, loading: false, hosts: [] });
+  const LIFTED = "applai-lock-lifted";
   const loadForms = () => {
     if (lock.readForm || lock.loading) return;
     lock.loading = true;
@@ -36,6 +37,7 @@
         lock.hosts = Array.isArray(answer?.hosts) ? answer.hosts.filter((host) => typeof host === "string") : [];
         lock.copilot = answer?.copilot === true;
         if (lock.state === "reads") loadForms();
+        if (lock.late && lock.state !== "locked") window.dispatchEvent(new Event(LIFTED));
       }, () => { if (lock.asks === asked) lock.state = "locked"; });
     } catch { if (lock.asks === asked) lock.state = "locked"; }
   };
@@ -47,13 +49,20 @@
   const CONTROL = 'button, input[type="submit"], input[type="button"], input[type="image"], a, [role="button"]';
   const fold = (text) =>
     (text ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z]+/g, " ").trim();
+  // The text as shown: a web component's button holds a slot, its label outside the shadow root.
+  const textOf = (node) => {
+    if (node.nodeType === Node.TEXT_NODE) return node.data;
+    if (["style", "script"].includes(node.localName)) return ""; // a component's own, never shown
+    const slotted = node.tagName === "SLOT" ? node.assignedNodes() : [];
+    return [...(slotted.length ? slotted : (node.shadowRoot ?? node).childNodes)].map(textOf).join("");
+  };
   const labels = (el) =>
-    [el.tagName === "INPUT" ? el.value : el.textContent, el.getAttribute("aria-label"), el.getAttribute("title")]
+    [el.tagName === "INPUT" ? el.value : textOf(el), el.getAttribute("aria-label"), el.getAttribute("title")]
       .map(fold).filter(Boolean);
   const onLinkedIn = () => location.hostname === "linkedin.com" || location.hostname.endsWith(".linkedin.com");
   const controlOf = (event) => {
-    const target = event.composedPath?.()[0] ?? event.target; // inside an open shadow root too
-    return typeof target?.closest === "function" ? target.closest(CONTROL) : null;
+    const path = event.composedPath?.() ?? [event.target]; // through every open shadow root
+    return path.find((el) => typeof el?.matches === "function" && el.matches(CONTROL)) ?? null;
   };
   const controlSends = (control) => {
     if (!control) return false;
@@ -104,7 +113,7 @@
     const now = Date.now();
     if (now - lastSendAt < 500) return;
     lastSendAt = now;
-    const url = location.href, beforeText = (document.body?.textContent ?? "").replace(/\s+/g, " ");
+    const url = location.href, beforeText = (document.body?.innerText ?? "").replace(/\s+/g, " ");
     readFields().then(
       (fields) => notify({ type: "applai-copilot-send", fields, readError: false, url, beforeText }),
       () => notify({ type: "applai-copilot-send", fields: null, readError: true, url, beforeText }),
@@ -139,5 +148,12 @@
   const EVENTS = ["submit", "click", "dblclick", "auxclick", "mousedown", "mouseup", "pointerdown", "pointerup",
     "touchstart", "touchend", "keydown", "keypress", "keyup"];
   for (const type of EVENTS) window.addEventListener(type, guard, { capture: true, passive: false });
+  // Reloading the extension leaves the lock of the one before in the page, cut off from any worker:
+  // it would cancel the authorized send for ever. It goes off when the new extension says the tab is
+  // no longer locked (LIFTED, or unlockPage), and not before: it runs ahead of the page's own
+  // handlers, the new lock after them. Only a lock put on a page already loaded says so (late).
+  window.addEventListener(LIFTED, () => {
+    if (!chrome.runtime?.id) [lock.asks, lock.state] = [lock.asks + 1, "free"];
+  });
   ask();
 })();

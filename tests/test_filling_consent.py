@@ -107,6 +107,22 @@ def test_a_required_box_consenting_to_my_data_being_processed_is_planned_and_rev
         "I agree to the processing of my personal data",
         "J'accepte le RGPD *",
         "GDPR consent",
+        # the CV kept for a stated time (#1298)
+        "I agree to have my CV retained for two years. "
+        "(J'accepte que mon CV soit conservé pendant deux ans)",
+        "J'accepte que ma candidature soit conservée 24 mois",
+        "I consent to my application being retained for two years",
+        "I agree for my CV to be kept on file",
+        "I consent to Acme Sport storing my CV",
+        "I allow Acme Sport to keep my résumé on file for one year",
+        "I hereby consent to my CV being kept",
+        "I also agree that Acme Sport may keep my CV",
+        "J\N{RIGHT SINGLE QUOTATION MARK}accepte que mon CV soit conservé",
+        "J'accepte qu'Acme Sport conserve ma candidature",
+        # a limit on how long is no refusal
+        "J'accepte que mon CV soit conservé pour une durée n'excédant pas deux ans",
+        "I agree to have my CV kept for no longer than two years",
+        "I agree that my CV is stored, and not shared with anyone",
     ],
 )
 def test_each_wording_of_a_required_privacy_box_is_planned_ticked(
@@ -128,6 +144,7 @@ def test_each_wording_of_a_required_privacy_box_is_planned_ticked(
     [
         {**CONSENT, "required": False},  # optional: a talent pool's, a newsletter's
         {**ADULT, "required": False},
+        {**CONSENT, "label": "Keep my CV for two years", "required": False},
         {**CONSENT, "label": "Join our talent pool"},
     ],
 )
@@ -143,7 +160,31 @@ def test_an_optional_box_or_one_not_about_privacy_is_never_ticked(
     assert _planned(engine, application_id) == []
 
 
-@pytest.mark.parametrize("label", [ADULT["label"], "J'ai plus de 18 ans"])
+@pytest.mark.parametrize(
+    "label",
+    [
+        ADULT["label"],
+        "J'ai plus de 18 ans",
+        "Keep me informed when my application moves",
+        "Do not store my application",
+        "I don't want my CV to be kept",
+        "I don\N{RIGHT SINGLE QUOTATION MARK}t want my CV to be kept",
+        "I object to my CV being kept",
+        "I wouldn\N{RIGHT SINGLE QUOTATION MARK}t like my CV to be kept",
+        "Under no circumstances keep my CV",
+        "Je n\N{RIGHT SINGLE QUOTATION MARK}autorise aucunement Acme Sport à conserver mon CV",
+        "I do not agree to my CV being kept",
+        "I agree not to have my CV kept",
+        "I agree that Acme Sport won\N{RIGHT SINGLE QUOTATION MARK}t keep my CV",
+        "I agree that Acme Sport doesn't keep my CV",
+        "Acme Sport may keep my résumé on file",  # it asks for no agreement
+        "Je m'oppose à ce que ma candidature soit conservée",
+        "Je m\N{RIGHT SINGLE QUOTATION MARK}oppose à ce que mon CV soit conservé",
+        "Je ne souhaite pas que mon CV soit conservé",
+        "Je refuse que ma candidature soit conservée",
+        "I have experience with data stored in a warehouse",
+    ],
+)
 def test_a_required_box_not_about_privacy_is_not_ticked_and_stays_blocking(
     tmp_path: Path, engine: Engine, label: str
 ):

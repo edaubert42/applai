@@ -20,7 +20,7 @@ const FIELDS = [
 ];
 const FIRST = { field: 0, label: "Prénom", kind: "fill", value: "Camille" };
 const EMAIL = { field: 1, label: "E-mail", kind: "fill", value: "camille.martin@example.org" };
-const CV = { field: 2, label: "CV", kind: "attach", value: "cv" };
+const CV = { field: 2, label: "CV", kind: "attach", value: "/api/applications/42/files/cv" }; // as applAI serves it (tests/test_code_fill.py)
 const FILL = (...actions) => ({ answer: "fill", actions });
 const [WAIT, DONE, AGENT] = ["wait", "done", "agent"].map((answer) => ({ answer, actions: [] }));
 const LOCK = { application_id: 42, tab_id: 7, set: true, allowed_hosts: HOSTS, copilot: true };
@@ -242,7 +242,7 @@ test("fill, wait, fill, done: two fills run in the tab, each reported to /filled
   assert.deepEqual(fake.of("read"), Array(4).fill(["read", [null, true, false]])); // its options opened
   assert.deepEqual(fake.of("fill").map(([, fields, files]) => [fields, files]), [
     [[0, 1], {}],
-    [[2], { cv: { name: "Camille_Martin_CV.pdf", type: "application/pdf", base64: "JVBERg==" } }],
+    [[2], { [CV.value]: { name: "Camille_Martin_CV.pdf", type: "application/pdf", base64: "JVBERg==" } }],
   ]);
   assert.deepEqual(fake.filled(), [
     { tab_id: 7, actions: [{ field: 0, label: "Prénom", outcome: "held" }, { field: 1, label: "E-mail", outcome: "not_held" }] },
@@ -533,7 +533,7 @@ test("« Joindre ici »: the file is fetched and attached to the slot read, in a
 
   const [, fields, files] = fake.of("fill")[0];
   assert.deepEqual(fields, [2]);
-  assert.equal(files.cv.name, "Camille_Martin_CV.pdf");
+  assert.equal(files[CV.value].name, "Camille_Martin_CV.pdf");
   assert.deepEqual(fake.calls.filter(([kind]) => ["click", "wait"].includes(kind) || /code-fills|filled|sent/.test(kind)), []);
 });
 

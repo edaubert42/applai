@@ -12,6 +12,7 @@ const PHOTOS = { auto: "Auto", with: "Avec", without: "Sans" };
 const WORK_MODES = { remote: "Télétravail", hybrid: "Hybride", onsite: "Sur place" };
 const STEPS = ["Lecture du formulaire", "Rédaction", "Remplissage", "Prêt : vérifie et envoie"];
 const FAILURES = { read: "La lecture du formulaire a échoué", draft: "La rédaction a échoué", fill: "Le remplissage a échoué" };
+const TAB_CLOSED = "fill_lock_failed"; // the fill's error once the form's tab is gone
 const ORDER = ["created", "form_captured", "drafted", "answers_checked"]; // then filled and what follows
 // The problems Review's code finds, as the app words them (frontend/src/locales/fr.json, message.*).
 const CODES = {
@@ -41,6 +42,7 @@ export function h(tag, attrs = {}, ...children) {
 }
 
 export const button = (label, onclick, kind = "ghost") => h("button", { class: kind, type: "button", onclick }, label); // the side panel's
+export const head = (title, back, ...more) => h("div", { class: "head" }, button("‹ Tout", back, "back"), h("h2", {}, title), ...more); // the top of its screens but the overview
 
 export async function call(path, body, method = body === undefined ? "GET" : "POST") {
   const headers = { "X-ApplAI-Extension": chrome.runtime.getManifest().version };
@@ -136,7 +138,7 @@ export function offerCard({ title, company, tags: line }) {
   return h("div", { class: "offer" }, logo, h("div", {}, h("div", { class: "title" }, title ?? ""), h("div", { class: "company" }, company ?? ""), h("div", { class: "tags" }, line)));
 }
 
-function segmented(name, options, value, change, unavailable = []) {
+export function segmented(name, options, value, change, unavailable = []) {
   return h("div", { class: "seg", role: "radiogroup" }, options.map(([id, label]) =>
     h("label", {}, h("input", { type: "radio", name, value: id, checked: id === value, disabled: unavailable.includes(id), onchange: () => change(id) }), h("span", {}, label))));
 }
@@ -196,14 +198,14 @@ function refusal(card, detail) {
 const typedNothing = ({ state, filled }) => !ORDER.includes(state) && filled === 0;
 
 function stepStates(status) {
-  const { state, failed } = status;
+  const { state, failed, filling_again: again } = status;
   const rank = ORDER.includes(state) ? ORDER.indexOf(state) : 4; // filled and later
   const nothing = typedNothing(status);
   return [
     failed === "read" ? "error" : rank >= 1 ? "done" : "running",
     failed === "draft" ? "error" : rank >= 2 ? "done" : rank === 1 ? "running" : "waiting",
-    failed === "fill" || nothing ? "error" : rank >= 4 ? "done" : rank >= 2 ? "running" : "waiting",
-    rank >= 4 && !nothing ? "done" : "waiting",
+    failed === "fill" || nothing ? "error" : rank >= 4 && !again ? "done" : rank >= 2 ? "running" : "waiting",
+    rank >= 4 && !nothing && !again && failed !== "fill" ? "done" : "waiting",
   ];
 }
 
@@ -227,10 +229,11 @@ function progress(tab, card, first) {
     if (shape === drawn && !force) return;
     drawn = shape;
     const states = stepStates(status), sent = status.state === "sent";
-    const actions = status.failed && [button("Réessayer", retry), status.failed === "fill" && !status.by_hand && button("Je finis à la main", () => act(`/api/browser/copilot/${id()}/by-hand`, undefined, "POST"))];
+    const closed = status.failed === "fill" && status.fill_error === TAB_CLOSED;
+    const actions = status.failed && [button(closed ? "Remplir avec applAI" : "Réessayer", retry), status.failed === "fill" && status.state === "answers_checked" && !status.by_hand && button("Je finis à la main", () => act(`/api/browser/copilot/${id()}/by-hand`, undefined, "POST"))];
     // Review warns and never holds the send back (ADR 0016); its problems come blocking first.
     const { review, problems } = status, count = problems.length;
-    const reviewed = review && !sent && h("div", { class: review === "failed" || count ? "block warn review" : "block review" },
+    const reviewed = review && !sent && !status.filling_again && h("div", { class: review === "failed" || count ? "block warn review" : "block review" },
       h("strong", {}, { running: "Relecture en cours", failed: "La relecture a échoué" }[review] ?? (count ? `Relecture : ${count} problème${count > 1 ? "s" : ""}` : "Relecture : rien à signaler")),
       review === "done" && count > 0 && h("ul", {}, problems.map((p) => h("li", { class: p.severity }, `${p.field} : ${worded(p.message)}`))),
       review === "failed" && h("div", { class: "actions" }, button("Relancer la relecture", () => act(`/api/browser/copilot/${id()}/review`, undefined, "POST"))));
@@ -241,7 +244,7 @@ function progress(tab, card, first) {
       !sent && !ORDER.slice(0, 2).includes(status.state) && h("div", { class: "actions" }, button("Ajuster les réponses", () => chrome.sidePanel.open({ tabId: tab.id }).catch(() => {}))),
       // A sign-in page (ADR 0020): the candidate signs in there, and the fill goes on at its next page.
       status.sign_in && !sent && h("div", { class: "block warn" }, h("strong", {}, "Connecte-toi dans cet onglet"), h("p", {}, "applAI reprend le remplissage après la connexion.")),
-      status.failed && h("div", { class: "block" }, h("strong", {}, FAILURES[status.failed]), status.failed === "fill" && status.by_hand && h("p", {}, "Tu finis à la main : applAI enregistrera ton envoi."), h("div", { class: "actions" }, actions)),
+      status.failed && h("div", { class: "block" }, h("strong", {}, closed ? "L'onglet du formulaire est fermé" : FAILURES[status.failed]), status.failed === "fill" && status.by_hand && h("p", {}, "Tu finis à la main : applAI enregistrera ton envoi."), h("div", { class: "actions" }, actions)),
       reviewed,
       // The rows code filled that no option of the site holds (option_missing), with the labels tried.
       status.missing?.length > 0 && !sent && h("div", { class: "block warn missing" }, h("strong", {}, "Absent de ce site"),

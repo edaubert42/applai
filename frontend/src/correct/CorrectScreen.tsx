@@ -8,6 +8,7 @@ import { useSettings } from "../shared/lib/settings";
 import { button } from "../shared/lib/styles";
 
 const RESOLVED = ["accepted", "edited", "cleared"];
+const TAILORING_POLL_MS = 3000;
 
 /**
  * The Correct screen: the drafted answers of one application, to accept, edit or reject one
@@ -30,8 +31,11 @@ export default function CorrectScreen({
   const [failed, setFailed] = useState(id === null);
   const [refused, setRefused] = useState(false);
   const [validating, setValidating] = useState(false);
-  const rewrite = useRewrite(id, setDraft);
+  // A call's draft does not say cv_tailoring: what the last read said stays.
+  const update = (next: Draft) => setDraft((old) => ({ ...old, ...next }));
+  const rewrite = useRewrite(id, update);
   const { remarks, rewriting } = rewrite;
+  const tailoring = draft?.cv_tailoring === true;
 
   useEffect(() => {
     if (id === null) return;
@@ -44,6 +48,26 @@ export default function CorrectScreen({
       current = false;
     };
   }, [id]);
+
+  // Any change to the draft restarts this and drops the read in flight, which may predate it.
+  useEffect(() => {
+    if (id === null || !draft?.cv_tailoring) return;
+    let current = true;
+    const timer = setInterval(() => {
+      api.draft(id).then(
+        (loaded) => {
+          if (!current) return;
+          setFailed(false);
+          setDraft(loaded);
+        },
+        () => current && setFailed(true),
+      );
+    }, TAILORING_POLL_MS);
+    return () => {
+      current = false;
+      clearInterval(timer);
+    };
+  }, [id, draft]);
 
   /** An answer, as the API returned it after a decision: the others are left as they are. */
   function replace(answer: Answer) {
@@ -88,6 +112,7 @@ export default function CorrectScreen({
           {draft.draft_error && (
             <p className="text-sm text-minus">{t("correct.draft_error", { error: draft.draft_error })}</p>
           )}
+          {tailoring && <p role="status" className="text-muted">{t("correct.tailoring")}</p>}
           {draft.answers.length === 0 ? (
             <p className="text-muted">{t("correct.none")}</p>
           ) : (
@@ -110,11 +135,13 @@ export default function CorrectScreen({
               </ul>
             </>
           )}
-          {(draft.cv_photo !== null || draft.cv_warning !== null) && <CvBlock draft={draft} onDraft={setDraft} />}
+          {(draft.cv_photo !== null || draft.cv_warning !== null) && <CvBlock draft={draft} onDraft={update} />}
           {refused && <p role="alert" className="text-minus">{t("correct.validate_failed")}</p>}
-          <button type="button" disabled={!ready || validating || rewriting} onClick={validate} className={button}>
-            {t("correct.validate")}
-          </button>
+          {!tailoring && (
+            <button type="button" disabled={!ready || validating || rewriting} onClick={validate} className={button}>
+              {t("correct.validate")}
+            </button>
+          )}
         </>
       )}
     </div>

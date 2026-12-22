@@ -3,15 +3,16 @@
 // button, and its remark's box. A click outlines its field in the page; « Ajuster » (the box) or a
 // quick remark (« Plus court ») posts the rewrite with one remark on it (applai.texts.correct), on
 // the passage selected in the answer's text when there is one (only_passage), else on the whole
-// text. A text of two paragraphs or more shows each as a card with a box to tick: a ticked card has
+// text. A letter of two paragraphs or more shows each as a card with a box to tick: a ticked card has
 // its own remark and one click posts them all (only_passage, unless a remark on the whole text is typed
 // too: the whole text is then drafted again, that remark its instruction). « 3 variantes » asks for three
 // versions (applai.texts.variants) and « Choisir » posts the one picked. Either wakes the code-fill
 // loop (code_fill.js), which puts the new text in the page. applAI hands the new text to the loop's
 // next read, so a field the candidate typed in by hand keeps their text: both texts are shown and
-// nothing is posted before « Remplacer ».
+// nothing is posted before « Remplacer ». A letter the form gets as a file has two sides, its PDF
+// (« Aperçu », preview.js) and its paragraphs.
 import { readForm } from "../forms.js";
-import { button, h } from "../popup.js";
+import { button, h, head, segmented } from "../popup.js";
 import { markSlot } from "./page.js";
 
 const START = "applai-code-fill"; // code_fill.js's start of a loop
@@ -20,32 +21,35 @@ export const shownOf = (answer) => answer.edited_text || answer.text; // as appl
 export const fieldOf = (answer, fields) => fields.filter((f) => f.label === (answer.field_label ?? answer.label))[answer.field_nth ?? 0];
 export const same = (a, b) => a.replace(/\s+/g, " ").trim() === b.replace(/\s+/g, " ").trim();
 
-const WHOLE = "Retour sur tout le texte (facultatif)"; // the box of a text shown as cards
+const WHOLE = "Retour sur toute la lettre (facultatif)"; // the box of a letter shown as cards
 const ASK = "Écris ce que tu veux changer";
-const QUICK = ["Plus court", "Plus concret", "Plus personnel"]; // remarks one click posts
+const QUICK = { question: ["Plus court", "Plus concret", "Plus personnel"], cover_letter: ["Plus court", "Plus concret", "Moins formel"] }; // remarks one click posts
 const paragraphsOf = (text) => text.split(/\n\s*\n/).map((part) => part.trim()).filter(Boolean);
 const ICONS = { // inline, 16 px
   copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/>',
   check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+  send: '<path d="M12 19V5M6 11l6-6 6 6"/>',
 };
-export const copyButton = (copied, onclick) => {
-  const copy = h("button", { class: "copy", type: "button", title: "Copier", "aria-label": "Copier", onclick });
-  const name = copied ? "check" : "copy";
-  copy.innerHTML = `<svg data-icon="${name}" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
-  return copy;
+const iconButton = (name, label, onclick, kind) => {
+  const icon = h("button", { class: kind, type: "button", title: label, "aria-label": label, onclick });
+  icon.innerHTML = `<svg data-icon="${name}" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
+  return icon;
 };
+export const copyButton = (copied, onclick) => iconButton(copied ? "check" : "copy", "Copier", onclick, "copy");
 
 let watching = null; // the one « selectionchange » listener: a panel opened again takes the place of the last
 let focusing = null; // the one « focus » listener, likewise
 
-// What it shows (applicationId, tabId, call, redraw: the panel's draw, preview: the letter's
-// « Aperçu », first: the draft read first, back: reads the overview's page again): nodes() are the
-// answer picked alone, none when no answer is; draft() is the draft and pick(a) picks an answer;
+// What it shows (applicationId, tabId, call, redraw: the panel's draw, preview: the letter's PDF,
+// join: its « Joindre ici » (files.js), first: the draft read first, back: reads the overview's page
+// again): nodes() are the answer picked alone, none when no answer is; draft() is the draft, pick(a)
+// picks an answer and reader() is what opens the letter on its PDF, none with no letter to pick;
 // refresh() reads the draft again, false when applAI does not answer, or takes the one given (question.js).
-export function answersSection({ applicationId: id, tabId, call, redraw, preview, first, back }) {
+export function answersSection({ applicationId: id, tabId, call, redraw, preview, join, first, back }) {
   const box = h("textarea", { rows: 3, placeholder: "Demande un changement…", "aria-label": "Ce que tu veux changer" }), keep = h("input", { type: "checkbox" });
   const only = h("input", { type: "checkbox" }), scope = h("label", { class: "keep" }); // scope: empty until a passage is selected
   let draft = first, picked = null, message = "", hand = null, again = null, running = false, passage = null, versions = null, current = null;
+  let reading = false; // the letter's PDF shown, not its paragraphs
   let onPage = null, copied = false, timer = 0; // onPage: the text of the picked answer's field in the page; copied: the check shows
   const ticked = new Set(), notes = new Map(); // the paragraphs ticked, and each one's remark box (kept while unticked)
   let edits = 0; // the answers changed by the candidate: a draft read before the last is out of date
@@ -111,32 +115,33 @@ export function answersSection({ applicationId: id, tabId, call, redraw, preview
   const card = (text, n) => {
     if (!notes.has(n)) notes.set(n, h("textarea", { rows: 2, placeholder: "Demande un changement…", "aria-label": `Remarque sur le § ${n + 1}` }));
     return h("div", { class: ticked.has(n) ? "card ticked" : "card" },
-      h("label", { class: "tick" }, h("input", { type: "checkbox", checked: ticked.has(n), onchange: (event) => { ticked[event.target.checked ? "add" : "delete"](n); redraw(); } }), `§ ${n + 1}`),
+      h("label", { class: "tick" }, `§ ${n + 1}`, h("input", { type: "checkbox", checked: ticked.has(n), onchange: (event) => { ticked[event.target.checked ? "add" : "delete"](n); redraw(); } })),
       h("p", {}, text), ticked.has(n) && notes.get(n));
   };
+  const cardsOf = (answer) => answer.kind === "cover_letter" && paragraphsOf(shownOf(answer)).length > 1;
   const asking = (answer) => {
-    const parts = paragraphsOf(shownOf(answer)), cards = parts.length > 1, chosen = [...ticked].sort((a, b) => a - b);
-    const named = chosen.map((n) => `§ ${n + 1}`), label = chosen.length ? `Réécrire ${[named.slice(0, -1).join(", "), named.at(-1)].filter(Boolean).join(" et ")}` : "Réécrire tout le texte";
+    const parts = paragraphsOf(shownOf(answer)), cards = cardsOf(answer), chosen = [...ticked].sort((a, b) => a - b);
+    const named = chosen.map((n) => `§ ${n + 1}`), label = chosen.length ? `Réécrire ${[named.slice(0, -1).join(", "), named.at(-1)].filter(Boolean).join(" et ")}` : "Réécrire toute la lettre";
     box.setAttribute("aria-label", cards ? WHOLE : "Ce que tu veux changer");
+    const variants = !running && button("3 variantes", () => ask(answer));
     const quick = running ? h("p", { class: "note" }, "Rédaction en cours…")
-      : h("div", { class: "actions" }, QUICK.map((text) => button(text, () => guarded(answer, () => rewrite(answer, text)))), button("3 variantes", () => ask(answer)));
+      : h("div", { class: "actions quick" }, QUICK[answer.kind].map((text) => button(text, () => guarded(answer, () => rewrite(answer, text)))));
     return h("div", { class: "ask" },
-    cards && h("h3", {}, "Paragraphes"),
-    h("div", { class: "shown" },
-      (current = h("div", { class: "current" }, cards ? parts.map(card) : parts.map((text) => h("p", {}, text)))),
-      copyButton(copied, () => copy(answer))),
-    h("p", { class: "note meta" }, h("span", {}, `${shownOf(answer).length} caractères · ${parts.length} paragraphes`),
-      onPage !== null && h("span", {}, same(onPage, shownOf(answer)) ? "Identique à la page" : "Modifiée dans la page")),
+    (current = h("div", { class: cards ? "current" : "current box" }, cards ? parts.map(card) : parts.map((text) => h("p", {}, text)))),
+    h("p", { class: "note meta" }, h("span", {}, `${shownOf(answer).length} caractères · ${parts.length} paragraphe${parts.length > 1 ? "s" : ""}`),
+      onPage !== null && (same(onPage, shownOf(answer)) ? h("span", { class: "same" }, "Identique à la page") : h("span", {}, "Modifiée dans la page"))),
+    !cards && h("div", { class: "actions" }, copyButton(copied, () => copy(answer)), variants),
+    !cards && quick,
     scope,
-    cards ? h("label", {}, WHOLE, box) : h("div", { class: "send" }, box, !running && button("Ajuster", () => adjust(answer), "start")),
-    cards && quick,
+    cards ? h("label", {}, WHOLE, box) : h("div", { class: "send" }, box, !running && iconButton("send", "Ajuster", () => adjust(answer), "start")),
+    cards ? quick : h("p", { class: "note hint" }, "Surligne un passage au-dessus pour ne changer que lui."),
     h("label", { class: "keep" }, keep, "Retenir pour la suite"),
     cards && !running && button(label, () => adjustCards(answer, chosen), "start"),
+    cards && variants,
     hand !== null && h("div", { class: "block warn" }, h("strong", {}, "Tu as modifié ce champ dans la page"),
       h("p", {}, "Dans la page :"), h("p", { class: "text" }, hand), h("p", {}, "Rédigé par applAI :"), h("p", { class: "text" }, shownOf(answer)),
       h("p", {}, "« Remplacer » remplace le texte de la page par celui d'applAI, ajusté ou choisi."),
       h("div", { class: "actions" }, button("Remplacer", () => again()))),
-    !cards && quick,
     versions && h("div", { class: "variants" }, versions.map((version, n) => h("div", { class: "block" },
       h("p", { class: "text" }, version.text), version.warnings.map((warning) => h("p", { class: "note" }, warning)),
       h("div", { class: "actions" }, button("Choisir", () => choose(answer, n), "start")))),
@@ -145,9 +150,22 @@ export function answersSection({ applicationId: id, tabId, call, redraw, preview
   };
   const nodes = () => {
     const answer = draft.answers.find((a) => a.id === picked);
-    const letter = answer?.kind === "cover_letter" && preview.has("cover_letter");
-    return answer ? [h("div", { class: "head" }, button("‹ Tout", leave), letter && button("Aperçu", () => preview.open("cover_letter"))),
-      h("h2", {}, answer.label), asking(answer)] : [];
+    if (!answer) return [];
+    const filed = answer.kind === "cover_letter" && preview.has("cover_letter"), copying = copyButton(copied, () => copy(answer));
+    const sides = filed && segmented("letter", [["pdf", "Aperçu"], ["text", "Paragraphes"]], reading ? "pdf" : "text", (side) => read(side === "pdf"));
+    if (!filed || !reading) return [head(answer.label, leave, cardsOf(answer) && copying), sides, asking(answer)];
+    const { again: attach, note } = join("cover_letter");
+    return [head(answer.label, leave), sides, ...preview.nodes("cover_letter"),
+      h("div", { class: "actions" }, preview.link("cover_letter"), copying, button("Ajuster", () => read(false)), attach), note, message && h("p", { class: "note" }, message)];
+  };
+  const read = (pdf) => {
+    reading = pdf;
+    redraw();
+    if (pdf) preview.open("cover_letter");
+  };
+  const reader = () => {
+    const letter = draft.answers.find((a) => a.kind === "cover_letter");
+    return letter && (() => { pick(letter); read(true); });
   };
   const leave = async () => { // the overview shows again, its page read again first
     await back();
@@ -155,7 +173,7 @@ export function answersSection({ applicationId: id, tabId, call, redraw, preview
     redraw();
   };
   const pick = (answer) => {
-    [picked, message, hand, versions, onPage, copied] = [answer.id, "", null, null, null, false];
+    [picked, message, hand, versions, onPage, copied, reading] = [answer.id, "", null, null, null, false, false];
     forget();
     redraw();
     readPage(answer, true);
@@ -235,5 +253,5 @@ export function answersSection({ applicationId: id, tabId, call, redraw, preview
     }
     return true;
   };
-  return { nodes, refresh, pick, draft: () => draft };
+  return { nodes, refresh, pick, reader, draft: () => draft };
 }

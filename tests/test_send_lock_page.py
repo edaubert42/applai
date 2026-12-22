@@ -3,11 +3,12 @@ every submit and every click or Enter on a send control in a locked tab, clicked
 Claude in Chrome clicks, on a fictional form at example.org."""
 
 import json
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 import pytest
-from playwright.sync_api import Browser, Route
+from playwright.sync_api import Browser, Page, Route
 
 from applai.texts.pdf.printing import run_in_chromium
 
@@ -148,6 +149,44 @@ def test_linkedin_easy_apply_s_first_postuler_opens_its_dialog_and_nothing_else_
     assert done["posted"] == []
 
 
+# A site built of web components: the label is a slot's, outside the shadow root of its button.
+SLOTTED = """<!doctype html><title>Brindille Logistique</title>
+<x-button id="back"><x-icon></x-icon><span>Retour</span></x-button>
+<x-button id="next"><x-icon></x-icon><span>Suivant</span></x-button>
+<x-button id="send"><span>Envoyer</span></x-button>
+<script>customElements.define("x-icon", class extends HTMLElement {
+  connectedCallback() {
+    this.attachShadow({mode: "open"}).innerHTML = "<style>:host([type=submit]) {}</style>"
+      + "<script>/* apply */</scr" + "ipt><svg><style>i[type=submit] {}</style></svg>";
+  }
+});
+customElements.define("x-button", class extends HTMLElement {
+  connectedCallback() {
+    this.attachShadow({mode: "open"}).innerHTML =
+      "<button type='button'><slot name='icon'></slot><slot></slot></button>";
+    this.shadowRoot.querySelector("button").addEventListener("click", () => {
+      if (this.id === "send") fetch("/apply/send", {method: "POST", body: "cv"});
+      else document.title += ` ${this.id}`;
+    });
+  }
+});</script>"""
+
+
+@pytest.mark.parametrize(
+    ("answer", "posted"), [("{locked: true}", []), ("{locked: false}", ["/apply/send"] * 3)]
+)
+def test_a_send_button_whose_label_is_slotted_into_its_shadow_root_is_cancelled(
+    answer: str, posted: list[str]
+):
+    done = _in_chromium(
+        answer,
+        "click #send span; click #send button; enter #send button;"
+        " click #back span; click #next span",
+        html={"/apply": SLOTTED},
+    )
+    assert (done["posted"], done["title"]) == (posted, "Brindille Logistique back next")
+
+
 BANK = "https://carrieres.example.org"  # Exemple Banque's careers site
 OFFER = "/offres/4012-charge-de-clientele"
 FORM_PAGE = "/mon-compte/ma-candidature-4012"
@@ -261,9 +300,10 @@ def test_reinjecting_lock_switches_between_locked_and_reads_modes():
     assert [m["type"] for m in done["messages"]] == ["applai-copilot-send"]
 
 
-def test_reads_mode_reports_no_send_for_a_submit_without_send_word_and_counts_hidden_text():
+def test_reads_mode_reports_no_send_for_a_submit_without_send_word_and_the_page_as_shown():
     page = (
-        "<!doctype html><title>Brindille Logistique</title><p hidden>Merci</p>"
+        "<!doctype html><title>Brindille Logistique</title><h1>Chef de quai</h1>"
+        "<p>Merci de postuler</p><p hidden>Candidature envoyée</p>"
         "<form onsubmit='return false'><input name='nom' value='Jeanne Exemple'>"
         "<button type='submit'>Enregistrer</button></form>"
         "<form action='/apply/send' method='post'><button id='go'>Envoyer</button></form>"
@@ -272,7 +312,8 @@ def test_reads_mode_reports_no_send_for_a_submit_without_send_word_and_counts_hi
         "{locked: true, reads: true}", "click form button; click #go", html={"/apply": page}
     )
     assert [m["type"] for m in done["messages"]] == ["applai-copilot-send", "applai-copilot-saved"]
-    assert "Merci" in done["messages"][0]["beforeText"]  # the send's page was saved as it went
+    before = done["messages"][0]["beforeText"]  # read as isConfirmed reads the page after (send.js)
+    assert "Chef de quai Merci de postuler" in before and "envoyée" not in before
     assert done["posted"] == ["/apply/send"]
 
 
@@ -309,3 +350,96 @@ def test_a_tab_that_is_not_in_reads_mode_saves_nothing_when_left():
 def test_a_read_that_fails_as_the_page_is_left_saves_nothing_and_the_page_still_goes():
     done = _left("{locked: true, reads: true}", "click #leave", BROKEN)
     assert (_saved(done), done["loaded"], done["url"]) == ([], ["/apply", "/apply/2"], "/apply/2")
+
+
+SEND_LOCK_JS = Path(__file__).parents[1] / "extension" / "background" / "send_lock.js"
+
+
+def _after_a_reload(old_id: str, steps: Callable[[Callable[[str], None], Page], None]) -> int:
+    """The sends posted once the extension that locked the page was reloaded: its lock.js stays in
+    its own world, where chrome.runtime.id is old_id, none once Chrome cut it off, and steps run
+    scripts in the reloaded extension's world."""
+    source = SEND_LOCK_JS.read_text(encoding="utf-8")
+    unlock = (
+        source[source.index("function unlockPage()") :].split("\n}\n")[0] + "\n}\nunlockPage();"
+    )
+    scripts = {"lock.js": LOCK_JS.read_text(encoding="utf-8"), "unlockPage": unlock}
+    answer = "chrome = {runtime: {id: %s, sendMessage: async () => ({locked: true})}};"
+    posted: list[str] = []
+
+    def serve(route: Route) -> None:
+        if route.request.method == "POST":
+            posted.append(route.request.url)
+        route.fulfill(status=200, content_type="text/html", body=PAGE_2)
+
+    def _run(browser: Browser) -> int:
+        context = browser.new_context()
+        try:
+            context.route("https://jobs.example.org/**", serve)
+            page = context.new_page()
+            page.goto("https://jobs.example.org/apply/2")
+            chrome: Any = context.new_cdp_session(page)
+            frame = chrome.send("Page.getFrameTree")["frameTree"]["frame"]["id"]
+
+            def world(runtime_id: str) -> Callable[[str], None]:
+                made = chrome.send("Page.createIsolatedWorld", {"frameId": frame})
+                ran = {"contextId": made["executionContextId"], "awaitPromise": True}
+
+                def run(script: str) -> None:
+                    code = scripts.get(script, script)
+                    done = chrome.send("Runtime.evaluate", {**ran, "expression": code})
+                    assert "exceptionDetails" not in done, done
+                    page.wait_for_timeout(50)
+
+                run(answer % runtime_id)
+                return run
+
+            old = world("'applai'")
+            old("lock.js")
+            page.click("#js-send")
+            assert posted == []
+            old(f"chrome.runtime.id = {old_id};")
+            steps(world("'applai'"), page)
+            page.click("#js-send")
+            page.wait_for_timeout(150)
+            return len(posted)
+        finally:
+            context.close()
+
+    return run_in_chromium(_run)
+
+
+def test_a_reloaded_extension_s_lock_takes_over_the_one_left_in_the_page():
+    def locked_then_lifted(run: Callable[[str], None], page: Page) -> None:
+        run("lock.js")
+        page.click("#js-send")  # cancelled by the new lock: only the last click may be posted
+        run("unlockPage")
+
+    assert _after_a_reload("undefined", locked_then_lifted) == 1
+    assert _after_a_reload("undefined", lambda run, _: run("lock.js")) == 0
+
+
+def test_until_the_tab_is_lifted_the_lock_left_there_still_runs_before_the_page_s_own_handlers():
+    send = "addEventListener('click', () => fetch('/apply/send', {method: 'POST'}), true)"
+
+    def locked_again(run: Callable[[str], None], page: Page) -> None:
+        page.evaluate(send)  # on the page before the new lock, which it would outrun
+        run("lock.js")
+
+    assert _after_a_reload("undefined", locked_again) == 0
+
+
+def test_a_copilot_tab_ready_for_the_candidate_is_theirs_to_send_after_a_reload():
+    def reads(run: Callable[[str], None], _: Page) -> None:
+        run("chrome.runtime.sendMessage = async () => ({locked: true, reads: true});")
+        run("lock.js")
+
+    assert _after_a_reload("undefined", reads) == 1
+
+
+def test_a_lock_lifted_before_the_reloaded_extension_locked_again_lets_the_send_through():
+    assert _after_a_reload("undefined", lambda run, _: run("unlockPage")) == 1
+
+
+def test_a_lock_whose_extension_still_runs_is_never_taken_over():
+    assert _after_a_reload("'applai'", lambda run, _: run("unlockPage")) == 0

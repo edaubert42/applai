@@ -13,7 +13,7 @@ from fastapi.responses import FileResponse
 from sqlalchemy import CursorResult, true, update
 from sqlalchemy.orm import Session
 
-from applai.agents import AgentError, AlreadyRunning, RunLock
+from applai.agents import AgentError, AlreadyRunning, RunLock, locked_subject
 from applai.api.deps import _for_agents, _Profile, _Session, _watch
 from applai.apply import by_hand, by_hand_check, copilot, copilot_question
 from applai.form import choice_answers, street_answers, validation
@@ -142,6 +142,27 @@ def reopen_answers(
     if watch is not None and lock is not None:
         s = request.app.state
         later.add_task(tailor_again, s.engine, s.data_dir, watch.runner, application_id, lock)
+
+
+class DraftRead(correct.Draft):
+    cv_tailoring: bool  # CV tailoring holds its run lock on the application
+
+
+@router.get("/applications/{application_id}/draft")
+def read_draft(
+    application_id: int, session: _Session, profile: _Profile, request: Request
+) -> DraftRead:
+    """The answers drafted for an application, each with the facts its sentences cite, and
+    whether its CV is being tailored."""
+    watch: Watch | None = request.app.state.watch
+    subject = locked_subject(application_id=application_id)
+    # Before the draft: a run stores its result before it releases its lock.
+    tailoring = watch is not None and watch.runner.held(CV_TAILORING, subject) > 0
+    try:
+        view = correct.draft(session, LOCAL_USER_ID, application_id, profile)
+    except NotFound:
+        raise HTTPException(404, "no such application") from None
+    return DraftRead(**dict(view), cv_tailoring=tailoring)
 
 
 # What a reopen forgets: the fill, its review, the send authorization and fast apply.

@@ -122,7 +122,7 @@ test("a field typed in by hand: both texts shown, nothing posted; the page chang
   expect(tab.woken()).toEqual([{ type: "applai-code-fill", applicationId: 42, tabId: 7 }]);
 });
 
-test("the second paragraph selected: « Seulement ce passage » shows and « Réécrire tout le texte » posts that passage alone; nothing selected, the whole text", async () => {
+test("the second paragraph selected: « Seulement ce passage » shows and « Réécrire toute la lettre » posts that passage alone; nothing selected, the whole text", async () => {
   const tab = setup();
   await openPanel(tab.view);
   tab.pick("Lettre de motivation");
@@ -130,13 +130,13 @@ test("the second paragraph selected: « Seulement ce passage » shows and « Ré
   expect(tab.view.textContent).not.toContain("Seulement ce passage");
   tab.select(SECOND);
   expect(tab.view.textContent).toContain("Seulement ce passage");
-  tab.buttons("Réécrire tout le texte")[0]?.click();
+  tab.buttons("Réécrire toute la lettre")[0]?.click();
   await settle();
   expect(tab.posted).toEqual([{ remarks: [{ answer_id: 2, passage: SECOND, text: "Plus chaleureux.", keep: false, only_passage: true }] }]);
   expect(tab.woken()).toHaveLength(1);
 
   tab.remark("Plus court.");
-  tab.buttons("Réécrire tout le texte")[0]?.click();
+  tab.buttons("Réécrire toute la lettre")[0]?.click();
   await settle();
   expect(tab.posted[1]).toEqual({ remarks: [{ answer_id: 2, passage: LETTER, text: "Plus court.", keep: false, only_passage: false }] });
 });
@@ -149,7 +149,7 @@ test("a passage selected, then « Seulement ce passage » unticked: the whole te
   tab.select(SECOND);
   const only = [...tab.view.querySelectorAll("label")].find((l) => l.textContent === "Seulement ce passage");
   (only?.querySelector("input") as HTMLInputElement).click();
-  tab.buttons("Réécrire tout le texte")[0]?.click();
+  tab.buttons("Réécrire toute la lettre")[0]?.click();
   await settle();
   expect(tab.posted).toEqual([{ remarks: [{ answer_id: 2, passage: LETTER, text: "Plus court.", keep: false, only_passage: false }] }]);
 });
@@ -235,9 +235,9 @@ test("« Plus court » posts one remark by that name on the whole text, on the p
   expect(tab.woken()).toHaveLength(1);
 
   tab.select(SECOND);
-  tab.buttons("Plus personnel")[0]?.click();
+  tab.buttons("Moins formel")[0]?.click();
   await settle();
-  expect(tab.posted[1]).toEqual({ remarks: [{ answer_id: 2, passage: SECOND, text: "Plus personnel", keep: false, only_passage: true }] });
+  expect(tab.posted[1]).toEqual({ remarks: [{ answer_id: 2, passage: SECOND, text: "Moins formel", keep: false, only_passage: true }] });
 });
 
 test("« Plus court » on a field typed in by hand shows both texts and posts nothing until « Remplacer »", async () => {
@@ -468,7 +468,7 @@ test("« Joindre ici » with several slots: none picked attaches nothing and say
   expect(attachables(tab).map(names)).toEqual([[], ["CV_Camille_Martin.pdf"]]);
 });
 
-test("« Joindre ici » on the preview of a CV the page holds, other bytes: the new file replaces it in its slot, and the preview says so", async () => {
+test("« Joindre ici » on the screen of a CV the page holds, other bytes: the new file replaces it in its slot, and the screen says so", async () => {
   const tab = setup({ html: FILE_PAGE("CV", "Lettre jointe") });
   const old = new File(["old"], "CV_Camille_Martin.pdf", { type: "application/pdf" });
   holding(attachables(tab)[0], old);
@@ -480,7 +480,7 @@ test("« Joindre ici » on the preview of a CV the page holds, other bytes: the 
   await settle();
   await settle();
 
-  expect(tab.view.querySelector(".note")?.textContent).toBe("Joint.");
+  expect(tab.view.textContent).toContain("Joint.");
   expect(names(attachables(tab)[1])).toEqual([]);
 
   expect(attachables(tab)[0]?.files?.[0]).not.toBe(old);
@@ -747,23 +747,22 @@ const frame = (tab: ReturnType<typeof setup>) => tab.view.querySelector("iframe"
 const LETTER_URL = `${APPLAI}/api/applications/42/files/cover_letter`;
 const FIT = "#toolbar=0&navpanes=0&view=FitH";
 
-test("« Aperçu » on the letter's screen shows its PDF in place of the paragraphs; « Fermer l'aperçu » brings them back, the remark kept", async () => {
+test("« Aperçu » on the letter's screen shows its PDF in place of the paragraphs; « Paragraphes » and « Ajuster » bring them back, the remark kept", async () => {
   const tab = setup({ letters: ["ok"] });
   await openPanel(tab.view);
   tab.pick("Lettre de motivation");
   tab.remark("Plus chaleureuse");
-  tab.pick("Aperçu");
+  tab.side("Aperçu");
   await settle();
 
   expect(frame(tab)?.getAttribute("src")).toBe(LETTER_URL + FIT);
   const open = tab.view.querySelector<HTMLAnchorElement>("a[target=_blank]");
   expect([open?.textContent, open?.href]).toEqual(["Ouvrir le PDF", LETTER_URL]);
   expect(tab.view.textContent).not.toContain(SECOND);
-  const shown = tab.view.firstChild;
-  await focusing(); // the page is read again: the preview is not drawn again, which would reload it
-  expect(tab.view.firstChild).toBe(shown);
-  tab.pick("Fermer l'aperçu");
-  await settle();
+  const shown = frame(tab);
+  await focusing(); // the page is read again: the frame keeps its place, or it would load again
+  expect(frame(tab)).toBe(shown);
+  tab.pick("Ajuster");
 
   expect(frame(tab)).toBeNull();
   expect(tab.view.textContent).toContain(SECOND);
@@ -771,7 +770,7 @@ test("« Aperçu » on the letter's screen shows its PDF in place of the paragra
   expect([tab.clicked, tab.submitted]).toEqual([[], []]);
 });
 
-test("each file joined has « Aperçu », which takes the screen's place; no file yet, no preview", async () => {
+test("each file joined has « Aperçu », which opens its screen on its PDF; no file yet, no preview", async () => {
   const tab = setup({ letters: ["ok"] });
   await openPanel(tab.view);
   await settle();
@@ -781,15 +780,22 @@ test("each file joined has « Aperçu », which takes the screen's place; no fil
 
   expect(frame(tab)?.getAttribute("src")).toBe(`${APPLAI}/api/applications/42/files/cv${FIT}`);
   expect(tab.view.querySelector(".answers")).toBeNull();
-  tab.pick("Fermer l'aperçu");
+  tab.pick("‹ Tout");
   await settle();
-  expect(tab.view.querySelector(".answers")).not.toBeNull();
+  expect([tab.view.querySelector(".answers"), frame(tab)].map((node) => node !== null)).toEqual([true, false]);
+  tab.buttons("Aperçu")[1]?.click();
+  await settle();
+  expect([tab.view.querySelector("h2")?.textContent, frame(tab)?.getAttribute("src")]).toEqual(["Lettre de motivation", LETTER_URL + FIT]);
+  tab.pick("‹ Tout");
+  await settle();
+  tab.pick("Lettre de motivation"); // the letter's own row opens it on its paragraphs
+  expect([frame(tab), tab.view.querySelectorAll(".card").length]).toEqual([null, 3]);
 
   const none = setup({ status: { ...STATUS, files: [] } });
   await openPanel(none.view);
   await settle();
   none.pick("Lettre de motivation");
-  expect([none.buttons("Aperçu"), frame(none)]).toEqual([[], null]);
+  expect([none.view.querySelector(".seg"), frame(none)]).toEqual([null, null]);
   none.pick("‹ Tout");
   await settle();
   expect([none.view.textContent?.includes("Les fichiers ne sont pas encore prêts."), none.buttons("Aperçu"), frame(none)]).toEqual([true, [], null]);
@@ -800,15 +806,15 @@ test("a file applAI no longer serves says « Fichier indisponible », a down app
   await openPanel(tab.view);
   tab.pick("Lettre de motivation");
   for (const said of ["Fichier indisponible", "applAI ne répond pas"]) {
-    tab.pick("Aperçu");
+    tab.side("Aperçu");
     await settle();
     expect(tab.view.textContent).toContain(said);
-    expect([frame(tab), tab.view.textContent?.includes("Ouvrir le PDF")]).toEqual([null, false]);
-    tab.pick("Fermer l'aperçu");
+    expect(frame(tab)).toBeNull();
+    tab.side("Paragraphes");
     await settle();
   }
 
-  tab.pick("Aperçu");
+  tab.side("Aperçu");
   await settle();
   expect(frame(tab)?.getAttribute("src")).toBe(LETTER_URL + FIT);
 });

@@ -192,15 +192,6 @@ def _start_drafting(
     later.add_task(draft_in_background, s.engine, s.data_dir, s.watch.runner, application_id, lock)
 
 
-@router.get("/applications/{application_id}/draft")
-def read_draft(application_id: int, session: _Session, profile: _Profile) -> correct.Draft:
-    """The answers drafted for an application, each with the facts its sentences cite."""
-    try:
-        return correct.draft(session, LOCAL_USER_ID, application_id, profile)
-    except NotFound:
-        raise HTTPException(404, "no such application") from None
-
-
 @router.post("/applications/{application_id}/draft/{answer_id}")
 def decide_answer(
     application_id: int,
