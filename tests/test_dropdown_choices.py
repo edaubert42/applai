@@ -40,8 +40,8 @@ CHOICES = pytest.mark.parametrize("options", [["Bac+3", "Bac+5", "Doctorat"], []
 
 
 def _diploma(options: list[str], page: int) -> Field:
-    return {"label": "Diplôme", "type": "select", "required": True, "options": options,
-            "page": page}  # fmt: skip
+    field: Field = {"label": "Diplôme", "type": "select", "required": True}
+    return {**field, "options": options, "page": page}
 
 
 def _read(tmp_path: Path, engine: Engine, *fields: Field) -> tuple[Any, str]:
