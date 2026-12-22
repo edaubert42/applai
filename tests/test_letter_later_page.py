@@ -14,7 +14,7 @@ from chrome_reading import NAME, WHY, Chrome, add_application, get_application
 from chrome_reading import engine as engine  # fixture
 from combined_file import COMBINED_NAME
 from combined_file import profile as profile  # fixture
-from fastapi.testclient import TestClient
+from later_pages import WHY_TEXT, check_answers, step_1_checked
 from letters import padded
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
@@ -25,7 +25,6 @@ from applai.pipeline.review import review_in_background
 
 USAGE = Usage(model="claude-sonnet-5-5", duration_ms=1, cost_usd=0.01)
 NO_PROBLEM = AgentResult(output={"problems": []}, usage=USAGE)
-WHY_TEXT = "J'ai construit la prévision des délais de livraison de 120 entrepôts."
 LETTER_NAME = "Lettre_de_motivation_Jeanne_Dupont.pdf"
 # Workday's step 2, « Mon expérience »: one file field, for the CV and the letter together.
 BOTH: dict[str, Any] = {"label": "Merci de joindre votre CV ET Lettre de motivation",
@@ -34,18 +33,6 @@ FILES: dict[str, Any] = {"label": "Déposer des fichiers", "type": "file", "requ
                          "options": [], "multiple": True, "page": 2}  # fmt: skip
 SLOTS = {"one file": (BOTH, [COMBINED_NAME]), "several files": (FILES, [CV_NAME, LETTER_NAME])}
 LETTER_MISSING = [{"severity": "blocking", "field": BOTH["label"], "message": "letter_missing"}]
-
-
-def _checked(engine: Engine) -> int:
-    """Jeanne Dupont's application, step 1 read in Chrome alone, its answer checked."""
-    read_at = datetime.now(UTC).replace(tzinfo=None)
-    application_id = add_application(engine, state="answers_checked", form_fields=[NAME, WHY],
-                                  read_in_chrome_at=read_at)  # fmt: skip
-    with Session(engine) as session, session.begin():
-        session.add(DraftAnswer(user_id=1, application_id=application_id, agent_run_id=None,
-                                kind="question", field_index=1, label=WHY["label"],
-                                sentences=[], text=WHY_TEXT, status="accepted"))  # fmt: skip
-    return application_id
 
 
 def _filled(unread: list[dict[str, Any]], files: list[str] | None = None) -> AgentResult:
@@ -72,16 +59,6 @@ def _drafted() -> list[AgentResult]:
             AgentResult(output=judged, usage=Usage(model="claude-haiku-5-5"))]  # fmt: skip
 
 
-def _check_answers(client: TestClient, application_id: int) -> list[tuple[int, str]]:
-    """The candidate accepts every answer of the gate and closes it: those answers."""
-    path = f"/api/applications/{application_id}"
-    answers = client.get(f"{path}/draft").json()["answers"]
-    for answer in answers:
-        assert client.post(f"{path}/draft/{answer['id']}", json={"decision": "accept"}).is_success
-    assert client.post(f"{path}/answers-checked").status_code == 204
-    return [(answer["field_index"], answer["kind"]) for answer in answers]
-
-
 def _letters(engine: Engine) -> int:
     """The cover letters drafted."""
     with Session(engine) as session:
@@ -94,7 +71,7 @@ def test_a_letter_slot_on_an_unread_page_gets_a_letter_drafted_and_attached_ther
     tmp_path: Path, engine: Engine, slot: str
 ):
     field, files = SLOTS[slot]
-    application_id = _checked(engine)
+    application_id = step_1_checked(engine)
     backend = Chrome(_filled([field]), NO_PROBLEM, *_drafted(), _filled([], files), NO_PROBLEM,
                      during=opens_its_tab(engine))  # fmt: skip
     review = f"/api/applications/{application_id}/review"
@@ -104,7 +81,7 @@ def test_a_letter_slot_on_an_unread_page_gets_a_letter_drafted_and_attached_ther
         ask_for_fills(client)
         first = client.get(review).json()
         drafted = get_application(engine, application_id)
-        checked = _check_answers(client, application_id)
+        checked = check_answers(client, application_id)
         ask_for_fills(client)
         second = client.get(review).json()
 
@@ -126,7 +103,7 @@ def test_an_entry_the_site_left_in_error_on_page_1_stays_unread_and_the_letter_p
 ):
     entry = {**BOTH, "label": "Title", "type": "text", "required": True, "page": 1}
     entry["error"] = "This field is required"
-    application_id = _checked(engine)
+    application_id = step_1_checked(engine)
     run = [_filled([entry, BOTH]), NO_PROBLEM, *_drafted()]
     backend = Chrome(*run, during=opens_its_tab(engine))
 
@@ -142,7 +119,7 @@ def test_an_entry_the_site_left_in_error_on_page_1_stays_unread_and_the_letter_p
 def test_a_letter_drafted_at_its_page_passes_fast_applys_answers_gate_and_plans_the_fill(
     tmp_path: Path, engine: Engine
 ):
-    application_id = _checked(engine)
+    application_id = step_1_checked(engine)
     with Session(engine) as session, session.begin():
         session.get_one(Application, application_id).fast_apply_at = datetime(2026, 12, 7, 9, 0)
         for answer in session.scalars(select(DraftAnswer)):
@@ -164,14 +141,14 @@ def test_a_letter_drafted_at_its_page_passes_fast_applys_answers_gate_and_plans_
 def test_review_blocks_the_slot_until_it_holds_the_letter_and_drafts_no_second_letter(
     tmp_path: Path, engine: Engine
 ):
-    application_id = _checked(engine)
+    application_id = step_1_checked(engine)
     backend = Chrome(_filled([BOTH]), NO_PROBLEM, *_drafted(), _filled([], []), NO_PROBLEM,
                      during=opens_its_tab(engine))  # fmt: skip
 
     with fill_client(tmp_path, backend) as client:
         plan_fill(client, application_id)
         ask_for_fills(client)
-        _check_answers(client, application_id)
+        check_answers(client, application_id)
         ask_for_fills(client)  # the upload is refused: the slot stays empty
         refused = client.post(f"/api/applications/{application_id}/form-checked", json={})
 
@@ -186,7 +163,7 @@ def test_review_blocks_the_slot_until_it_holds_the_letter_and_drafts_no_second_l
 def test_an_unread_page_with_no_letter_slot_drafts_nothing_and_blocks_nothing_new(
     tmp_path: Path, engine: Engine
 ):
-    application_id = _checked(engine)
+    application_id = step_1_checked(engine)
     diplomas = {**BOTH, "label": "Diplômes"}
     backend = Chrome(_filled([diplomas]), NO_PROBLEM, during=opens_its_tab(engine))
 
@@ -226,7 +203,7 @@ def test_a_form_read_at_once_with_its_letter_slot_empty_is_reviewed_and_not_draf
 def test_a_failed_drafting_of_the_page_is_kept_fills_nothing_and_a_retry_drafts_it_once(
     tmp_path: Path, engine: Engine
 ):
-    application_id = _checked(engine)
+    application_id = step_1_checked(engine)
     down = AgentError("drafting", FailureKind.TIMEOUT)
     backend = Chrome(_filled([BOTH]), NO_PROBLEM, down, *_drafted(), during=opens_its_tab(engine))
     path = f"/api/applications/{application_id}"
@@ -267,7 +244,7 @@ class _Overlapping(Chrome):
 def test_two_overlapping_reviews_of_the_fill_move_it_once_and_draft_one_letter(
     tmp_path: Path, engine: Engine
 ):
-    application_id = _checked(engine)
+    application_id = step_1_checked(engine)
     backend = _Overlapping(engine, tmp_path, application_id)
 
     with fill_client(tmp_path, backend) as client:
