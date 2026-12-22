@@ -261,14 +261,17 @@ def _sign_in(app: Application, read: PageRead, now: datetime) -> CodeFill:
 
 
 def _step(session: Session, app: Application, read: PageRead, now: datetime) -> CodeFill:
-    """wait while the URL step runs, follow it once, the tab locked, else wait while a page
-    draws its fields, else agent (code_step)."""
+    """wait while the URL step runs, follow it once, else wait while a page on the lock's hosts
+    draws its fields, else agent (code_step). Followed or drawing, the tab is locked: the loop
+    types only in a locked tab, and starts again from its lock."""
     if code_step.waits(app):
         return CodeFill(answer="wait")
     url = code_step.step(session, app, read.url, read.apply_href, now)
-    if url is not None:
+    draws = url is None and _draws(app, read, now)
+    draws = draws and code_step.on_lock_hosts(session, app, read.url)
+    if url is not None or draws:
         assign_tab(app, read.tab_id)
-    if url is None and _draws(app, read, now):
+    if draws:
         return CodeFill(answer="wait")
     return CodeFill(answer="agent" if url is None else "follow", url=url)
 

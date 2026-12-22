@@ -123,6 +123,41 @@ def test_a_page_off_workday_that_never_draws_a_field_goes_to_the_form_reader_aft
     assert agent_names(backend) == ["form_reader"]
 
 
+def test_a_tab_waited_for_with_no_step_is_locked_so_its_loop_can_fill_it_and_start_again(
+    tmp_path: Path, engine: Engine
+):
+    backend, clock = Chrome(), Clock()
+
+    with _client(tmp_path, backend, clock) as client:
+        aid = start_workday(client)
+        _set(engine, aid, form_url=LEVER)
+        waited = _read_at(client, aid, [], url=LEVER)
+        locks = client.get("/api/browser/locks", headers=EXTENSION).json()
+        clock.after(5)
+        drawn = _read_at(client, aid, FORM, url=LEVER)
+
+    assert waited.json() == WAIT
+    assert [(lock["application_id"], lock["tab_id"], lock["copilot"]) for lock in locks] == [
+        (aid, TAB, True)
+    ]
+    assert fill_actions(drawn) == IDENTITY
+
+
+def test_a_page_with_no_field_off_the_locks_hosts_goes_to_the_form_reader_with_no_wait_nor_lock(
+    tmp_path: Path, engine: Engine
+):
+    backend, clock = Chrome(form_read(error="chrome_not_connected")), Clock()
+
+    with _client(tmp_path, backend, clock) as client:
+        aid = start_workday(client)
+        _set(engine, aid, form_url=LEVER, copilot_step_at=NOON.replace(tzinfo=None))
+        moved = _read_at(client, aid, [], url="https://careers.northwind.example/apply")
+        locks = client.get("/api/browser/locks", headers=EXTENSION).json()
+
+    assert (moved.json(), locks) == (AGENT, [])
+    assert agent_names(backend) == ["form_reader"]
+
+
 def test_a_page_with_fields_but_no_form_is_followed_then_answered_agent_with_no_wait(
     tmp_path: Path, engine: Engine
 ):

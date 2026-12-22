@@ -304,6 +304,28 @@ test("follow after a wait: the tab locked meanwhile is moved, its locks read aga
   assert.deepEqual(fake.filled(), [{ tab_id: 7, actions: [{ field: 0, label: "Prénom", outcome: "held" }] }]);
 });
 
+test("fill after waits: the tab applAI locked meanwhile is filled, its locks read again before anything is typed", async () => {
+  const locks = []; // the first wait is for the form's URL, the tab not locked; the second for the fields, the tab locked
+  const fake = env({ answers: [WAIT, WAIT, FILL(FIRST), DONE], locks });
+  fake.state.onWait = () => { if (!locks.length) locks.push(LOCK); };
+  await fake.run();
+
+  assert.deepEqual(fake.of("fill").map(([, fields, , lock]) => [fields, lock.locked]), [[[0], true]]);
+  assert.deepEqual(fake.filled(), [{ tab_id: 7, actions: [{ field: 0, label: "Prénom", outcome: "held" }] }]);
+});
+
+test("applAI unreachable while the page draws its fields: the loop stops; the next alarm resumes the locked tab and fills it", async () => {
+  const fake = env({ answers: [WAIT] });
+  fake.state.onWait = () => { fake.state.down = true; };
+  await fake.run();
+  assert.deepEqual(fake.of("fill"), []);
+
+  [fake.state.down, fake.state.onWait] = [false, () => {}];
+  fake.answers.push(FILL(FIRST), DONE);
+  await resumeCodeFills(null, fake.fetch, fake.chrome, fake.wait, fake.known); // the minute's alarm
+  assert.deepEqual(fake.typed, [0]);
+});
+
 test("follow off the lock's hosts, in a tab not locked for code, or that Chrome cannot move: it stops, nothing else runs", async () => {
   const away = FOLLOW("https://www.example.org/postuler");
   const cases = [[away, [LOCK]], [FOLLOW(FORM), []], [FOLLOW(FORM), [{ ...LOCK, send: "candidate" }]], [FOLLOW(FORM), [LOCK], true]];
