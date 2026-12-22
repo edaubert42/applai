@@ -14,6 +14,7 @@ from applai.texts.pdf.printing import run_in_chromium
 
 LOCK_JS = Path(__file__).parents[1] / "extension" / "lock.js"
 FORMS_JS = Path(__file__).parents[1] / "extension" / "forms.js"
+SEND_JS = Path(__file__).parents[1] / "extension" / "send.js"
 PAGE_1 = (
     "<!doctype html><title>Brindille Logistique</title><form><label>Nom <input name='nom'></label>"
     "<button type='button' onclick=\"location.href = '/apply/2'\">Suivant</button></form>"
@@ -93,6 +94,9 @@ def _in_chromium(
                 elif kind == "reinject":
                     page.evaluate(f"() => {{ globalThis.__applaiAnswer = () => ({target}); }}")
                     page.evaluate(lock_src)
+                elif kind == "send":  # applAI's own click (send.js)
+                    send_src = SEND_JS.read_text(encoding="utf-8").replace("export ", "")
+                    page.evaluate(f"() => {{ {send_src}\n submitForm(); }}")
                 elif kind == "wait":
                     page.wait_for_url(f"**{target}", timeout=5000)
                 page.wait_for_timeout(150)
@@ -185,6 +189,20 @@ def test_a_send_button_whose_label_is_slotted_into_its_shadow_root_is_cancelled(
         html={"/apply": SLOTTED},
     )
     assert (done["posted"], done["title"]) == (posted, "Brindille Logistique back next")
+
+
+@pytest.mark.parametrize(
+    ("answer", "posted"), [("{locked: true}", []), ("{locked: false}", ["/apply/send"])]
+)
+def test_applai_s_own_click_on_a_send_button_in_a_shadow_root_is_cancelled_while_locked(
+    answer: str, posted: list[str]
+):
+    field = """<x-field></x-field><script>
+customElements.define("x-field", class extends HTMLElement {
+  connectedCallback() { this.attachShadow({mode: "open"}).innerHTML = "<input name='nom'>"; }
+});"""
+    done = _in_chromium(answer, "send", html={"/apply": SLOTTED.replace("<script>", field, 1)})
+    assert done["posted"] == posted
 
 
 BANK = "https://carrieres.example.org"  # Exemple Banque's careers site
