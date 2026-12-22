@@ -97,16 +97,20 @@ _CONSENT = re.compile(
     r"|mes donnees|traitees|processed)\b"
 )
 # The candidate says yes, then their own CV or application is kept for a stated time, with no word
-# of refusal between the two. fold drops a curly apostrophe: jaccepte is a yes too.
+# of refusal between the two. fold drops a curly apostrophe: jaccepte is a yes, wont a refusal.
 _AGREES = re.compile(
-    r"\b(i (agree|accept|consent|authori[sz]e|allow)|j ?(accepte|autorise)|je consens)\b"
+    r"\b(i ((hereby|also|expressly|explicitly|freely) )*(agree|accept|consent|authori[sz]e|allow)"
+    r"|j ?(accepte|autorise)|je consens)\b"
 )
 _MINE = r"\b(my|mon|ma) (cv|resume|application|candidature|profile?|data)"
 _KEPT = re.compile(
     rf"{_MINE} ((soit|to|may|can|will|is|be|being) )*(conservee?|gardee?|retained|kept|stored)\b"
     rf"|\b(keep|retain|stor|conserv|gard)(e|er|s|es|ing)? {_MINE}\b"
 )
-_REFUSES = re.compile(r"\b(not|no|never|ne|n|pas|aucun\w*|refus\w*|object\w*|\w*oppos\w*)\b")
+_REFUSES = re.compile(
+    r"\b(not|no|never|ne|n|pas|aucun\w*|refus\w*|object\w*|\w*oppos\w*|cannot|\w+n t"
+    r"|(do|does|did|wo|ca|would|could|should|is|are|must|may|need|has|have)nt)\b"
+)
 YEARLY = 10_000  # a figure below is a month's, a day's or an hour's pay, not a year's
 _EURO = r"(?:€|\beur(?:os?)?\b)"
 _THOUSAND = r"\d{1,3}(?:[\s.,]\d{3})+"  # 40 000, with a no-break space too, 40.000 or 40,000

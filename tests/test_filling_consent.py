@@ -115,6 +115,8 @@ def test_a_required_box_consenting_to_my_data_being_processed_is_planned_and_rev
         "I agree for my CV to be kept on file",
         "I consent to Acme Sport storing my CV",
         "I allow Acme Sport to keep my résumé on file for one year",
+        "I hereby consent to my CV being kept",
+        "I also agree that Acme Sport may keep my CV",
         "J\N{RIGHT SINGLE QUOTATION MARK}accepte que mon CV soit conservé",
         "J'accepte qu'Acme Sport conserve ma candidature",
         # a limit on how long is no refusal
@@ -173,6 +175,8 @@ def test_an_optional_box_or_one_not_about_privacy_is_never_ticked(
         "Je n\N{RIGHT SINGLE QUOTATION MARK}autorise aucunement Acme Sport à conserver mon CV",
         "I do not agree to my CV being kept",
         "I agree not to have my CV kept",
+        "I agree that Acme Sport won\N{RIGHT SINGLE QUOTATION MARK}t keep my CV",
+        "I agree that Acme Sport doesn't keep my CV",
         "Acme Sport may keep my résumé on file",  # it asks for no agreement
         "Je m'oppose à ce que ma candidature soit conservée",
         "Je m\N{RIGHT SINGLE QUOTATION MARK}oppose à ce que mon CV soit conservé",
