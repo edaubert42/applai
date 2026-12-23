@@ -12,8 +12,9 @@ country's name, matched in the page, and the phone carries dial: not held, it is
 code. Code ticks a required privacy box (consent_boxes).
 
 A link field (LinkedIn, GitHub) Drafting leaves to identity is filled from the base answers of
-the same name, a field labelled « Site web » alone (or website) from the github one; with none,
-or for a portfolio or a company's website, it stays empty, for the candidate.
+the same name, the candidate's own site or portfolio (« Site web », « Portfolio URL ») from the
+github or website one (_links); with none, or for a company's website, it stays empty, for the
+candidate.
 
 A number field the salary base question asks (applai.texts.draft.base.asks_figure), outside
 an add-another section, gets a yearly figure in digits alone (salary_fills); any other number
@@ -84,11 +85,19 @@ _FULL_NAME = re.compile(  # holds "prenom", yet asks both names: tried before _I
     r"^((votre|your) )?(nom complet|full name)$|^(nom et prenom|prenom et nom)$"
 )
 _NAME = re.compile(r"^((votre|your) )?(nom|name)$")
-# A link field and the base answer that holds its link, the same in both languages (fr is read).
+# The links a field asks, matched in this order. The candidate's own site or portfolio: neither a
+# company's one nor "Site" alone, which may be a place.
 _LINKS = (
     ("linkedin", re.compile(r"\blinkedin\b")),
     ("github", re.compile(r"\bgithub\b")),
-    ("github", re.compile(r"^(votre |your )?(site web|website|site internet)$")),  # a lone label
+    ("portfolio", re.compile(r"^(votre |your |personal )?(website or )?portfolio( url| link)?$")),
+    (
+        "website",
+        re.compile(
+            r"^(?!site$)(url du |votre |your |other |autre )?((personal )?website"
+            r"|site( web| internet)?( personnel)?)( url| link)?$"
+        ),
+    ),
 )
 _CV = re.compile(r"\b(cv|resume|curriculum)\b")
 _SKILLS = re.compile(r"^((type to )?add )?skills$|^competences$|\bajouter des competences$")
@@ -234,12 +243,26 @@ def _identity(field: dict[str, Any], identity: Identity, asks_first: bool) -> st
     return None
 
 
-def _link(label: str, profile: Profile) -> str | None:
-    """The base answer's link for a LinkedIn or GitHub label; none when the profile has none."""
-    for name, pattern in _LINKS:
-        if pattern.search(label) and (answer := profile.base_answers.get(name)):
-            return answer.fr
-    return None
+def _links(labels: dict[int, str], profile: Profile) -> dict[int, str]:
+    """The base answer's link of each field asking one, by its index, from the folded labels.
+
+    GitHub comes first: with no field of its own, it takes the portfolio's, else the first site's.
+    The other site and portfolio fields get the website, or GitHub when the profile has none."""
+    asked = {
+        i: name
+        for i, label in labels.items()
+        if (name := next((n for n, p in _LINKS if p.search(label)), None))
+    }
+    own = {name: answer.fr for name, answer in profile.base_answers.items()}
+    order = ("github", "portfolio", "website")
+    first = next((i for name in order for i, n in asked.items() if n == name), None)
+    links = {
+        i: own.get(name)
+        if name in ("linkedin", "github")
+        else (own.get("github") if i == first else None) or own.get("website") or own.get("github")
+        for i, name in asked.items()
+    }
+    return {i: link for i, link in links.items() if link}
 
 
 def by_code(  # noqa: C901, PLR0913 - one pass over the fields; each argument a planning input
@@ -267,6 +290,14 @@ def by_code(  # noqa: C901, PLR0913 - one pass over the fields; each argument a 
     dial_pages = {fields[i].get("page") for i in _dial_selects(fields)}
     unread = [i for i in _dial_selects(fields) if not fields[i]["options"] and i in picked]
     split = _DIAL_PHONE.match(profile.identity.phone)
+    links = _links(
+        {
+            i: fold(f["label"])
+            for i, f in enumerate(fields)
+            if f["type"] == "text" and i not in cleared and i not in flat and not _in_section(f)
+        },
+        profile,
+    )
     actions: list[FillAction] = []
 
     def plan(
@@ -301,8 +332,7 @@ def by_code(  # noqa: C901, PLR0913 - one pass over the fields; each argument a 
             if source:
                 plan(index, "fill", source)
         elif kind in ("text", "number", "email", "phone") and (
-            value := _identity(field, profile.identity, asks_first)
-            or (_link(fold(field["label"]), profile) if kind == "text" else None)
+            value := _identity(field, profile.identity, asks_first) or links.get(index)
         ):
             dial = None
             if split and value == profile.identity.phone and field.get("page") in dial_pages:

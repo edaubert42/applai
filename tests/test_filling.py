@@ -253,6 +253,7 @@ def test_a_first_name_field_still_gets_the_first_name_and_a_name_beside_it_the_l
 
 LINKEDIN = "https://www.linkedin.com/in/jeanne-dupont-example"
 GITHUB = "https://github.com/jeanne-dupont-example"
+WEBSITE = "https://jeanne-dupont.example.org"
 
 
 def _with_links(data_dir: Path, **links: str) -> Profile:
@@ -283,18 +284,50 @@ def test_a_link_field_with_no_base_answer_is_left_empty(data_dir: Path):
     assert _link_plan(github_only, "LinkedIn - Link", "GitHub") == {1: GITHUB}
 
 
-def test_a_site_web_field_gets_the_github_link_and_no_other_link_field_gets_one(data_dir: Path):
+def test_a_site_field_gets_the_github_link_without_a_website_and_a_company_one_gets_none(
+    data_dir: Path,
+):
     profile = _with_links(data_dir, linkedin=LINKEDIN, github=GITHUB)
 
-    assert _link_plan(profile, "Site Web", "Your website", "Site internet") == dict.fromkeys(
+    assert _link_plan(profile, "Site Web", "Your website", "Portfolio") == dict.fromkeys(
         range(3), GITHUB
     )
     assert (
-        _link_plan(
-            profile, "Portfolio", "Behance - Link", "Site web de l'entreprise", "Company website"
-        )
+        _link_plan(profile, "Site", "Behance - Link", "Site web de l'entreprise", "Company website")
         == {}
     )
+
+
+SITES = ("Site web", "Your website", "URL du site", "Site web personnel", "Other website")
+PORTFOLIOS = ("Portfolio", "Portfolio URL", "Personal website or portfolio link")
+
+
+def test_github_goes_in_the_site_or_portfolio_field_when_the_form_asks_it_nowhere_else(
+    data_dir: Path,
+):
+    profile = _with_links(data_dir, linkedin=LINKEDIN, github=GITHUB, website=WEBSITE)
+
+    for label in SITES + PORTFOLIOS:
+        assert _link_plan(profile, label, "LinkedIn URL") == {0: GITHUB, 1: LINKEDIN}
+    assert _link_plan(profile, "Site web", "Portfolio") == {0: WEBSITE, 1: GITHUB}
+    assert _link_plan(profile, "Site web", "Other website") == {0: GITHUB, 1: WEBSITE}
+
+
+def test_the_website_goes_in_the_site_and_portfolio_fields_when_github_has_its_own(data_dir: Path):
+    profile = _with_links(data_dir, linkedin=LINKEDIN, github=GITHUB, website=WEBSITE)
+
+    plan = _link_plan(profile, *SITES, *PORTFOLIOS, "GitHub URL", "LinkedIn URL")
+
+    assert plan == {**dict.fromkeys(range(8), WEBSITE), 8: GITHUB, 9: LINKEDIN}
+
+
+def test_a_github_field_left_blank_by_the_candidate_does_not_hold_the_link(data_dir: Path):
+    profile = _with_links(data_dir, github=GITHUB, website=WEBSITE)
+    fields = [form_field("GitHub", "text"), form_field("Site web", "text")]
+
+    actions = by_code(fields, {}, profile, cv=False, cleared=frozenset({0}))
+
+    assert [(a.field, a.value) for a in actions] == [(1, GITHUB)]
 
 
 def test_a_site_web_field_with_no_github_in_the_profile_is_left_empty(data_dir: Path):
