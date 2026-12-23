@@ -74,9 +74,13 @@ def test_a_refusal_read_in_a_mail_is_listed_with_its_state_quote_and_date(
     ("own", "shown"), [("brindille-own.png", "brindille-own.png"), (None, "brindille.png")]
 )
 def test_a_refusal_has_its_offers_logo_else_the_one_kept_for_its_company(
-    tmp_path: Path, engine: Engine, microsoft: FakeMicrosoft, client: TestClient,
-    own: str | None, shown: str,
-):  # fmt: skip
+    tmp_path: Path,
+    engine: Engine,
+    microsoft: FakeMicrosoft,
+    client: TestClient,
+    own: str | None,
+    shown: str,
+):
     app_id = sent_application(engine, "Brindille", "Data Engineer")
     with Session(engine) as session, session.begin():
         offer_id = session.get_one(Application, app_id).offer_id
