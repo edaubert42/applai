@@ -1,5 +1,5 @@
-"""The mails that only look like a company's reply never reach the mail_reply agent, and a stop is
-heard while the replies are read, against a fake Graph and model, on a real database."""
+"""« no-reply » in a mail names no company, so the mail_reply agent is not called for it, and a stop
+is heard while the replies are read, against a fake Graph and model, on a real database."""
 
 import threading
 from pathlib import Path
@@ -25,10 +25,8 @@ from applai.agents import AgentRunner, FakeBackend
 from applai.app import create_app
 from applai.models import MailRead
 from applai.pipeline.scan import run_scan
-from applai.watch.replies import GITHUB
 from applai.watch.scan import Watch
 
-FOOTER = "Reply to this email directly, view it on GitHub"
 REPLY = "Réply"  # a fictional company whose name, folded, is the word « reply »
 
 
@@ -51,16 +49,6 @@ def _specs_for(
 
 
 paths = pytest.mark.parametrize("path", ["new", "read again"])
-
-
-@paths
-def test_a_github_notification_never_reaches_the_agent_whatever_it_names(
-    tmp_path: Path, engine: Engine, microsoft: FakeMicrosoft, path: str
-):
-    microsoft.mails.append(Mail("pr", GITHUB, RECEIVED, f"Brindille: the PR is ready. {FOOTER}"))
-
-    assert _specs_for(engine, tmp_path, microsoft, "Brindille", path) == 0
-    assert _agent_read(engine) == {"pr": False}
 
 
 @paths
@@ -90,7 +78,7 @@ def test_no_reply_does_not_name_a_company_called_reply(
     [
         (REPLY, "reply-careers@example.org", "Nous avons bien reçu votre candidature."),
         (REPLY, "no-reply@example.org", "Votre candidature chez Réply est bien reçue."),
-        (REPLY, "no-reply@example.org", "A question? Say yes or no. Réply has your application."),
+        (REPLY, "no-reply@example.org", "A question? Say yes or no. Reply has your application."),
         ("Brindille", "no-reply@example.org", "Brindille a bien reçu votre candidature."),
         ("Brindille", "github@example.org", "Brindille a bien reçu votre candidature."),
     ],

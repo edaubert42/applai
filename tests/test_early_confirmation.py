@@ -1,6 +1,7 @@
 """A confirmation read before its application was marked sent is read again once it is (#896),
 against a fake Graph and model, on a real database."""
 
+import json
 import threading
 import time
 from datetime import timedelta
@@ -14,6 +15,7 @@ from reply_mails import (
     ACKNOWLEDGMENT,
     FOLDER,
     FOLDER_ID,
+    GITHUB,
     REFUSAL,
     acknowledgment_answer,
     agent_answer,
@@ -87,6 +89,25 @@ def test_a_refusal_read_before_the_send_is_moved_to_the_folder_and_refuses_it_at
     assert application_of(engine, app_id).state == "refused"
     assert _agent_read(engine) == [("reply-1", True)]
     assert len(backend.specs) == 1
+
+
+def test_a_github_notification_read_before_the_send_is_not_read_again_the_companys_mail_is(
+    tmp_path: Path, engine: Engine, microsoft: FakeMicrosoft
+):
+    notification = reply_mail(REFUSAL, "github-1")
+    notification.sender = GITHUB
+    microsoft.mails += [notification, reply_mail(ACKNOWLEDGMENT)]
+    assert read_the_replies(engine, tmp_path, microsoft, FakeBackend([])) == []
+    app_id = validated_application(engine)
+    mark_sent(engine, app_id)
+    backend = FakeBackend([acknowledgment_answer([app_id])])
+
+    assert read_the_replies(engine, tmp_path, microsoft, backend) == []
+
+    assert [json.loads(spec.input)["mail"]["text"] for spec in backend.specs] == [ACKNOWLEDGMENT]
+    application = application_of(engine, app_id)
+    assert (application.state, application.acknowledged_at is None) == ("sent", False)
+    assert sorted(_agent_read(engine)) == [("github-1", False), ("reply-1", True)]
 
 
 @pytest.mark.parametrize(("age", "read"), [(timedelta(days=2), True), (timedelta(days=4), False)])

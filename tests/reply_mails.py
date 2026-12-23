@@ -30,6 +30,8 @@ INTERVIEW = (
     " seriez-vous disponible jeudi pour un premier entretien de trente minutes ?"
 )
 
+GITHUB = "notifications@github.com"
+
 
 def sent_application(engine: Engine, company: str, title: str, state: str = "sent") -> int:
     with Session(engine) as session, session.begin():

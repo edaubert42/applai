@@ -66,12 +66,13 @@ from applai.watch.mail import FIRST_READ, REPLY, Mailbox, Reply
 from applai.watch.notion import write_refusal_in_background
 
 EARLY_REPLY = timedelta(days=3)  # a reply this long before the send is read again for it
-GITHUB = "notifications@github.com"  # a repository's mail, never a company's reply
 _GAP = r"(?:[-_.]|\s+)?"  # one mark, or the spaces and line breaks of a mail's text
 _NO_REPLY = re.compile(rf"(?<![^\W_])(?:no|do{_GAP}not){_GAP}reply(?![^\W_])", re.IGNORECASE)
 REPLY_AGENT = "mail_reply"
 REPLY_MODEL = "claude-haiku-5-5"
 MAX_TEXT = 8000  # characters of a mail the agent reads: a refusal says so early
+# Its mails quote any text, a company's name included, and never answer an application.
+GITHUB = "notifications@github.com"
 SYSTEM_PROMPT = """\
 You read one mail the candidate received, and the job applications it may be about. Each has a
 state: "sent", or "validated" when the candidate is sending it and has not marked it sent yet.
@@ -169,7 +170,7 @@ def read_replies(  # noqa: PLR0913 - what a scan holds, as read_mail is given it
             return []
         if reply.message_id in read:
             continue
-        named = _named(reply, sent)
+        named = [s for s in sent if _names(reply, s.company)]
         answer, errors = read_one(reply, named)
         if errors:
             return errors
@@ -179,12 +180,13 @@ def read_replies(  # noqa: PLR0913 - what a scan holds, as read_mail is given it
     return []
 
 
-def _named(reply: Reply, sent: list[_Sent]) -> list[_Sent]:
-    """The applications whose company the mail names."""
+def _names(reply: Reply, company: str) -> bool:
+    """Whether the reply's sender, subject or text names the company; a GitHub mail never does, nor
+    does « no-reply »."""
     if reply.sender == GITHUB:
-        return []
+        return False
     words = _NO_REPLY.sub(" ", f"{reply.sender} {reply.subject} {reply.text}")
-    return [s for s in sent if names_company(words, s.company)]
+    return names_company(words, company)
 
 
 def _sent_applications(engine: Engine, user_id: int) -> list[_Sent]:
@@ -244,9 +246,11 @@ def _unread_by_agent(  # noqa: PLR0913 - what read_replies holds
             return []
         if reply.message_id not in candidates:
             continue
-        named = _named(reply, [
-            s for s in marked if s.sent_at and reply.received_at >= s.sent_at - EARLY_REPLY
-        ])  # fmt: skip
+        named = [
+            s for s in marked
+            if s.sent_at and reply.received_at >= s.sent_at - EARLY_REPLY
+            and _names(reply, s.company)
+        ]  # fmt: skip
         if named:
             unread.append((reply, named))
     with Session(engine) as session, session.begin():
