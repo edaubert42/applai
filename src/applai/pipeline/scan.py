@@ -159,7 +159,7 @@ def run_scan(
             return found
         if offer_id not in tried:
             triage(offer_id)
-    found.errors += fill_logos(engine, data_dir)  # last: Glassdoor's logos come during the scan
+    found.errors += fill_logos(engine, data_dir, stopped)  # last: Glassdoor's come meanwhile
     return found
 
 

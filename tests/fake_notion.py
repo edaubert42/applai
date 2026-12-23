@@ -69,6 +69,7 @@ class FakeNotion(ThreadingHTTPServer):
         self.write_answer: tuple[int, dict[str, Any]] | None = None
         self.upload_answer: tuple[int, dict[str, Any]] | None = None
         self.uploads: dict[str, bytes] = {}
+        self.dropped: set[str] = set()  # paths whose connection closes with no answer
         self.status_type: str = "status"
         self.property_types: dict[str, str] = {}
         self.methods: list[str] = []
@@ -100,6 +101,9 @@ class _Handler(BaseHTTPRequestHandler):
         )
         notion.methods.append(method)
         notion.requests.append((self.path, dict(self.headers), body))
+        if self.path in notion.dropped:
+            self.close_connection = True
+            return
         status, answer = _reply(notion, method, self.path, body, raw)
         content = json.dumps(answer).encode()
         self.send_response(status)

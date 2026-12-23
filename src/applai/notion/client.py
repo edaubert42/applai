@@ -8,6 +8,7 @@ row or property (the candidate's data, ADR 0001) and never the token (a secret).
 Each function that talks to Notion takes the token and a base_url: None reads NOTION_API.
 """
 
+import http.client
 import json
 import re
 import urllib.error
@@ -183,7 +184,7 @@ def _request_raw(
             answer = json.load(response)
     except urllib.error.HTTPError as error:
         raise NotionError(f"Notion refused the {action}: HTTP {error.code}.") from None
-    except (urllib.error.URLError, TimeoutError) as error:
+    except (OSError, http.client.HTTPException) as error:  # a connection dropped midway included
         raise NotionError(f"Notion cannot be reached: {getattr(error, 'reason', error)}.") from None
     except ValueError:
         raise NotionError("Notion answered with something that is not JSON.") from None
