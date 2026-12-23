@@ -26,7 +26,7 @@ ALLOWED = {
     ("watch/replies.py", "read_replies"),
     ("models/base.py", "utc_now"),
     ("watch/notion.py", "set_write_status"),
-    ("form/validation.py", "write_sent_in_background"),
+    ("form/validation.py", "_write_sent"),
     ("watch/notion.py", "write_sent"),
     ("offers/retriage.py", "_close"),
     ("watch/scan.py", "local_now"),
