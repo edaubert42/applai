@@ -96,6 +96,7 @@ def test_screen_from_issue_is_none_without_a_filled_screen_section():
         ("No section.", None),
         ("## Screen\n\n## Out of scope\n", None),
         ("## Screen\n<!-- one of review -->\n", None),
+        ("## Screen\nNone.\n", None),
         ("## Screen\ninsights\n", "insights"),
         ("## Screen\n- `validation`\n", "validation"),
         ("## Screen\nThe `trace` tab.\n", "trace"),

@@ -141,7 +141,7 @@ class Row(BaseModel):
     refusal_received_at: datetime | None = None
     # When the company acknowledged receipt, read in a mail (applai.watch.replies), in UTC.
     acknowledged_at: datetime | None = None
-    # When the candidate recorded an interview, in UTC.
+    # When the candidate recorded an interview, or a mail invited to one, in UTC.
     interview_at: datetime | None = None
     # When it was sent, in UTC (offers.quota.became_sent); none for the old workflow's rows.
     sent_at: datetime | None = None
@@ -157,7 +157,7 @@ class Row(BaseModel):
 class Board(BaseModel):
     in_progress: list[Row]
     waiting: list[Row]
-    interviews: list[Row]  # sent, and the candidate recorded an interview
+    interviews: list[Row]  # sent, with an interview recorded
     sent: list[Row]
     refused: list[Row]  # sent, and the company said no
     dropped: list[Row]
