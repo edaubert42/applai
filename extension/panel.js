@@ -80,7 +80,7 @@ export async function openPanel(view, given = null) {
     const draft = await call(`/api/applications/${status.application_id}/draft`);
     if (!draft.ok) return refused(draft.status);
     if (!current()) return;
-    const panel = sections(show, tab.id, status, draft.data, ask, { entry, reopen });
+    const panel = sections(show, tab.id, status, draft.data, ask, { entry, reopen, path });
     let following = false;
     const watch = async () => {
       if (following) return;
@@ -114,8 +114,8 @@ async function followLock(current, lock) {
 // failed, or the application is sent or dropped.
 const settled = (status) => status.state in ENDED || status.failed != null || status.filled != null;
 
-// Reads the status again every POLL_MS while the files or the answers are not all there, or the
-// candidate's send is waited for (panel.waits), as long as the panel is the last one opened; a read
+// Reads the status again every POLL_MS while the files or the answers are not all there, or a page an
+// agent fills may still change (panel.waits), as long as the panel is the last one opened; a read
 // applAI does not answer is read again.
 async function follow(current, path, panel, reopen) {
   while (!settled(panel.status()) || panel.waits()) {
@@ -135,8 +135,17 @@ async function follow(current, path, panel, reopen) {
 // The overview and the files, one under the other, or the answer picked or the CV's screen alone, or
 // « Nouvelle réponse » on the menu's ask; update() draws them again when the status is read, lock()
 // when the tab's lock changed.
-function sections(show, tabId, first, draft, ask, { entry, reopen }) {
+function sections(show, tabId, first, draft, ask, { entry, reopen, path }) {
   let status = first;
+  // An agent's page: who puts a changed text or file there, and after which fill, is read once applAI
+  // stored the change, not up to POLL_MS before.
+  const change = async (...args) => {
+    const answered = await call(...args);
+    if (!answered.ok || status.by_code !== false || !settled(status)) return answered;
+    const read = await call(path).catch(() => null); // applAI down since: as read last
+    if (read?.ok) status = read.data;
+    return answered;
+  };
   const redraw = () => {
     const alone = question.nodes().length ? question.nodes() : [...list.nodes(), ...cv.nodes(), ...infos.nodes()];
     if (alone.length) show(alone);
@@ -145,11 +154,11 @@ function sections(show, tabId, first, draft, ask, { entry, reopen }) {
   const shared = { applicationId: status.application_id, redraw, current: () => status };
   const send = sendSection({ ...shared, entry, reopen });
   const preview = previewSection(shared);
-  const list = answersSection({ ...shared, tabId, call, preview, join: (slot) => files.join(slot), renewed: (slot) => files.renewed(slot), first: draft, back: () => overview.read() });
+  const list = answersSection({ ...shared, tabId, call: change, preview, join: (slot) => files.join(slot), renewed: (slot) => files.renewed(slot), first: draft, back: () => overview.read() });
   const overview = overviewSection({ ...shared, tabId, draft: list.draft, pick: list.pick, infos: () => infos.open() });
   const infos = infosSection({ ...shared, call });
   const files = filesSection({ ...shared, tabId, page: overview.page, reread: overview.read, preview, viewOf: (slot) => (slot === "cv" ? cv.open : list.reader()) });
-  const cv = cvSection({ ...shared, call, draft: list.draft, preview, files, back: () => overview.read() });
+  const cv = cvSection({ ...shared, call: change, draft: list.draft, preview, files, back: () => overview.read() });
   const back = (fresh) => { if (fresh) list.refresh(fresh); return overview.read(); };
   const question = questionSection({ ...shared, tabId, call, back });
   if (ask) question.open(ask);
@@ -161,7 +170,8 @@ function sections(show, tabId, first, draft, ask, { entry, reopen }) {
     status = read;
     redraw();
   };
-  return { update, status: () => status, waits: send.waits, lock: send.lock };
+  // In an agent's page a send, a fill again, its end or its failure may come at any time.
+  return { update, status: () => status, waits: () => status.by_code === false && !(status.state in ENDED), lock: send.lock };
 }
 
 // The menu's click on a box while the panel is open: it opens again on it, when it is its window's tab.

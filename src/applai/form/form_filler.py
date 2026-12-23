@@ -67,6 +67,7 @@ from applai.form.fill_files import (
     CV,
     CV_DATE,
     LIST_FILE_INPUTS,
+    SCREENSHOT,
     both,
     filled_before,
     keeps_cvs,
@@ -74,10 +75,10 @@ from applai.form.fill_files import (
     lists_cvs,
     other_day,
     to_upload,
+    written,
 )
 from applai.form.fill_queue import FORM_FILLER, choices_left, form_filled, left_to_agent, waiting
 from applai.form.filling import with_saved
-from applai.form.review.screen import SCREENSHOT
 from applai.form.review_form import Review
 from applai.form.street_answers import kept as kept_street
 from applai.form.unread_fields import SCHEMA as UNREAD_SCHEMA
@@ -246,8 +247,7 @@ def _fill(
     address: str,
     clock: Clock,
 ) -> bool:
-    """Whether the form was filled and stored, with the CV card of another day than clock's
-    (applai.form.fill_files)."""
+    """Whether the form was filled and stored, with the CV card of another day than clock's."""
     with Session(engine) as session:
         application = session.get_one(Application, application_id)
         offer = session.get_one(Offer, application.offer_id)
@@ -260,7 +260,8 @@ def _fill(
         saved = application.copilot_saved if application.copilot_at is not None else None
         form_url, offer_url = application.form_url, offer.url
         copilot_tab = application.copilot_tab_id
-        again, dated = filled_before(application, offer_url), keeps_cvs(application, offer_url)
+        again = filled_before(application, offer_url, data_dir)
+        dated = keeps_cvs(application, offer_url)
         letter_lang = letter_language(offer, application)
         answered: dict[int, list[str]] = {c["field"]: c["options"] for c in
                                           application.fill_choices or []
@@ -274,7 +275,8 @@ def _fill(
         directory = Path(name)
         try:
             choosing_sent, texts = choosing(data_dir, offer, choices, kept)
-            uploads = to_upload(data_dir, application_id, plan, letter_lang)
+            files = to_upload(data_dir, application_id, plan, letter_lang)
+            uploads, given_at = dict(files), written(files)
             # A search list's alternatives are the extension's: the agent picks the row given.
             given = [{k: v for k, v in a.items() if k != "alternatives"} for a in left]
             to_send = _one_file(fields, given)
@@ -320,8 +322,8 @@ def _fill(
             reported: str | None = result.output["error"]
             unread = checked(result.output["unread_fields"], fields)
             if reported is None and screenshot is not None and locked and unread is not None:
-                if not _still(application, plan, fields):
-                    return False  # planned again meanwhile: the next ask fills it in a new tab
+                if not _still(application, plan, fields) or written(files) != given_at:
+                    return False  # planned, or a file rendered, again meanwhile: the next ask fills
                 mine = {c["field"]: {**c, "pending": answered.get(c["field"]) != c["options"]}
                         for c in application.fill_choices or []  # pending: not sent
                         if c["rests_on"] == CANDIDATE}  # fmt: skip

@@ -429,6 +429,102 @@ test("the old version's mark stays through a fill again that fails, and goes onc
   expect(tab.view.textContent).not.toContain(REPLACE);
 });
 
+const STOPPED_FILL = "Réponse ajustée : elle ira dans la page quand tu relanceras le remplissage dans applAI.";
+test.each<[string, object, string, string]>([
+  ["a fill again is asked or runs", { filling_again: true }, "Réponse ajustée : applAI la met dans la page.", ""],
+  ["the first fill is to come", { state: "answers_checked" }, "Réponse ajustée : applAI la met dans la page.", ""],
+  ["a fill again failed", { filling_again: true, fill_error: "fill_agent_failed" }, STOPPED_FILL, ""],
+  ["the first fill failed", { state: "answers_checked", fill_error: "fill_agent_failed" }, STOPPED_FILL, ""],
+  ["the first fill failed, finished by hand", { state: "answers_checked", fill_error: "fill_agent_failed", by_hand: true }, "Réponse ajustée : copie-la dans la page.", REPLACE],
+])("in a tab an agent fills, %s: an answer, then a letter's file, adjusted say who puts them there", async (_, status, said, replace) => {
+  const tab = letterTab(status);
+  await opened(tab);
+  tab.pick("Pourquoi Northwind ?");
+  tab.pick("Plus court");
+  await drawn();
+  expect(tab.view.textContent).toContain(said);
+  tab.pick("‹ Tout");
+  await drawn();
+  await adjustLetter(tab);
+  expect(tab.view.textContent).toContain(replace || said);
+  expect(tab.view.textContent?.includes(REPLACE)).toBe(replace !== "");
+  tab.side("Aperçu");
+  await drawn();
+  expect(tab.view.textContent?.includes(REPLACE)).toBe(replace !== "");
+  expect(tab.woken().some((m) => (m as { type: string }).type === "applai-code-fill")).toBe(false);
+});
+
+test("a fill again asked since the last read is known once the text is adjusted; what is said follows its failure, a retry and its end", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout"] });
+  const tab = letterTab({ fill_count: 1 });
+  const at = (status: object) => { tab.now.status = { ...TAKEN, files: [FILES[1]], ...status }; };
+  await openPanel(tab.view);
+  await later(0);
+  at({ fill_count: 1, filling_again: true });
+  tab.pick("Pourquoi Northwind ?");
+  tab.pick("Plus court");
+  await later(0);
+  expect(tab.view.textContent).toContain("Réponse ajustée : applAI la met dans la page.");
+
+  await tab.relock({ ...MINE, reads: false }); // locked again for that fill
+  at({ fill_count: 1, filling_again: true, fill_error: "fill_agent_failed" });
+  await later(2000);
+  expect(tab.view.textContent).toContain(STOPPED_FILL);
+  at({ fill_count: 1, filling_again: true });
+  await later(2000);
+  expect(tab.view.textContent).toContain("Réponse ajustée : applAI la met dans la page.");
+  at({ fill_count: 2 });
+  await later(2000);
+  expect(tab.view.textContent).not.toContain("Réponse ajustée");
+});
+
+test("a letter adjusted just after a fill was stored, not read yet, stays the old version until the next one", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout"] });
+  const tab = letterTab({ fill_count: 1 });
+  await openPanel(tab.view);
+  await later(0);
+  tab.now.status = { ...TAKEN, files: [FILES[1]], fill_count: 2 };
+  tab.pick("Lettre de motivation");
+  tab.pick("Plus court");
+  await later(2000);
+  tab.pick("‹ Tout");
+  await later(0);
+  expect(kind(tab)).toBe("Lettre · ancienne version dans la page");
+  tab.now.status = { ...TAKEN, files: [FILES[1]], fill_count: 3 };
+  await later(2000);
+  expect(kind(tab)).toBe("Lettre · joint");
+});
+
+test.each([
+  ["to replace", {}, "Pas joint : cette case prend le CV et la lettre", "Lettre ajustée : sa case prend aussi le CV"],
+  ["about to be filled again", { filling_again: true }, "Pas maintenant : applAI remplit cet onglet", "Réponse ajustée : applAI la met dans la page."],
+])("the CV and the letter in one field an agent filled, %s: neither takes the other's place", async (_, status, refused, adjusted) => {
+  const tab = letterTab({ files: FILES, letter_with_cv: true, ...status }, `CV_${FILES[1]!.name}`);
+  const slot = attachables(tab)[0], [file] = slot!.files!;
+  const kinds = () => [...tab.view.querySelectorAll(".file .kind")].map((k) => k.textContent);
+  await opened(tab);
+  expect(kinds()).toEqual(["CV · joint", "Lettre · joint"]);
+
+  await adjustLetter(tab);
+  expect(tab.view.textContent).toContain(adjusted);
+  expect(tab.view.textContent).not.toContain(REPLACE);
+  tab.pick("‹ Tout");
+  await drawn();
+  expect(kinds()).toEqual(["CV · joint", "Lettre · ancienne version dans la page"]);
+  joindre(tab);
+  await drawn();
+  expect(tab.view.textContent).toContain(refused);
+
+  tab.pick(FILES[0]!.name); // the CV's screen: its title edited renders it again
+  const title = tab.view.querySelector<HTMLInputElement>("input.title")!;
+  title.value = "Responsable logistique";
+  title.dispatchEvent(new Event("input"));
+  tab.pick("Modifier");
+  await drawn();
+  expect([tab.titled.length, tab.view.textContent?.includes(refused), tab.view.textContent?.includes("rejoint dans la page")]).toEqual([1, true, false]);
+  expect([slot?.files?.[0] === file, tab.woken()]).toEqual([true, []]);
+});
+
 test("« Nouvelle réponse » in a tab code does not fill: the panel says so before any post", async () => {
   const tab = mine();
   await openPanel(tab.view, { tabId: TAB, selection: "Pourquoi nous ?" });

@@ -5,7 +5,7 @@ attaches, each with the URL that serves it. review_state says where Review of it
 stands, for the window and for the send's note (applai.apply.copilot_send)."""
 
 from pathlib import Path
-from typing import Literal, cast
+from typing import Any, Literal, cast
 
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
@@ -18,6 +18,7 @@ from applai.models import Application, Offer
 from applai.orchestrator import ApplicationState
 from applai.profile import load_profile
 from applai.texts.cv_tailoring import UNTAILORED
+from applai.texts.draft.answer import COVER_LETTER
 from applai.watch import mail
 
 NO_APPLICATION = "applAI n'a pas de candidature pour cette offre."
@@ -57,6 +58,7 @@ class Status(BaseModel):
     photo: str | None
     by_code: bool  # code fills the page: an answer adjusted later reaches it by itself
     fill_count: int = 0  # the fills stored: a later one attached the files rendered before it
+    letter_with_cv: bool = False  # in one field: either file attached alone takes the other's place
     failed: Literal["read", "draft", "fill"] | None  # the step whose last run failed
     review: ReviewState | None = None  # of the filled form, none before it is filled (review_state)
     problems: list[ReviewProblem] = []  # Review's, blocking ones first
@@ -87,10 +89,17 @@ def status(
                   by_hand=application.copilot_by_hand_at is not None, cv_error=application.cv_error,
                   language=application.copilot_language, photo=application.copilot_photo,
                   by_code=application.code_read, fill_count=application.fill_count,
+                  letter_with_cv=_together(application.fill_plan or []),
                   failed=_failed(application), review=review_state(application),
                   problems=sorted((ReviewProblem.model_validate(p)
                                    for p in application.review_problems or []),
                                   key=lambda p: p.severity != "blocking"))  # fmt: skip
+
+
+def _together(plan: list[dict[str, Any]]) -> bool:
+    """Whether the plan attaches the CV and the letter to one field."""
+    at = [(a["field"], a["value"]) for a in plan if a.get("kind") == "attach"]
+    return any((field, CV) in at for field, slot in at if slot == COVER_LETTER)
 
 
 def _failed(application: Application) -> Literal["read", "draft", "fill"] | None:
