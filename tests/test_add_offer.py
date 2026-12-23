@@ -116,8 +116,9 @@ def test_an_offer_whose_microdata_names_a_company_applied_to_is_already_applied(
 ):
     engine = open_database(data_dir)
     with Session(engine) as session, session.begin():
-        earlier = Offer(user_id=1, url="https://jobs.example.org/old", title="Data engineer",
-                        company="Northwind", origin="applai", state="accepted")  # fmt: skip
+        old = "https://jobs.example.org/old"
+        earlier = Offer(user_id=1, url=old, title="Data engineer", company="Northwind")
+        earlier.origin, earlier.state = "applai", "accepted"
         session.add(earlier)
         session.flush()
         session.add(Application(user_id=1, offer_id=earlier.id, state="sent"))
