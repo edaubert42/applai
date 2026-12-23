@@ -339,7 +339,7 @@ def test_after_the_click_each_step_is_done_running_waiting_or_failed_with_its_bu
 
     def act(page: Page, seen: Seen) -> dict[str, Any]:
         shown = _steps(page)
-        return {"steps": shown, "buttons": page.locator("button").all_inner_texts(),
+        return {"steps": shown, "buttons": page.locator("#view button").all_inner_texts(),
                 "sub": page.locator(".offer").inner_text(),
                 "review": page.locator(".review").count()}  # fmt: skip
 
@@ -451,7 +451,7 @@ def test_a_filled_form_whose_tab_is_closed_is_filled_again_from_the_window(
     def act(page: Page, seen: Seen) -> dict[str, Any]:
         before = [state for _, state in _steps(page)]
         said = page.get_by_text("L'onglet du formulaire est fermé").is_visible()
-        buttons = page.locator("button").all_inner_texts()
+        buttons = page.locator("#view button").all_inner_texts()
         page.get_by_role("button", name=START).click()
         page.locator('.steps li[data-state="running"]').wait_for()
         return {
@@ -538,7 +538,7 @@ def test_je_finis_a_la_main_records_it_and_the_window_says_the_candidate_finishe
         _steps(page)
         page.get_by_role("button", name="Je finis à la main").click()
         page.get_by_text("Tu finis à la main").wait_for()
-        return page.locator("button").all_inner_texts()
+        return page.locator("#view button").all_inner_texts()
 
     with filling_client(data_dir) as client:
         buttons = _window(client, act)
@@ -574,7 +574,7 @@ def test_a_send_not_confirmed_is_shown_and_je_lai_envoyee_records_the_send(
         shown = page.locator(".unconfirmed").inner_text()
         page.get_by_role("button", name="Je l'ai envoyée").click()
         page.get_by_text("Envoyée", exact=True).wait_for()
-        return {"shown": shown, "buttons": page.locator("button").all_inner_texts()}
+        return {"shown": shown, "buttons": page.locator("#view button").all_inner_texts()}
 
     with filling_client(data_dir) as client:
         done = _window(client, act)
@@ -840,6 +840,43 @@ def test_the_side_panel_unlocks_the_send_of_a_tab_an_agent_filled(engine: Engine
     assert done["woken"] == {"type": "applai-wake"}
     taken = application_of(engine, application_id)
     assert (taken.state, taken.copilot_tab_id) == ("filled", TAB)
+
+
+def test_the_window_on_a_tab_an_agent_filled_says_its_send_is_locked_and_posts_nothing(
+    engine: Engine, data_dir: Path
+):
+    """In the real app: the routes' answers are what the window reads of an agent's tab."""
+    application_id = copilot_application(engine, FIELDS, "en")
+    draft_answers(engine, data_dir, application_id, DRAFTED, JUDGE_DOWN, tailored_cv())
+    with Session(engine) as session, session.begin():
+        app = session.get_one(Application, application_id)
+        app.copilot_at = app.copilot_tab_id = app.copilot_language = app.copilot_photo = None
+        move(session, app, ApplicationState.FILLED, Actor.FILLING)
+        move(session, app, ApplicationState.REVIEWED, Actor.REVIEW)
+        app.review_problems, app.fill_count = [], 1
+        app.lock_tab, app.lock_set_at = TAB, datetime(2026, 12, 7, 9, 0)
+    kept = json.dumps({"send-locks": {str(TAB): {"applicationId": application_id}}})
+
+    def act(page: Page, seen: Seen) -> dict[str, Any]:
+        page.evaluate("(kept) => sessionStorage.setItem('local', kept)", kept)
+        page.reload()
+        page.locator(".lock").wait_for()
+        before = len(seen.calls)
+        page.get_by_role("button", name="Ouvrir le panneau").click()
+        return {
+            "view": page.locator("#view").inner_text(),
+            "buttons": page.locator("button").all_inner_texts(),
+            "posts": [c for c in seen.calls[:before] if c[0] != "GET" and "/preview" not in c[1]],
+            "panel": page.evaluate("JSON.parse(sessionStorage.getItem('panel'))"),
+        }
+
+    with filling_client(data_dir) as client:
+        done = _window(client, act, url=FORM_PAGE, html="<form></form>")
+
+    assert "Brightlake" in done["view"]
+    assert "Envoi bloqué jusqu'à ta vérification : relis la page, puis débloque." in done["view"]
+    assert (done["buttons"], done["posts"]) == (["Ouvrir le panneau"], [])
+    assert done["panel"] == {"tabId": TAB}
 
 
 def test_the_window_reopened_on_the_form_page_still_shows_the_application(

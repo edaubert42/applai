@@ -1,8 +1,10 @@
 // The extension's window (ADR 0014). On an offer page it asks applAI what a click would do, shows the
 // offer, the language and the photo, and starts copilot; after the click it shows where the
-// application stands and the files to be sent, and opens the side panel that adjusts its answers
-// (panel.js, drawn with this module's helpers). It only reads and starts: it sends nothing (ADR 0003).
+// application stands and the files to be sent. It opens the side panel (panel.js, drawn with this
+// module's helpers) as an application starts and on « Ouvrir le panneau »; on an agent's tab it says
+// what the panel says of its send. It only reads and starts: it sends nothing (ADR 0003).
 import { readHtml } from "./forms.js";
+import { entryOf, lockSection, NONE } from "./panel/lock.js";
 
 export const APPLAI = "http://127.0.0.1:8000"; // applai serve's address
 const POLL_MS = 2000;
@@ -64,6 +66,9 @@ export async function call(path, body, method = body === undefined ? "GET" : "PO
 const show = (...nodes) => view.replaceChildren(...nodes.flat().filter(Boolean));
 const lamp = (connected) => header.replaceChildren(h("i", { class: connected ? "dot" : "dot off" }), connected ? "Connecté" : "applAI ne tourne pas");
 const say = (text) => show(h("p", { class: "note" }, text));
+const answered = (status) => say(`applAI a répondu ${status} : réessaie dans un instant.`);
+// Chrome takes it from a click only: called before any await. Its refusal stops nothing.
+const openPanelOn = (tabId) => chrome.sidePanel.open({ tabId }).catch(() => {});
 // The offer's company and title find it when it is known at another URL (LinkedIn, then the company's site).
 export const statusPath = (url, { title, company } = {}) => `/api/browser/copilot?${new URLSearchParams({ url, ...(title && company ? { title, company } : {}) })}`;
 const previewOf = (tab) => call("/api/browser/copilot/preview", { url: tab.url, html: tab.html, title: tab.title, company: tab.company });
@@ -78,21 +83,35 @@ async function main() {
 
 async function open() {
   const [found] = await chrome.tabs.query({ active: true, currentWindow: true });
-  if (!/^https?:\/\//.test(found?.url ?? "")) return say("Ouvre une offre dans cet onglet pour la remplir avec applAI.");
+  document.getElementById("panel").onclick = () => openPanelOn(found?.id);
+  const entry = await entryOf(found?.id);
+  if (!entry && !/^https?:\/\//.test(found?.url ?? "")) return say("Ouvre une offre dans cet onglet pour la remplir avec applAI.");
   const key = `copilot-tab:${found.id}`;
   // The page the filler took the tab to is no longer the offer: the click kept which one it was.
   const kept = (await chrome.storage.session.get(key))[key];
   const tab = { id: found.id, url: found.url, html: await pageOf(found.id) };
-  if (kept) {
+  if (kept && (!entry || entry.copilot)) {
     const status = await call(statusPath(kept.url, kept.card));
     lamp(true);
     if (status.ok && !["sent", "dropped"].includes(status.data.state)) return progress({ ...tab, url: kept.url, title: kept.title, company: kept.company }, kept.card, status.data);
     await chrome.storage.session.remove(key);
   }
+  if (entry) return locked(tab);
   const preview = await previewOf(tab);
   lamp(true);
-  if (!preview.ok) return say(`applAI a répondu ${preview.status} : réessaie dans un instant.`);
+  if (!preview.ok) return answered(preview.status);
   await offer(tab, preview.data, key);
+}
+
+// A tab an agent fills or filled never offers the form: the panel's sentence on its send
+// (panel/lock.js), or, when its application is copilot's, its steps.
+async function locked(tab) {
+  const now = await lockSection({ tabId: tab.id }).read();
+  lamp(true);
+  if (!now) return say(NONE);
+  if (now.refused) return answered(now.refused);
+  if (now.line) return show(offerCard(now.card), h("p", { class: "note lock" }, now.line.text));
+  progress({ ...tab, url: now.url, title: now.card.title, company: now.card.company }, now.card, now.status);
 }
 
 // What the preview says the click would do: start, refuse, or find no offer in the page.
@@ -119,7 +138,7 @@ function noOffer(tab, key, detail, failure = "") {
       if (!read.ok) return noOffer(tab, key, detail, `La lecture de l'offre a échoué : ${read.data?.detail ?? read.status}`);
       const scanned = { ...tab, title: read.data.title, company: read.data.company };
       const preview = await previewOf(scanned);
-      if (!preview.ok) return say(`applAI a répondu ${preview.status} : réessaie dans un instant.`);
+      if (!preview.ok) return answered(preview.status);
       await offer(scanned, preview.data, key);
     } catch {
       scan.disabled = false; // applAI unreachable: nothing read, the scan can be tried again
@@ -159,6 +178,7 @@ function form(tab, card, preview, key) {
   const missing = Object.keys(LANGUAGES).filter((id) => !available.includes(id));
   const start = h("button", { class: "start", type: "button" }, "Remplir avec applAI");
   start.addEventListener("click", async () => {
+    openPanelOn(tab.id);
     start.disabled = true;
     // code_fill: the worker reads and fills the tab by code (code_fill.js), and its first read decides.
     const body = { url: tab.url, html: tab.html, title: tab.title, company: tab.company, tab_id: tab.id, language, photo, code_fill: true };
@@ -172,7 +192,7 @@ function form(tab, card, preview, key) {
     await chrome.storage.session.set({ [key]: { url: tab.url, card, title: tab.title, company: tab.company } });
     const status = await call(statusPath(tab.url, card));
     if (status.ok) progress(tab, card, status.data);
-    else say(`applAI a répondu ${status.status} : réessaie dans un instant.`);
+    else answered(status.status);
   });
   show(
     offerCard(card),
@@ -231,7 +251,10 @@ function progress(tab, card, first) {
       lamp(false);
     }
   };
-  const retry = () => act("/api/browser/copilot", { url: tab.url, html: tab.html, title: tab.title, company: tab.company, tab_id: tab.id, language: status.language, photo: status.photo });
+  const retry = () => {
+    openPanelOn(tab.id);
+    return act("/api/browser/copilot", { url: tab.url, html: tab.html, title: tab.title, company: tab.company, tab_id: tab.id, language: status.language, photo: status.photo });
+  };
   const button = (label, onclick) => h("button", { class: "ghost", type: "button", onclick }, label);
   const draw = (force) => {
     const shape = JSON.stringify([status, message]);
@@ -249,8 +272,7 @@ function progress(tab, card, first) {
     show(
       offerCard({ ...card, tags: `${LANGUAGES[status.language]} · Photo ${PHOTOS[status.photo].toLowerCase()}` }),
       h("ol", { class: "steps" }, STEPS.map((text, index) => h("li", { "data-state": sent ? "done" : states[index] }, h("span", { class: "icon" }), text))),
-      // Once drafted. Chrome opens the side panel only on the click's gesture: before any await, never through the worker.
-      !sent && !ORDER.slice(0, 2).includes(status.state) && h("div", { class: "actions" }, button("Ajuster les réponses", () => chrome.sidePanel.open({ tabId: tab.id }).catch(() => {}))),
+      !sent && !ORDER.slice(0, 2).includes(status.state) && h("div", { class: "actions" }, button("Ajuster les réponses", () => openPanelOn(tab.id))), // once drafted
       // A sign-in page (ADR 0020): the candidate signs in there, and the fill goes on at its next page.
       status.sign_in && !sent && h("div", { class: "block warn" }, h("strong", {}, "Connecte-toi dans cet onglet"), h("p", {}, "applAI reprend le remplissage après la connexion.")),
       status.failed && h("div", { class: "block" }, h("strong", {}, closed ? "L'onglet du formulaire est fermé" : FAILURES[status.failed]), status.failed === "fill" && status.by_hand && h("p", {}, "Tu finis à la main : applAI enregistrera ton envoi."), h("div", { class: "actions" }, actions)),

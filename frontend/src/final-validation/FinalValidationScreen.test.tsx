@@ -600,17 +600,20 @@ describe("FinalValidationScreen", () => {
     ]);
   });
 
-  it("wakes the extension once the fill again is asked, with a message that carries nothing", async () => {
-    const wake = vi.spyOn(window, "postMessage");
+  it("opens the panel before the fill again is asked, then wakes the extension, with messages that carry nothing", async () => {
+    const order: string[] = [];
+    const wake = vi.spyOn(window, "postMessage").mockImplementation((message: { type: string }) => void order.push(message.type));
     const { words } = await openValidation({
-      "POST /api/applications/1/fill-again": new Response(null, { status: 204 }),
+      "POST /api/applications/1/fill-again": () => (order.push("request"), new Response(null, { status: 204 })),
     }, "en", aFormReview({ state: "validated" }));
     expect(wake).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole("button", { name: words["validation.resume"] }));
     await screen.findByRole("button", { name: words["validation.resume_asked"] });
 
-    expect(wake.mock.calls).toEqual([[{ type: "applai-wake" }, window.location.origin]]);
+    expect(order).toEqual(["applai-panel", "request", "applai-wake"]);
+    expect(wake.mock.calls).toEqual([
+      [{ type: "applai-panel" }, window.location.origin], [{ type: "applai-wake" }, window.location.origin]]);
     wake.mockRestore();
   });
 
@@ -622,14 +625,15 @@ describe("FinalValidationScreen", () => {
     }, "en", aFormReview({ state: "validated" }));
     const ask = () => fireEvent.click(screen.getByRole("button", { name: words["validation.resume"] }));
 
+    const posted = () => wake.mock.calls.map(([message]) => (message as { type: string }).type);
     ask();
     await screen.findByText(words["validation.action_failed"]);
-    expect(wake).not.toHaveBeenCalled();
+    expect(posted()).toEqual(["applai-panel"]); // the panel open, the refusal where it was
 
     refuse = false;
     ask();
     await screen.findByRole("button", { name: words["validation.resume_asked"] });
-    expect(wake).toHaveBeenCalledTimes(1);
+    expect(posted()).toEqual(["applai-panel", "applai-panel", "applai-wake"]);
     wake.mockRestore();
   });
 

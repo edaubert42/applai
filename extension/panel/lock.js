@@ -10,6 +10,7 @@ import { APPLAI, button, call, h, offerCard, problemList, statusPath, tags, unco
 const WAKE = "applai-wake"; // background.js's: the worker asks applAI for the locks at once
 const FILLED = ["filled", "reviewed", "form_checked"];
 export const ENDED = { sent: "Candidature envoyée.", refused: "L'entreprise a refusé cette candidature.", dropped: "Candidature abandonnée." };
+export const NONE = "Aucune candidature d'applAI dans cet onglet.";
 const UNLOCKED = "Envoi débloqué : clique toi-même sur le bouton d'envoi du site.";
 const UNLOCKING = "Déblocage…";
 const STOPPED = { text: "Envoi bloqué : le remplissage s'est arrêté. Relance-le dans applAI.", link: true };
@@ -76,7 +77,7 @@ export function lockSection({ tabId, show, current, reopen }) {
     if (status.data.language !== null && lock.data.tab_id === tabId) { // as the window's click keeps it (popup.js)
       await chrome.storage.session.set({ [`copilot-tab:${tabId}`]: { url, card, title, company } });
     }
-    return { id, path, card, status: status.data, line: lineOf(tabId, entry, lock.data, review.data, status.data) };
+    return { id, url, path, card, status: status.data, line: lineOf(tabId, entry, lock.data, review.data, status.data) };
   };
   const draw = (now) => {
     if (last && last.line.text !== now.line.text) said = ""; // the refusal was of the line before

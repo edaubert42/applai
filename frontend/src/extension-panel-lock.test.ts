@@ -7,14 +7,14 @@ import { afterEach, expect, test, vi } from "vitest";
 // @ts-expect-error send_lock.js has no .d.ts, as code_fill.js
 import { lockAnswer, syncLocks } from "../../extension/background/send_lock.js";
 import { onLocks, openPanel } from "../../extension/panel.js";
-import { attachables, DRAFT, FILE_PAGE, FILES, joindre, later, LETTER, names, type Reply, settle, setup, STATUS, TEAM, WHY } from "./tests/extension-panel-fakes";
+import { attachables, DRAFT, FILE_PAGE, FILES, joindre, later, LETTER, names, openWindow, type Reply, settle, setup, STATUS, TEAM, WHY } from "./tests/extension-panel-fakes";
 
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
-const TAB = 7, OTHER = 8;
+const TAB = 7, OTHER = 8, OPEN = "Ouvrir le panneau";
 const ENTRY = { applicationId: 42, reads: false, allowedHosts: ["jobs.example.org"] }; // an agent's tab, as the worker keeps it
 const LIFTED = { applicationId: 42, reads: false, lifted: true };
 const MINE = { ...ENTRY, reads: true, copilot: true }; // taken over
@@ -109,6 +109,28 @@ test.each<[string, Now, string, ("unlock" | "link")?]>([
   expect(tab.buttons(UNLOCK)).toHaveLength(gives === "unlock" ? 1 : 0);
   expect(tab.view.querySelector<HTMLAnchorElement>("a")?.href).toBe(gives === "link" ? "http://127.0.0.1:8000/" : undefined);
   expect(tab.fetch.mock.calls.some(([url]) => url.endsWith("/api/browser/locks"))).toBe(false); // it hands out the agents' groups
+
+  // The extension's window on the same tab: the card, the sentence, « Ouvrir le panneau », nothing posted.
+  tab.fetch.mockClear();
+  tab.chrome.runtime.sendMessage.mockClear();
+  const view = await openWindow();
+  expect(view.querySelector(".lock")?.textContent).toBe(said);
+  expect(view.querySelector(".offer .company")?.textContent).toBe("Northwind");
+  expect([...document.querySelectorAll("button")].map((b) => b.textContent)).toEqual([OPEN]);
+  expect([tab.fetch.mock.calls.filter(([, init]) => init?.method !== "GET"), tab.woken()]).toEqual([[], []]);
+  expect(tab.chrome.sidePanel.open).not.toHaveBeenCalled();
+});
+
+test("on an agent's tab the window never offers the form: no application, or applAI's error, says so", async () => {
+  for (const [status, said] of [
+    [404, "Aucune candidature d'applAI dans cet onglet."],
+    [500, "applAI a répondu 500 : réessaie dans un instant."],
+  ] as const) {
+    setup({ lock: ENTRY, status: null, route: (path) => (path.startsWith("/api/") ? { status, body: {} } : undefined) });
+    const view = await openWindow();
+    expect(view.textContent).toBe(said);
+    expect([...document.querySelectorAll("button")].map((b) => b.textContent)).toEqual([OPEN]);
+  }
 });
 
 test("a tab with no lock, or whose application applAI does not have: no application, no button", async () => {

@@ -83,10 +83,18 @@ export default function CorrectScreen({
     if (id === null || validating || rewriting) return;
     setRefused(false);
     setValidating(true);
-    api.answersChecked(id).then(onDone, () => {
-      setValidating(false);
-      setRefused(true);
-    });
+    // In the click, for the extension to open its side panel (extension/wake.js).
+    window.postMessage({ type: "applai-panel" }, window.location.origin);
+    api.answersChecked(id).then(
+      () => {
+        window.postMessage({ type: "applai-wake" }, window.location.origin); // the fill starts now
+        onDone();
+      },
+      () => {
+        setValidating(false);
+        setRefused(true);
+      },
+    );
   }
 
   const ready =

@@ -405,11 +405,15 @@ export default function FinalValidationScreen({
             {canFillAgain && (
               <button
                 type="button" disabled={busy || waiting} className={button}
-                onClick={() => run(() => api.fillAgain(id), () => {
-                  // The extension (extension/wake.js) starts the fill now, not at its next alarm.
-                  window.postMessage({ type: "applai-wake" }, window.location.origin);
-                  setReview((old) => old && { ...old, fill_again: true, fill_error: null, send_authorized: false });
-                })}
+                onClick={() => {
+                  // In the click, for the extension to open its side panel (extension/wake.js).
+                  window.postMessage({ type: "applai-panel" }, window.location.origin);
+                  run(() => api.fillAgain(id), () => {
+                    // The extension starts the fill now, not at its next alarm.
+                    window.postMessage({ type: "applai-wake" }, window.location.origin);
+                    setReview((old) => old && { ...old, fill_again: true, fill_error: null, send_authorized: false });
+                  });
+                }}
               >
                 {t(waiting ? "validation.resume_asked" : "validation.resume")}
               </button>

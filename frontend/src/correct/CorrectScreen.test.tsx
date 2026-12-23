@@ -467,6 +467,27 @@ describe("the answers gate", () => {
     },
   );
 
+  it.each([
+    ["taken", 204, ["applai-panel", "request", "applai-wake"]],
+    ["refused", 409, ["applai-panel", "request"]],
+  ])("opens the panel before answers-checked is posted, and wakes the extension once it is %s", async (_, status, expected) => {
+    const order: string[] = [];
+    const post = vi.spyOn(window, "postMessage").mockImplementation((message: { type: string }) => void order.push(message.type));
+    const { words } = await openCorrect(
+      { [CHECKED]: () => (order.push("request"), new Response(null, { status })) },
+      "fr",
+      aDraft([anAnswer({ status: "accepted" })]),
+    );
+    fireEvent.click(screen.getByRole("button", { name: words["correct.edit"] }));
+    fireEvent.click(screen.getByRole("button", { name: words["correct.cancel"] }));
+    expect(post).not.toHaveBeenCalled(); // « Corriger » and the screen's other buttons open nothing
+    fireEvent.click(screen.getByRole("button", { name: words["correct.validate"] }));
+
+    await waitFor(() => expect(order).toEqual(expected));
+    if (status === 409) expect((await screen.findByRole("alert")).textContent).toBe(words["correct.validate_failed"]);
+    post.mockRestore();
+  });
+
   it("enables Validate when the draft has no answer", async () => {
     const { words } = await openCorrect({}, "fr", aDraft([]));
 
