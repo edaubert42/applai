@@ -76,7 +76,8 @@ def refill(
     letter: the file of a letter its field takes as one, and its new PDF, attached again.
     On a form code does not fill (code_read), the text is accepted and the PDF replaced, and
     the page is handed nothing: the candidate copies or attaches it there (ADR 0023), so
-    filled_fields still says what the page was given. Raises DraftingError once it is sent or dropped, while the fill is planned (the plan would
+    filled_fields still says what the page was given.
+    Raises DraftingError once it is sent or dropped, while the fill is planned (the plan would
     keep the old text), and for a text no field takes (none, a letter's file with no new PDF):
     the answer keeps its text."""
     if app.by_hand_at is not None or app.state in EARLY:
