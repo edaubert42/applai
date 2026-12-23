@@ -63,6 +63,8 @@ export default function ReviewScreen({ onScanEnded }: { onScanEnded: () => void 
 
   const [loads, setLoads] = useState(0); // each change loads the cards again, those of another view once it is opened
   const loadedAt = useRef<Partial<Record<View, number>>>({}); // the value of loads each view was loaded for
+  // The answers and decisions so far: of two that overlap, neither says if it knows the other, so the cards load again.
+  const changes = useRef(0);
   const reload = useCallback(() => setLoads((count) => count + 1), []);
   const scanned = useCallback(() => {
     reload();
@@ -72,9 +74,12 @@ export default function ReviewScreen({ onScanEnded }: { onScanEnded: () => void 
   useEffect(() => {
     if (loadedAt.current[view] === loads) return;
     let current = true;
+    const before = changes.current;
     Promise.all([api.cards(view), api.reviewCounts()]).then(
       ([cards, count]) => {
         if (!current) return;
+        if (changes.current !== before) return reload();
+        changes.current += 1;
         loadedAt.current[view] = loads;
         setLists((now) => ({ ...now, [view]: cards }));
         setCounts(count);
@@ -85,7 +90,7 @@ export default function ReviewScreen({ onScanEnded }: { onScanEnded: () => void 
     return () => {
       current = false;
     };
-  }, [loads, view]);
+  }, [loads, view, reload]);
 
   const loaded = lists[view];
   const matching = useMemo(() => {
@@ -156,8 +161,11 @@ export default function ReviewScreen({ onScanEnded }: { onScanEnded: () => void 
     setProblem(false);
     setFull(null);
     if (decision.decision === "interested" || decision.decision === "fast_apply") setAcceptingId(card.id);
+    const before = changes.current;
     try {
       await api.decide(card.id, decision);
+      const alone = changes.current === before;
+      changes.current += 1;
       // « Intéressé » asks the extension for the offer's form in a tab: it opens now (extension/wake.js).
       if (decision.decision === "interested") window.postMessage({ type: "applai-wake" }, window.location.origin);
       if (selected?.id === card.id) {
@@ -166,11 +174,12 @@ export default function ReviewScreen({ onScanEnded }: { onScanEnded: () => void 
       }
       setLists((now) => ({
         ...now,
-        ...(decision.decision === "later" && now.later && { later: [{ ...card, state: "later" }, ...now.later] }),
+        ...(alone && decision.decision === "later" && now.later && { later: [{ ...card, state: "later" }, ...now.later] }),
         [view]: now[view]?.filter((other) => other.id !== card.id),
       }));
       const kept = decision.decision === "later" ? 1 : 0;
-      setCounts((now) => now && { ...now, later: now.later + kept, [view]: now[view] - 1 });
+      if (alone) setCounts((now) => now && { ...now, later: now.later + kept, [view]: now[view] - 1 });
+      else reload();
       setDeclining(null);
     } catch (error) {
       const quota = error instanceof ApiError && error.status === 409 ? asQuota(error.detail) : null;
@@ -183,7 +192,7 @@ export default function ReviewScreen({ onScanEnded }: { onScanEnded: () => void 
   }
 
   // The extension answers within a minute or so: the cards load again until no read is pending.
-  const waiting = lists.to_review?.some((card) => card.rereading) ?? false;
+  const waiting = asRows && (loaded?.some((card) => card.rereading) ?? false);
   useEffect(() => {
     if (!waiting) return;
     const timer = setInterval(reload, REREAD_POLL_MS);
@@ -306,6 +315,7 @@ export default function ReviewScreen({ onScanEnded }: { onScanEnded: () => void 
                 onClick={() => {
                   setView(name);
                   setLimit(PAGE);
+                  if (failed) reload();
                   setFailed(false);
                   select(null);
                 }}

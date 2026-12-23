@@ -5,7 +5,10 @@ import { DECISION, REVIEW, REVIEW_COUNTS, aCard, fakeApi, reviewRoutes } from ".
 import en from "../locales/en.json";
 import fr from "../locales/fr.json";
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 const fill = (template: string, n: number) => template.replace("{n}", String(n));
 const offers = (n: number, from = 1, state = "triaged") =>
@@ -72,6 +75,75 @@ describe("a view's offers", () => {
     broken = false;
     fireEvent.click(await tab("screened_out", 1));
     expect(await screen.findByRole("button", { name: fr["screened.rescue"] })).toBeTruthy();
+  });
+
+  it("that could not be read are asked for again when their own tab, still selected, is clicked", async () => {
+    let broken = true;
+    open({
+      ...reviewRoutes({ to_review: offers(2), screened_out: offers(1, 20, "screened_out") }),
+      [REVIEW("screened_out")]: () => (broken ? new Response("boom", { status: 500 }) : offers(1, 20, "screened_out")),
+    });
+    fireEvent.click(await tab("screened_out", 1));
+    await screen.findByRole("alert");
+
+    broken = false;
+    fireEvent.click(await tab("screened_out", 1));
+
+    await waitFor(() => expect(rescues()).toHaveLength(1));
+    expect(screen.queryByText(fr["screen.loading"])).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("are not asked for again and again while an offer of To review is read again, which goes on back there", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const asked = open(
+      reviewRoutes({ to_review: [aCard({ can_reread: true, rereading: true })], screened_out: offers(1, 20, "screened_out") }),
+    );
+    fireEvent.click(await tab("screened_out", 1));
+    await waitFor(() => expect(rescues()).toHaveLength(1));
+
+    await act(() => vi.advanceTimersByTimeAsync(16_000));
+    expect(asked).toEqual(["to_review", "screened_out"]);
+
+    fireEvent.click(await tab("to_review", 1));
+    await act(() => vi.advanceTimersByTimeAsync(6_000));
+    expect(asked).toEqual(["to_review", "screened_out", "to_review"]);
+  });
+
+  it.each([
+    ["answered with the offer before the decision was", true],
+    ["asked before the decision and answered after it", false],
+  ])("hold an offer put in Later once, when that view was %s", async (_, first) => {
+    const kept: unknown[] = [];
+    let decided: (answer: unknown) => void = () => {};
+    const held: (() => void)[] = [];
+    open({
+      ...reviewRoutes(),
+      [REVIEW("to_review")]: () => offers(2).slice(kept.length),
+      // What the database holds when asked; the answer itself may take its time.
+      [REVIEW("later")]: () => {
+        const cards = [...kept];
+        return new Promise((resolve) => held.push(() => resolve(cards)));
+      },
+      [REVIEW_COUNTS]: () => ({ to_review: 2 - kept.length, later: kept.length, screened_out: 0 }),
+      [DECISION(1)]: () => new Promise((resolve) => (decided = resolve)),
+    });
+    const commit = () => kept.push(aCard({ id: 1, title: "Offre 1", state: "later" }));
+    fireEvent.click(await screen.findByRole("button", { name: fr["card.later"] }));
+    if (first) commit();
+    fireEvent.click(await tab("later", 0));
+    await waitFor(() => expect(held).toHaveLength(1));
+    if (first) await act(async () => held[0]!());
+    else commit();
+    await act(async () => decided({}));
+    if (!first) await act(async () => held[0]!());
+
+    await waitFor(() => expect(held).toHaveLength(2)); // asked again, now that both are known
+    await act(async () => held[1]!());
+    expect(screen.getAllByRole("heading", { name: "Offre 1" })).toHaveLength(1);
+    await tab("later", 1);
+    fireEvent.click(await tab("to_review", 1));
+    await waitFor(() => expect(rows()).toHaveLength(1));
   });
 
   it("put in Later count there, whether that view was opened before or not", async () => {
