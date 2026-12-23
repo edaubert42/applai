@@ -161,6 +161,8 @@ _NESTED_NAME = '<div itemprop="address" itemscope><span itemprop="name">Siège</
         '<meta itemprop="name" content="Northwind">',
         '<meta itemprop="name" content="Northwind" />',
         '<span itemprop="name">\n  <b>Northwind</b><style>b {color: red}</style>\n</span>',
+        '<span itemprop="name"><svg><title>Logo</title></svg>Northwind'
+        "<template>Modèle</template><noscript>Sans script</noscript></span>",
         f'<img src="/logo.png">{_NESTED_NAME}<h2 itemprop="name">Northwind</h2>',
     ],
 )
@@ -197,6 +199,13 @@ def test_a_name_that_is_not_the_hiring_organizations_is_never_the_company(organi
     page = f"{_OTHER_NAMES}{organization}{_OTHER_NAMES}"
 
     assert read_page(page).company is None
+
+
+@pytest.mark.parametrize("first", ["", '<span itemprop="name">Northwind</span>'])
+def test_a_page_with_several_hiring_organizations_names_no_company(first: str):
+    later = _ORGANIZATION.format('<span itemprop="name">Pivoine</span>')
+
+    assert read_page(f"<title>Emplois</title>{_ORGANIZATION.format(first)}{later}").company is None
 
 
 def test_a_page_gives_its_icon_links_then_its_og_images_as_written():

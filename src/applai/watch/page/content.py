@@ -6,7 +6,8 @@ and more (a posting often stops before the profile and the key facts), else the 
 rest comes from the JSON-LD: the work mode (remote only: schema.org has no hybrid), the years
 required (monthsOfExperience ÷ 12, rounded down) and the salary (baseSalary, else
 estimatedSalary). The company is the JSON-LD's, else the name in the page's hiringOrganization
-microdata (SmartRecruiters). page_images(html) gives the page's icon links, then its og:images.
+microdata (SmartRecruiters), when it has only one. page_images(html) gives the page's icon links,
+then its og:images.
 """
 
 import json
@@ -42,6 +43,8 @@ _CLOSED_MARKERS = tuple(
     )  # LinkedIn's too
 )
 _SKIPPED = {"head", "script", "style", "noscript", "template", "svg", "nav", "header", "footer"}
+# The elements whose text is never a part of a name.
+_UNNAMED = {"script", "style", "svg", "template", "noscript"}
 # The elements with no end tag.
 _VOID = {
     "area",
@@ -103,7 +106,8 @@ def read_page(html: str) -> Details:
     page = _Page.of(html)
     posting = next((item for block in page.json_ld for item in _postings(_json(block))), None)
     title = page.og_title or " ".join(page.title.split()) or None
-    hiring = " ".join(page.hiring.split()) or None
+    # Several hiring organizations are a list of offers, or another offer's: none is taken.
+    hiring = " ".join(page.hiring.split()) or None if page.organizations == 1 else None
     if posting is None:
         text = page.text()
         return Details(
@@ -187,6 +191,7 @@ class _Page(HTMLParser):
         self.title = ""  # the <title> tag's text
         self.password = False  # a password field outside the skipped tags: a sign-in page
         self.hiring = ""  # the name in the hiringOrganization microdata
+        self.organizations = 0  # the hiringOrganization elements
         # Each open element's tag, and whether its content is the "organization"'s or its "name".
         self._open: list[tuple[str, str]] = []
         self._all: list[str] = []
@@ -261,7 +266,8 @@ class _Page(HTMLParser):
             self.hiring = values.get("content", "")
         if "hiringOrganization" in props:
             within = "organization"
-        elif "itemscope" in values or tag in ("script", "style"):
+            self.organizations += 1
+        elif "itemscope" in values or tag in _UNNAMED:
             within = ""
         elif named and "content" not in values:
             within = "name"
