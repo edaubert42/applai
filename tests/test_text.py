@@ -9,7 +9,8 @@ CONFIRMATION = "Confirmation de votre candidature Brightlake"
 @pytest.mark.parametrize(
     "company",
     ["Brightlake France", "Brightlake en France", "Brightlake in Canada", "Brightlake Royaume-Uni",
-     "Brightlake États-Unis", "Brightlake France SAS", "Brightlake SAS"],
+     "Brightlake États-Unis", "Brightlake France SAS", "Brightlake SAS",
+     "Brightlake EPIC"],
 )  # fmt: skip
 def test_a_trailing_country_is_dropped_from_the_company_as_a_legal_form_is(company: str) -> None:
     assert names_company(CONFIRMATION, company)

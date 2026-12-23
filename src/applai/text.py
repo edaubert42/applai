@@ -59,7 +59,7 @@ def without_gender_marker(title: str) -> str:
 
 # Legal forms dropped from the end of a company's name, folded.
 _LEGAL_FORMS = {"sas", "sasu", "sa", "sarl", "snc", "inc", "ltd", "llc", "gmbh", "se", "group",
-                "groupe"}  # fmt: skip
+                "groupe", "epic"}  # fmt: skip
 
 
 # Countries an offer's company may end with, folded, as words.
@@ -93,12 +93,27 @@ def names_company(text: str, company: str) -> bool:
 def companies_named(text: str, companies: Iterable[str]) -> set[str]:
     """Those of the companies that text names (names_company). The text is folded once, whatever
     their number: a long mail is matched against every sent application."""
+    names = {company: " ".join(_company_words(company)) for company in companies}
+    found = phrases_in(text, names.values())
+    return {company for company, name in names.items() if name in found}
+
+
+# What a company's name may start with that names no company, folded.
+_GENERIC_STARTS = {"groupe", "group", "cabinet", "banque"}
+
+
+def company_start(company: str) -> str:
+    """The first word of a company's name, folded, after a generic one (« bruyere » for « Groupe
+    Bruyère »); empty when there is no other."""
+    words = fold(company).split()
+    return next((word for word in words if word not in _GENERIC_STARTS), "")
+
+
+def phrases_in(text: str, phrases: Iterable[str]) -> set[str]:
+    """Those of the phrases, already folded, that text has as whole words in that order; an empty
+    one never. The text is folded once, whatever their number."""
     folded = f" {fold(text)} "
-    return {
-        company
-        for company in companies
-        if (words := _company_words(company)) and f" {' '.join(words)} " in folded
-    }
+    return {phrase for phrase in phrases if phrase and f" {phrase} " in folded}
 
 
 def same_company(name: str, company: str) -> bool:
