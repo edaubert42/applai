@@ -17,6 +17,7 @@ const sure: UnseenRefusal = {
   state: "refused",
   refusal_received_at: "2026-12-01T09:00:00Z",
   quote: "nous ne donnerons pas suite à votre candidature",
+  logo: "brindille-logistique.png",
 };
 const probable: UnseenRefusal = {
   id: 7,
@@ -25,6 +26,7 @@ const probable: UnseenRefusal = {
   state: "sent",
   refusal_received_at: "2026-12-02T10:30:00Z",
   quote: "votre profil n’a pas été retenu",
+  logo: null,
 };
 
 const header = () => within(screen.getByRole("banner"));
@@ -72,6 +74,16 @@ describe("the header's notice of refusals read in a mail", () => {
     expect(first.textContent).toContain(sure.quote);
     expect(first.textContent).toContain(new Date(sure.refusal_received_at as string).toLocaleDateString("fr", { day: "numeric", month: "short" }));
     expect(second.textContent).toContain(probable.quote);
+  });
+
+  it("shows the company's logo on its row, its initials when it has none", async () => {
+    openApp([sure, probable]);
+    fireEvent.click(await chip(2));
+
+    const [first, second] = within(screen.getByRole("list", { name: fr["refusals.list"] })).getAllByRole("listitem") as [HTMLElement, HTMLElement];
+    expect(within(first).getByRole("img", { name: "Brindille Logistique" }).getAttribute("src")).toBe("/api/logos/brindille-logistique.png");
+    expect(within(second).queryByRole("img")).toBeNull();
+    expect(within(second).getByText("PA")).toBeTruthy();
   });
 
   it("takes a row off the list on « Vu », which sends the refusal's date, and the chip follows", async () => {

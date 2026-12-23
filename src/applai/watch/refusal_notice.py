@@ -28,6 +28,7 @@ class Unseen(BaseModel):
     state: Literal["sent", "refused"]  # sent: a probable refusal, to confirm
     refusal_received_at: datetime | None
     quote: str
+    logo: str | None  # the company's logo file in logos/, as the review cards have it
 
     @field_serializer("refusal_received_at")
     def _utc(self, value: datetime | None) -> str | None:
@@ -54,6 +55,7 @@ def unseen(session: Session, user_id: int) -> list[Unseen]:
             state=application.state,  # type: ignore[arg-type]
             refusal_received_at=application.refusal_received_at,
             quote=application.refusal_quote or "",
+            logo=offer.logo,
         )
         for application, offer in rows
     ]

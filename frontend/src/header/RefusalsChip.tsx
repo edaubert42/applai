@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, api, type UnseenRefusal } from "../api";
 import RefusalButton from "../shared/RefusalButton";
+import { Logo } from "../shared/ReviewCard";
 import { useSettings } from "../shared/lib/settings";
 import { button } from "../shared/lib/styles";
 
@@ -42,7 +43,7 @@ function SeenButton({ refusal, onDone }: { refusal: UnseenRefusal; onDone: () =>
 
 /**
  * The refusals the watch read in a mail and the candidate has not marked seen, in the header: « 2 refus reçus »
- * opens the list (company, title, the mail's date, its quote, « Vu », and « Confirmer » on a probable one);
+ * opens the list (logo, company, title, the mail's date, its quote, « Vu », and « Confirmer » on a probable one);
  * a click outside closes it. Nothing with none. It asks again each time scanEnds changes, each return of the
  * window's focus and each minute.
  */
@@ -98,16 +99,21 @@ export default function RefusalsChip({ scanEnds }: { scanEnds: number }) {
           <ul aria-label={t("refusals.list")} className="flex flex-col gap-4 text-sm [overflow-wrap:anywhere]">
             {refusals.map((refusal) => (
               <li key={refusal.id} className="flex flex-wrap items-center gap-3">
-                <p className="basis-full font-semibold">
-                  {t("refusals.heading", { company: refusal.company, title: refusal.title })}
-                </p>
-                {refusal.refusal_received_at && (
-                  <p className="basis-full text-muted">
-                    {t("refusals.date", {
-                      day: new Date(refusal.refusal_received_at).toLocaleDateString(language, { day: "numeric", month: "short" }),
-                    })}
-                  </p>
-                )}
+                <div className="flex basis-full items-center gap-3">
+                  <Logo card={refusal} className="size-10 shrink-0 rounded-xl" />
+                  <div className="min-w-0">
+                    <p className="font-semibold">
+                      {t("refusals.heading", { company: refusal.company, title: refusal.title })}
+                    </p>
+                    {refusal.refusal_received_at && (
+                      <p className="text-muted">
+                        {t("refusals.date", {
+                          day: new Date(refusal.refusal_received_at).toLocaleDateString(language, { day: "numeric", month: "short" }),
+                        })}
+                      </p>
+                    )}
+                  </div>
+                </div>
                 <p className={refusal.state === "sent" ? "basis-full text-unknown" : "basis-full"}>
                   {refusal.state === "sent" ? t("applications.refusal.probable", { quote: refusal.quote }) : `“${refusal.quote}”`}
                 </p>

@@ -19,8 +19,11 @@ from reply_mails import (
     sent_application,
 )
 from sqlalchemy import Engine
+from sqlalchemy.orm import Session
 
 from applai.agents import AgentResult, FakeBackend, Usage
+from applai.models import Application, Offer
+from applai.watch.page.logos import LOGOS_DIR
 
 SECOND = "nous avons le regret de vous informer que votre candidature n'est pas retenue"
 SEEN = {"received_at": f"{RECEIVED:%Y-%m-%dT%H:%M:%SZ}"}
@@ -62,9 +65,32 @@ def test_a_refusal_read_in_a_mail_is_listed_with_its_state_quote_and_date(
 
     assert _unseen(client) == [{
         "id": app_id, "company": "Brindille", "title": "Data Engineer", "state": state,
-        "refusal_received_at": f"{RECEIVED:%Y-%m-%dT%H:%M:%SZ}", "quote": QUOTE,
+        "refusal_received_at": f"{RECEIVED:%Y-%m-%dT%H:%M:%SZ}", "quote": QUOTE, "logo": None,
     }]  # fmt: skip
     assert other not in [row["id"] for row in _unseen(client)]
+
+
+@pytest.mark.parametrize(
+    ("own", "shown"), [("brindille-own.png", "brindille-own.png"), (None, "brindille.png")]
+)
+def test_a_refusal_has_its_offers_logo_else_the_one_kept_for_its_company(
+    tmp_path: Path,
+    engine: Engine,
+    microsoft: FakeMicrosoft,
+    client: TestClient,
+    own: str | None,
+    shown: str,
+):
+    app_id = sent_application(engine, "Brindille", "Data Engineer")
+    with Session(engine) as session, session.begin():
+        offer_id = session.get_one(Application, app_id).offer_id
+        session.get_one(Offer, offer_id).logo = own
+    (tmp_path / LOGOS_DIR).mkdir(exist_ok=True)
+    (tmp_path / LOGOS_DIR / "brindille.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+    microsoft.mails.append(reply_mail(REFUSAL))
+    read_the_replies(engine, tmp_path, microsoft, FakeBackend([agent_answer("refusal", [app_id])]))
+
+    assert [row["logo"] for row in _unseen(client)] == [shown]
 
 
 def test_marking_it_seen_empties_the_list_moves_nothing_and_a_second_time_is_a_409(
