@@ -10,6 +10,8 @@ export interface UnseenRefusal {
   state: "sent" | "refused";
   refusal_received_at: string | null;
   quote: string;
+  /** The company's logo file, as on its review card. */
+  logo: string | null;
 }
 
 export interface ScanStatus {
