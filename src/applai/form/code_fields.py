@@ -48,7 +48,12 @@ from applai.text import fold
 from applai.texts.draft.answer import COVER_LETTER
 from applai.texts.draft.base import asks_figure
 from applai.texts.draft.fields import (
+    CITY,
     COUNTRY,
+    EMAIL,
+    FIRST_NAME,
+    LAST_NAME,
+    PHONE,
     POSTAL_CODE,
     SITE,
     SOURCE_QUESTION,
@@ -59,23 +64,18 @@ from applai.texts.draft.fields import (
 )
 from applai.texts.flat_blocks import flat_indices
 
-# Matched on folded labels, in this order; email and phone fields also by their type.
-_FIRST_NAME = re.compile(r"\b(prenom|first name|given name)\b")
-_PHONE = re.compile(
-    r"\b(telephone|phone|tel)\b|\b(numero|number)\b.*\b(mobile|portable)\b"
-    r"|^(mobile|portable)$"
-)
 # A select of its own for the phone's country code, and the profile's phone split at its first
 # space: "+33 6 00 00 00 00" is the code "+33" and the number "6 00 00 00 00".
 _DIAL_SELECT = re.compile(r"\b(indicatif|country (phone )?code|dial(l)?ing code|phone code)\b")
 _DIAL_PHONE = re.compile(r"^(\+[0-9]+)\s+(\S.*)$")
 _EXTENSION = re.compile(r"\b(extension|poste|ext)\b")  # a phone's extension: no number of its own
+# Matched on folded labels, in this order; email and phone fields also by their type.
 _IDENTITY: list[tuple[re.Pattern[str], Callable[[Identity], str]]] = [
-    (_FIRST_NAME, lambda i: i.first_name),
-    (re.compile(r"\b(nom de famille|last name|family name|surname)\b"), lambda i: i.last_name),
-    (re.compile(r"\b(e ?mail|courriel)\b"), lambda i: i.email),
-    (_PHONE, lambda i: i.phone),
-    (re.compile(r"\b(ville|city)\b"), lambda i: i.city),
+    (FIRST_NAME, lambda i: i.first_name),
+    (LAST_NAME, lambda i: i.last_name),
+    (EMAIL, lambda i: i.email),
+    (PHONE, lambda i: i.phone),
+    (CITY, lambda i: i.city),
     (STREET, lambda i: i.street or ""),
     (POSTAL_CODE, lambda i: i.postal_code or ""),
     (COUNTRY, lambda i: i.country or ""),
@@ -274,7 +274,7 @@ def by_code(  # noqa: C901, PLR0913 - one pass over the fields; each argument a 
     if not cvs and (shared := shared_file(fields)) is not None:
         cvs = [shared]
     asks_first = any(
-        _FIRST_NAME.search(fold(field["label"])) and not _asks_full_name(field["label"])
+        FIRST_NAME.search(fold(field["label"])) and not _asks_full_name(field["label"])
         for field in fields
     )
     flat = flat_indices(fields)  # planned from the CV source and workday.yaml
@@ -340,7 +340,7 @@ def _dial_selects(fields: list[dict[str, Any]]) -> list[int]:
     """The selects asking the phone's country code, on a page that has a phone field."""
     phones = [f for f in fields if f["type"] in ("text", "phone")
               and not _EXTENSION.search(fold(f["label"]))
-              and (f["type"] == "phone" or _PHONE.search(fold(f["label"])))]  # fmt: skip
+              and (f["type"] == "phone" or PHONE.search(fold(f["label"])))]  # fmt: skip
     phone_pages = {f.get("page") for f in phones}
     return [i for i, field in enumerate(fields)
             if field["type"] == "select" and _DIAL_SELECT.search(fold(field["label"]))
