@@ -74,7 +74,13 @@ from applai.database import hold_write_lock
 from applai.models import LOCAL_USER_ID, Application, MailRead, Offer, StateChange
 from applai.orchestrator import Actor, ApplicationState, move
 from applai.settings import updates_folder
-from applai.text import GENDER_MARKER, companies_named, fold, phrases_in
+from applai.text import (
+    companies_named,
+    company_start,
+    fold,
+    phrases_in,
+    without_gender_marker,
+)
 from applai.watch.mail import FIRST_READ, REPLY, Mailbox, Reply
 from applai.watch.notion import Fact, write_progress_in_background
 
@@ -233,16 +239,16 @@ def read_replies(  # noqa: PLR0913 - what a scan holds, as read_mail is given it
 
 def _named(reply: Reply, sent: list[_Sent]) -> list[_Sent]:
     """Those of sent whose company the reply's sender, subject or text names; « no-reply » names
-    none. When it names none, those it gives loosely: their title is in it, without its gender
-    marker, or the first word of their company is in its sender or subject."""
+    none. When it names none, those it gives loosely: their title is in it, both without gender
+    markers, or the first word of their company (company_start) is in its sender or subject."""
     words = _NO_REPLY.sub(" ", f"{reply.sender} {reply.subject} {reply.text}")
     companies = companies_named(words, {s.company for s in sent})
     if companies:
         return [s for s in sent if s.company in companies]
-    titles = {s.id: fold(GENDER_MARKER.sub(" ", s.title)) for s in sent}
-    starts = {s.id: fold(s.company).partition(" ")[0] for s in sent}
+    titles = {s.id: fold(without_gender_marker(s.title)) for s in sent}
+    starts = {s.id: company_start(s.company) for s in sent}
     found = phrases_in(
-        GENDER_MARKER.sub(" ", words), (t for t in titles.values() if len(t.split()) >= TITLE_WORDS)
+        without_gender_marker(words), (t for t in titles.values() if len(t.split()) >= TITLE_WORDS)
     )
     begun = phrases_in(
         _NO_REPLY.sub(" ", f"{reply.sender} {reply.subject}"),

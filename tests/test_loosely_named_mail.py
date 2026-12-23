@@ -62,6 +62,10 @@ def _sent(
         ),
         ("Brindille Conseil", "AI Engineer", "brindille@example.org", "Suivi", RECEIPT),
         ("Brindille.ai", "AI Engineer", "rh@example.org", "Ta candidature chez Brindille", RECEIPT),
+        ("Groupe Bruyère", "AI Engineer", "rh@example.org", "Bruyère : votre dossier", RECEIPT),
+        ("Cabinet Bruyère", "AI Engineer", "bruyere@example.org", "Suivi", RECEIPT),
+        ("GBR", "Développeur·se IA Python", "rh@example.org", "Développeur IA Python", RECEIPT),
+        ("GBR", "Développeur IA Python", "rh@example.org", "Développeur·se IA Python", RECEIPT),
     ],
     ids=[
         "title in the subject",
@@ -69,6 +73,10 @@ def _sent(
         "title around a gender marker",
         "company in the sender",
         "company in the subject",
+        "company after « Groupe »",
+        "company after « Cabinet »",
+        "middle dot in the title",
+        "middle dot in the mail",
     ],
 )
 def test_a_mail_naming_the_title_or_the_start_of_the_company_is_read_recorded_and_filed(
@@ -103,6 +111,8 @@ def test_a_mail_naming_the_title_or_the_start_of_the_company_is_read_recorded_an
         ("Air Pivoine", "Data Engineer", "Air pur garanti", "Les soldes commencent."),
         ("Brindille Conseil", "Data Engineer", "Au jardin", "Ramassez chaque brindille."),
         ("GBR", TITLE, "Newsletter", "Le développement d'agents IA, un stage à la fois."),
+        ("Groupe Bruyère", "Data Engineer", "Offre de groupe", "Les soldes commencent."),
+        ("Groupe La Bruyère", "Data Engineer", "La sélection du groupe", "Les soldes commencent."),
     ],
     ids=[
         "two-word title",
@@ -110,6 +120,8 @@ def test_a_mail_naming_the_title_or_the_start_of_the_company_is_read_recorded_an
         "three-letter first word",
         "first word in the text only",
         "title in another order",
+        "generic first word",
+        "short word after a generic one",
     ],
 )
 def test_a_near_miss_reaches_no_agent(

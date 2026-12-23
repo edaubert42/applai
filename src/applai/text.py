@@ -98,6 +98,17 @@ def companies_named(text: str, companies: Iterable[str]) -> set[str]:
     return {company for company, name in names.items() if name in found}
 
 
+# What a company's name may start with that names no company, folded.
+_GENERIC_STARTS = {"groupe", "group", "cabinet", "banque"}
+
+
+def company_start(company: str) -> str:
+    """The first word of a company's name, folded, after a generic one (« bruyere » for « Groupe
+    Bruyère »); empty when there is no other."""
+    words = fold(company).split()
+    return next((word for word in words if word not in _GENERIC_STARTS), "")
+
+
 def phrases_in(text: str, phrases: Iterable[str]) -> set[str]:
     """Those of the phrases, already folded, that text has as whole words in that order; an empty
     one never. The text is folded once, whatever their number."""
