@@ -318,6 +318,33 @@ def test_after_a_failed_undo_of_a_refusal_a_fact_leaves_the_row_and_the_error_st
     assert _status(notion) == "Refus" and _notion_service(client)[0] == "red"
 
 
+@pytest.mark.parametrize("change", ["interview", "exchange", "refusal"])
+def test_without_a_row_the_error_of_the_failed_send_write_stays_shown(
+    engine: Engine, client: TestClient, notion: FakeNotion, change: str
+):
+    app_id = _application(engine, state="validated")
+    notion.rows = []
+    notion.write_answer = (500, {"object": "error"})
+    _click(client, app_id, "sent")
+    notion.write_answer = None
+
+    _click(client, app_id, change)
+
+    assert "PATCH" not in notion.methods and _notion_service(client)[0] == "red"
+
+
+def test_a_send_moves_a_row_at_exchange_to_the_interview_recorded_before_it(
+    engine: Engine, client: TestClient, notion: FakeNotion, by_mail: Record
+):
+    app_id = _application(engine, state="validated")
+    _row_at(notion, EXCHANGE)
+    by_mail(app_id, "interview")
+
+    _click(client, app_id, "sent")
+
+    assert _status(notion) == INTERVIEW
+
+
 @EACH_FACT
 @pytest.mark.parametrize("row", ["to do", "none"])
 def test_a_fact_read_before_the_application_was_marked_sent_reaches_the_row_with_the_send(

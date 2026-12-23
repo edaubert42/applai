@@ -9,7 +9,8 @@ updating the matching offer row (by URL, or by company and role) or creating one
 write_progress_in_background() then keeps its status at where the application stands: refused, else
 interview, else exchange, else sent. A refusal and its undo write over any status. An interview, an
 exchange and their undo write only over sent_status, interview_status or exchange_status: a row the
-candidate moved elsewhere is left alone. A send's write keeps the last two, as refused_status.
+candidate moved elsewhere is left alone. A send's write keeps the last two, as refused_status,
+except that an interview moves a row on from exchange_status.
 
 notion.yaml, in the data directory:
 
@@ -322,8 +323,8 @@ def write_progress_in_background(
     what was just recorded or undone, None for a refusal: without its key, or over a status that
     is none of applAI's own for a sent application, nothing is written. No matching row: nothing is
     written, no row is created. One write at a time, each reading the application as it starts, so
-    two changes that overlap leave the status of the later one. A row left alone clears no earlier
-    error. Never raises or rolls back."""
+    two changes that overlap leave the status of the later one. No row, or one left alone, clears
+    no earlier error. Never raises or rolls back."""
     token = os.environ.get(TOKEN_VARIABLE, "").strip()
     if not token or not (Path(data_dir) / CONFIG_FILE).is_file():
         return
@@ -340,11 +341,12 @@ def write_progress_in_background(
                 return
             name = cfg.properties.status
             page = _find_existing(base_url, cfg, token, url, company, title)
-            if page is not None:
-                if fact and client.text(page, name) not in (cfg.sent_status, *cfg.fact_statuses):
-                    return
-                status = client.status_value(page, name, cfg.status_of(stands))
-                client.update_page(page, {"properties": {name: status}}, token, base_url)
+            if page is None:
+                return
+            if fact and client.text(page, name) not in (cfg.sent_status, *cfg.fact_statuses):
+                return
+            status = client.status_value(page, name, cfg.status_of(stands))
+            client.update_page(page, {"properties": {name: status}}, token, base_url)
         except Exception as err:
             write_failed(data_dir, err)
         else:
@@ -422,8 +424,11 @@ def write_sent(
     if page is not None:
         props: dict[str, Any] = {}
         current_status = client.text(page, n.status)
-        if current_status not in (*cfg.keep_statuses, cfg.refused_status, *cfg.fact_statuses):
-            props[n.status] = client.status_value(page, n.status, cfg.status_of(stands))
+        status = cfg.status_of(stands)
+        kept = (cfg.refused_status, *cfg.fact_statuses)
+        behind = current_status == cfg.exchange_status and status == cfg.interview_status
+        if current_status not in cfg.keep_statuses and (behind or current_status not in kept):
+            props[n.status] = client.status_value(page, n.status, status)
         if n.sent_date and not client.has_date(page, n.sent_date):
             props[n.sent_date] = {"date": {"start": day}}
         icon, logo_error = (
