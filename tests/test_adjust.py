@@ -22,9 +22,11 @@ from answer_rewriting import (
     rewrite_answer,
     stored_answer,
 )
-from chrome_reading import Chrome, get_application
+from chrome_filling import ADDRESS, filled_result, opens_its_tab
+from chrome_reading import EXTENSION, Chrome, get_application
 from code_filling import (
     ALL_HELD,
+    NOON,
     PLANNED,
     WHY_TEXT,
     agent_names,
@@ -37,12 +39,16 @@ from code_filling import (
     start_code_fill,
 )
 from code_filling import engine as engine  # fixture
+from copilot_sending import copilot_post
+from fastapi.testclient import TestClient
 from sqlalchemy import Engine, event, func, select
 from sqlalchemy.orm import Session
 
-from applai.agents import AgentError, AgentResult, FailureKind, Usage
+from applai.agents import AgentError, AgentResult, AgentRunner, FailureKind, Usage
+from applai.form import form_filler
 from applai.models import Application, WritingRule
 from applai.orchestrator import Actor, ApplicationState, move
+from applai.pipeline.review import review_in_background
 
 PASSAGE, REMARK = "120 entrepôts", "nomme Northwind"
 NEW_WHY = "Northwind relie 120 entrepôts : j'en ai prévu les délais de livraison."
@@ -211,7 +217,7 @@ def test_a_report_while_a_rewrite_writes_is_kept_and_the_rewritten_field_is_sent
     assert fill_actions(fill) == [(*WHY, NEW_WHY)]
 
 
-def test_a_rewrite_on_a_form_the_form_reader_read_keeps_the_text_and_says_why(
+def test_a_rewrite_on_a_form_code_does_not_fill_is_stored_accepted_and_hands_the_page_nothing(
     tmp_path: Path, engine: Engine
 ):
     backend = Chrome(*drafted_answers(), LookupError("review"), *redrafted(5, NEW_WHY))
@@ -220,11 +226,225 @@ def test_a_rewrite_on_a_form_the_form_reader_read_keeps_the_text_and_says_why(
         aid = filled_application(client, engine)
         with Session(engine) as session, session.begin():
             session.get_one(Application, aid).read_in_chrome_at = datetime.now(UTC)
-        failed = rewrite_answer(client, aid, 5, PASSAGE, REMARK)
+        before = get_application(engine, aid)
+        rewrite = rewrite_answer(client, aid, 5, PASSAGE, REMARK)
+        page = post_form(client, aid, PLANNED)
 
-    assert failed.status_code == 502
+    assert rewrite.status_code == 200, rewrite.text
+    answer, after = stored_answer(engine, aid, 5), get_application(engine, aid)
+    assert (answer.text, answer.status, after.draft_error) == (NEW_WHY, "accepted", None)
+    assert answer_labels(engine, aid) == [("remark", True, PASSAGE, REMARK)]
+    assert page.json()["actions"] == []
+    # What the page holds, which the send is compared with: the text copied there is an edit.
+    assert after.filled_fields == before.filled_fields
+
+
+def _given_again(
+    engine: Engine, tmp_path: Path, aid: int, outcome: str | None = "typed"
+) -> dict[str, Any]:
+    """What the form_filler's run on a fill again is given for the answer's field, then typed
+    there, or left for the outcome it reports (none: the field is not in its report), the old
+    text named with a refusal."""
+    result = filled_result()
+    if outcome is not None:
+        texts = {"typed": stored_answer(engine, aid, WHY[0]).text, "refused": WHY_TEXT}
+        left = None if outcome == "typed" else outcome
+        field = {"field": WHY[0], "value": texts.get(outcome), "file": None, "unfilled": left}
+        result.output["fields"] = [*result.output["fields"], field]
+    filler = Chrome(result, during=opens_its_tab(engine))
+    runner = AgentRunner(filler)
+    lock = runner.lock(form_filler.AGENT, application_id=aid)
+    form_filler.fill_in_chrome(
+        engine, tmp_path, runner, aid, ADDRESS, lock, lambda: NOON, review_in_background
+    )
+    [spec] = [s for s in filler.specs if s.name == "form_filler"]
+    [action] = [a for a in json.loads(spec.input)["actions"] if a["field"] == WHY[0]]
+    return action
+
+
+TYPED = "Je connais Northwind depuis trois ans."
+LAST_WHY = "Northwind livre depuis 120 entrepôts."
+
+
+def _filled_by(engine: Engine, client: TestClient, agent: bool = True) -> int:
+    """Northwind's form filled, by the agent, else by code."""
+    aid = filled_application(client, engine)
+    if agent:
+        with Session(engine) as session, session.begin():
+            session.get_one(Application, aid).read_in_chrome_at = datetime.now(UTC)
+    return aid
+
+
+def _save(client: TestClient, aid: int, *shown: str) -> None:
+    """The extension's save of what the page shows, each minute."""
+    for text in shown:
+        page = {"fields": [{"label": WHY[1], "value": text}]}
+        assert copilot_post(client, aid, "saved", page) == 204
+
+
+def _ask_again(client: TestClient, aid: int) -> None:
+    assert client.post(f"/api/applications/{aid}/fill-again").status_code == 204
+
+
+@pytest.mark.parametrize(
+    ("agent", "before", "after", "given"),
+    [
+        (True, [], [], NEW_WHY),
+        # The page still holds the text the answer replaced.
+        (True, [WHY_TEXT], [], NEW_WHY),
+        (True, [WHY_TEXT], [f"{WHY_TEXT}\n"] * 2, NEW_WHY),
+        (True, [TYPED], [TYPED], NEW_WHY),  # typed there by hand, then adjusted in the panel
+        (True, [WHY_TEXT], [WHY_TEXT, NEW_WHY], NEW_WHY),  # copied into the page
+        (True, [WHY_TEXT], [TYPED], TYPED),  # typed after the adjustment: their last word
+        (True, [WHY_TEXT], [NEW_WHY, WHY_TEXT], WHY_TEXT),  # copied there, then put back
+        (True, [WHY_TEXT], [TYPED, WHY_TEXT], WHY_TEXT),
+        (False, [WHY_TEXT], [], NEW_WHY),  # code puts the new text in the page at once
+        (False, [WHY_TEXT], [WHY_TEXT], WHY_TEXT),  # so the old one was put back
+    ],
+)
+def test_a_form_filled_again_after_a_rewrite_is_given_the_new_text_or_one_typed_since(
+    tmp_path: Path, engine: Engine, agent: bool, before: list[str], after: list[str], given: str
+):
+    backend = Chrome(*drafted_answers(), LookupError("review"), *redrafted(5, NEW_WHY))
+
+    with code_fill_client(tmp_path, backend) as client:
+        aid = _filled_by(engine, client, agent)
+        url = {"url": get_application(engine, aid).form_url}
+        _save(client, aid, *before)
+        rewrite = rewrite_answer(client, aid, 5, PASSAGE, REMARK)
+        _save(client, aid, *after)
+        count = client.get("/api/browser/copilot", params=url, headers=EXTENSION).json()
+        _ask_again(client, aid)
+        action = _given_again(engine, tmp_path, aid)
+
+    assert (rewrite.status_code, count["fill_count"]) == (200, 1), rewrite.text
+    assert action == {"field": 5, "label": WHY[1], "kind": "fill", "value": given}
+
+
+def test_a_fill_again_after_two_adjustments_is_given_the_last_one_not_the_text_the_page_kept(
+    tmp_path: Path, engine: Engine
+):
+    drafts = [*redrafted(5, NEW_WHY), *redrafted(5, LAST_WHY)]
+    backend = Chrome(*drafted_answers(), LookupError("review"), *drafts)
+
+    with code_fill_client(tmp_path, backend) as client:
+        aid = _filled_by(engine, client)
+        for _ in range(2):
+            assert rewrite_answer(client, aid, 5, PASSAGE, REMARK).status_code == 200
+            _save(client, aid, WHY_TEXT)
+        _ask_again(client, aid)
+        action = _given_again(engine, tmp_path, aid)
+
+    assert action["value"] == LAST_WHY
+
+
+def test_an_old_text_put_back_once_a_fill_again_typed_the_new_one_wins_at_the_next(
+    tmp_path: Path, engine: Engine
+):
+    backend = Chrome(*drafted_answers(), LookupError("review"), *redrafted(5, NEW_WHY))
+    given = list[str]()
+
+    with code_fill_client(tmp_path, backend) as client:
+        aid = _filled_by(engine, client)
+        _save(client, aid, WHY_TEXT)
+        assert rewrite_answer(client, aid, 5, PASSAGE, REMARK).status_code == 200
+        for shown in ([WHY_TEXT], [], [WHY_TEXT]):  # the second fill: nothing saved since
+            _save(client, aid, *shown)
+            _ask_again(client, aid)
+            given.append(_given_again(engine, tmp_path, aid)["value"])
+
+    assert given == [NEW_WHY, NEW_WHY, WHY_TEXT]
+
+
+@pytest.mark.parametrize("outcome", ["not_found", "refused", None])
+def test_an_old_text_a_fill_again_left_in_the_page_never_wins_over_the_adjusted_one(
+    tmp_path: Path, engine: Engine, outcome: str | None
+):
+    backend = Chrome(*drafted_answers(), LookupError("review"), *redrafted(5, NEW_WHY))
+    given = list[str]()
+
+    with code_fill_client(tmp_path, backend) as client:
+        aid = _filled_by(engine, client)
+        assert rewrite_answer(client, aid, 5, PASSAGE, REMARK).status_code == 200
+        for shown in ([], [WHY_TEXT], [NEW_WHY, WHY_TEXT]):  # at last copied, then put back
+            _save(client, aid, *shown)
+            _ask_again(client, aid)
+            given.append(_given_again(engine, tmp_path, aid, outcome)["value"])
+
+    assert given == [NEW_WHY, NEW_WHY, WHY_TEXT]
+
+
+def test_a_text_put_back_after_adjusting_back_to_the_first_one_wins_at_the_next_fill(
+    tmp_path: Path, engine: Engine
+):
+    drafts = [*redrafted(5, NEW_WHY), *redrafted(5, WHY_TEXT)]
+    backend = Chrome(*drafted_answers(), LookupError("review"), *drafts)
+
+    with code_fill_client(tmp_path, backend) as client:
+        aid = _filled_by(engine, client)
+        for _ in range(2):  # the second one writes the first text again, which the page shows
+            assert rewrite_answer(client, aid, 5, PASSAGE, REMARK).status_code == 200
+            _save(client, aid, WHY_TEXT)
+        _save(client, aid, NEW_WHY)
+        _ask_again(client, aid)
+        action = _given_again(engine, tmp_path, aid)
+
+    assert action["value"] == NEW_WHY
+
+
+def test_a_rewrite_while_a_save_of_the_page_writes_is_kept(tmp_path: Path, engine: Engine):
+    drafts = [*redrafted(5, NEW_WHY), *redrafted(5, LAST_WHY)]
+    backend = Chrome(*drafted_answers(), LookupError("review"), *drafts)
+
+    with code_fill_client(tmp_path, backend) as client, ThreadPoolExecutor(1) as pool:
+        aid = _filled_by(engine, client)
+        assert rewrite_answer(client, aid, 5, PASSAGE, REMARK).status_code == 200
+        rewrites = list[Any]()
+
+        def adjust(_: Any, __: Any, statement: str, *___: Any) -> None:
+            """The save read the application; the answer is adjusted before it writes."""
+            if statement.startswith("UPDATE applications") and not rewrites:
+                rewrites.append(pool.submit(rewrite_answer, client, aid, 5, PASSAGE, REMARK))
+                with suppress(TimeoutError):  # it waits while the save holds the write lock
+                    rewrites[0].result(2)
+
+        event.listen(client.app.state.engine, "before_cursor_execute", adjust)  # type: ignore[attr-defined]
+        try:
+            _save(client, aid, NEW_WHY)
+        finally:
+            event.remove(client.app.state.engine, "before_cursor_execute", adjust)  # type: ignore[attr-defined]
+        assert rewrites[0].result(30).status_code == 200
+        _ask_again(client, aid)
+        action = _given_again(engine, tmp_path, aid)
+
+    assert (stored_answer(engine, aid, 5).text, action["value"]) == (LAST_WHY, LAST_WHY)
+
+
+@pytest.mark.parametrize("meanwhile", ["sent", "planning"])
+def test_a_rewrite_on_a_form_code_does_not_fill_is_refused_once_sent_or_while_its_fill_is_planned(
+    tmp_path: Path, engine: Engine, meanwhile: str
+):
+    backend = Held(*drafted_answers(), LookupError("review"), *redrafted(5, NEW_WHY))
+
+    with code_fill_client(tmp_path, backend) as client, ThreadPoolExecutor(1) as pool:
+        aid = filled_application(client, engine)
+        backend.free.clear()
+        refused = pool.submit(rewrite_answer, client, aid, 5, PASSAGE, REMARK)
+        try:
+            assert backend.drafting.wait(10)
+            with Session(engine) as session, session.begin():
+                application = session.get_one(Application, aid)
+                application.read_in_chrome_at = datetime.now(UTC)
+                if meanwhile == "sent":
+                    move(session, application, ApplicationState.SENT, Actor.CANDIDATE)
+                else:
+                    application.fill_plan = None
+        finally:
+            backend.free.set()
+        assert refused.result(30).status_code == 502
+
     assert stored_answer(engine, aid, 5).text == WHY_TEXT
-    assert get_application(engine, aid).draft_error
+    assert answer_labels(engine, aid) == []
 
 
 @pytest.mark.parametrize("passage", [PASSAGE, "délais ", " de livraison"])

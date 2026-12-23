@@ -30,6 +30,7 @@ type Slot = Literal["cv", "cover_letter", "photo"]
 LETTER_PDF = "cover_letter.pdf"  # in the application's directory
 LETTER_PREFIX: dict[Lang, str] = {"fr": "Lettre_de_motivation", "en": "Cover_letter"}  # served
 CV_PDF = "cv.pdf"  # likewise, when the profile has cv_sources
+SCREENSHOT = "filled.png"  # likewise, written with each fill the form_filler stores
 
 # The date of the CV card the site selected, as the form_filler reports it.
 CV_DATE: dict[str, Any] = {"type": ["string", "null"], "pattern": r"^\d{4}-\d{2}-\d{2}$"}
@@ -96,10 +97,23 @@ def keeps_cvs(application: Application, offer_url: str) -> bool:
     return easy_apply(application.form_url, offer_url) or any(map(lists_cvs, fields))
 
 
-def filled_before(application: Application, offer_url: str) -> bool:
+def written(files: dict[str, tuple[Path, str]]) -> dict[str, int]:
+    """When each file of to_upload was last written: at another time, it is another file."""
+    return {slot: path.stat().st_mtime_ns for slot, (path, _) in files.items()}
+
+
+def filled_before(
+    application: Application, offer_url: str, data_dir: Path, given_at: dict[str, int]
+) -> bool:
     """Whether a file a field holds is the application's earlier fill's: a fill again, on a site
-    that keeps no other application's CV."""
-    return application.fill_count > 0 and not keeps_cvs(application, offer_url)
+    that keeps no other application's CV, and no file of this run (given_at, as written gives)
+    rendered again since that fill (its screenshot): the page would keep the old one."""
+    if application.fill_count == 0 or keeps_cvs(application, offer_url):
+        return False
+    shot = data_dir / "applications" / str(application.id) / SCREENSHOT
+    if not shot.is_file():
+        return True  # code's own fill
+    return max(given_at.values(), default=0) <= shot.stat().st_mtime_ns
 
 
 def other_day(

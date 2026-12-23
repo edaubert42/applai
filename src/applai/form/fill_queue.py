@@ -160,8 +160,15 @@ def form_filled(session: Session, application: Application) -> None:
     """Move an application whose form was just filled, in the caller's session: to filled; or,
     filled again, a form checked or validated back to reviewed, its ask ended and its send
     authorization and send error dropped (ADR 0003). Counts the fill and drops the last Review's
-    result: Review keeps only the latest fill's (applai.form.review_form). Raises
-    TransitionError."""
+    result: Review keeps only the latest fill's (applai.form.review_form). A field filled shows
+    the plan's text: those it replaced (applai.apply.code_refill) are forgotten, but not in one
+    left unfilled, or not reported, which still shows the old one. Raises TransitionError."""
+    filled = application.filled_fields or []
+    typed = {f["field"] for f in filled if f.get("value") and not f.get("unfilled")}
+    if plan := application.fill_plan:
+        application.fill_plan = [
+            {k: v for k, v in a.items() if k != "replaces" or a["field"] not in typed} for a in plan
+        ]
     again = application.fill_again_at is not None
     application.fill_again_at = None
     application.fill_count += 1

@@ -10,13 +10,11 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from applai.form.choice_answers import asked
-from applai.form.fill_files import Slot
+from applai.form.fill_files import SCREENSHOT, Slot
 from applai.form.review.problems import ReviewedField, ReviewProblem, merged_fields, street_asked
 from applai.form.sent import SentAnswers, sent_answers, sent_slots
 from applai.models import Application, Offer, SendCorrection
 from applai.texts.draft.fields import drafted_fields
-
-SCREENSHOT = "filled.png"
 
 
 class NotFound(Exception):

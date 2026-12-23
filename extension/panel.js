@@ -6,29 +6,35 @@
 // answers.js (one answer alone: « Ajuster », « 3 variantes », « Remplacer »), cv.js (the CV's
 // screen: title line, intro, what changed), files.js (« Joindre ici »), preview.js (a
 // file's PDF in its screen), infos.js (« Mes infos »: the profile's values to copy),
-// question.js (« Nouvelle réponse », which the menu's click on a box opens it on: background/menu.js);
-// page.js holds what runs in the page. This module
-// opens the panel, reads the status again while something is missing, and draws the sections one under the other. It sends nothing (ADR 0003).
+// question.js (« Nouvelle réponse », which the menu's click on a box opens it on: background/menu.js),
+// lock.js (an agent's tab: why its send is locked, « Débloquer l'envoi »);
+// page.js holds what runs in the page. This module opens the panel, follows the tab's lock, reads the
+// status again while something is missing, and draws the sections one under the other. It sends nothing (ADR 0003).
 import { QUESTION } from "./background/menu.js";
+import { LOCKS_KEY, lockEntry } from "./background/send_lock.js";
 import { call, h, statusPath } from "./popup.js";
 import { answersSection } from "./panel/answers.js";
 import { cvSection } from "./panel/cv.js";
 import { filesSection } from "./panel/files.js";
 import { infosSection } from "./panel/infos.js";
+import { ENDED, entryOf, lockSection, sendSection } from "./panel/lock.js";
 import { overviewSection } from "./panel/overview.js";
 import { previewSection } from "./panel/preview.js";
 import { questionSection } from "./panel/question.js";
 
 const POLL_MS = 2000;
-const ENDED = ["sent", "dropped"];
-const NO_COPILOT = "Cet onglet n'est pas un onglet copilot : applAI n'y remplit aucune candidature.";
+const NONE = "Aucune candidature d'applAI dans cet onglet.";
+const pause = () => new Promise((resolve) => setTimeout(resolve, POLL_MS));
 
-// The active tab's copilot application, its answers and files; else why there are none. The menu's
-// click on a box of that tab (given, else kept in chrome.storage.session) opens it on « Nouvelle
-// réponse », once: it is taken from the storage.
+// The active tab's copilot application, its answers and files; else, in a tab locked by an agent's,
+// whether its send is and why (lock.js); else that there is none. The menu's click on a box of that
+// tab (given, else kept in chrome.storage.session) opens it on « Nouvelle réponse », once: it is
+// taken from the storage.
 let latest = 0; // the last opening: a reply to an earlier one draws nothing
+let relocked = null; // what the last opening does when its tab's lock changes; none: it opens again
 export async function openPanel(view, given = null) {
-  const mine = ++latest;
+  const mine = ++latest, current = () => mine === latest, reopen = () => openPanel(view);
+  relocked = null;
   const show = (...nodes) => {
     if (mine !== latest) return;
     const next = nodes.flat().filter(Boolean);
@@ -49,68 +55,123 @@ export async function openPanel(view, given = null) {
     const key = `copilot-tab:${tab?.id}`;
     // The page the filler took the tab to is no longer the offer: the window's click kept which one it was.
     const kept = (await chrome.storage.session.get(key))[key];
-    const url = kept?.url ?? tab?.url ?? "";
-    if (!/^https?:\/\//.test(url)) return say(NO_COPILOT);
-    const path = statusPath(url, kept?.card);
-    const status = await call(path);
-    const copilot = status.ok && status.data.language !== null && !ENDED.includes(status.data.state);
-    if (status.status === 404 || (status.ok && !copilot)) return say(NO_COPILOT);
-    if (!status.ok) return say(`applAI a répondu ${status.status} : réessaie dans un instant.`);
-    const draft = await call(`/api/applications/${status.data.application_id}/draft`);
-    if (!draft.ok) return say(`applAI a répondu ${draft.status} : réessaie dans un instant.`);
-    const update = sections(show, tab.id, status.data, draft.data, ask);
-    follow(() => mine === latest, path, status.data, update);
+    const url = kept?.url ?? tab?.url ?? "", entry = await entryOf(tab?.id);
+    const refused = (code) => say(`applAI a répondu ${code} : réessaie dans un instant.`);
+    let path = statusPath(url, kept?.card), status = null;
+    if (/^https?:\/\//.test(url) && (!entry || entry.copilot)) {
+      const found = await call(path);
+      if (!found.ok && found.status !== 404) return refused(found.status);
+      if (found.ok && found.data.language !== null) status = found.data;
+    }
+    if (entry && (!status || status.state in ENDED)) { // an agent's tab, or one whose offer's URL was not kept
+      const lock = lockSection({ tabId: tab.id, show, current, reopen });
+      const now = await lock.read();
+      if (!current()) return;
+      if (now?.refused) return refused(now.refused);
+      if (!now) return say(NONE);
+      if (now.line) {
+        lock.draw(now);
+        relocked = lock.refresh;
+        return void followLock(current, lock);
+      }
+      [path, status] = [now.path, now.status];
+    }
+    if (!status || status.state in ENDED) return say(ENDED[status?.state] ?? NONE);
+    const draft = await call(`/api/applications/${status.application_id}/draft`);
+    if (!draft.ok) return refused(draft.status);
+    if (!current()) return;
+    const panel = sections(show, tab.id, status, draft.data, ask, { entry, reopen, path });
+    let following = false;
+    const watch = async () => {
+      if (following) return;
+      following = true;
+      await follow(current, path, panel, reopen);
+      following = false;
+    };
+    relocked = async () => {
+      const now = await entryOf(tab.id);
+      if (!current()) return;
+      if (!now?.copilot) return reopen(); // sent, or no longer copilot's
+      panel.lock(now);
+      watch();
+    };
+    watch();
   } catch {
     say("applAI ne répond pas : relance-le, puis rouvre ce panneau.");
   }
 }
 
+// Reads the application of an agent's tab again every POLL_MS, until nothing more will change.
+async function followLock(current, lock) {
+  while (!lock.over()) {
+    await pause();
+    if (!current()) return;
+    await lock.refresh();
+  }
+}
+
 // Whether nothing more will arrive: the files and answers are all there (the fill is planned), a step
 // failed, or the application is sent or dropped.
-const settled = (status) => ENDED.includes(status.state) || status.failed != null || status.filled != null;
+const settled = (status) => status.state in ENDED || status.failed != null || status.filled != null;
 
-// Reads the status again every POLL_MS while the files or the answers are not all there, as long as
-// the panel is the last one opened; a read applAI does not answer is read again.
-async function follow(current, path, status, update) {
-  while (!settled(status)) {
-    await new Promise((resolve) => setTimeout(resolve, POLL_MS));
+// Reads the status again every POLL_MS while the files or the answers are not all there, or a page an
+// agent fills may still change (panel.waits), as long as the panel is the last one opened; a read
+// applAI does not answer is read again.
+async function follow(current, path, panel, reopen) {
+  while (!settled(panel.status()) || panel.waits()) {
+    await pause();
     if (!current()) return;
     try {
-      const read = await call(path);
+      const read = await call(path), there = settled(panel.status());
       if (read.status === 404) return;
-      if (read.ok && await update(read.data)) status = read.data;
+      if (!read.ok) continue;
+      if (there && read.data.state in ENDED) return reopen(); // sent: the tab says so
+      // All there and unchanged: not drawn again, so the box the candidate types in keeps its focus.
+      if (!there || JSON.stringify(read.data) !== JSON.stringify(panel.status())) await panel.update(read.data);
     } catch { /* applAI is down for now: the panel stays as it was */ }
   }
 }
 
 // The overview and the files, one under the other, or the answer picked or the CV's screen alone, or
-// « Nouvelle réponse » on the menu's ask; what draws them again when the status is read.
-function sections(show, tabId, first, draft, ask) {
+// « Nouvelle réponse » on the menu's ask; update() draws them again when the status is read, lock()
+// when the tab's lock changed.
+function sections(show, tabId, first, draft, ask, { entry, reopen, path }) {
   let status = first;
+  // An agent's page: who puts a changed text or file there, and after which fill, is read once applAI
+  // stored the change, not up to POLL_MS before.
+  const change = async (...args) => {
+    const answered = await call(...args);
+    if (!answered.ok || status.by_code !== false || !settled(status)) return answered;
+    const read = await call(path).catch(() => null); // applAI down since: as read last
+    if (read?.ok) status = read.data;
+    return answered;
+  };
   const redraw = () => {
     const alone = question.nodes().length ? question.nodes() : [...list.nodes(), ...cv.nodes(), ...infos.nodes()];
     if (alone.length) show(alone);
-    else show(overview.nodes(), cv.row(), files.nodes(), overview.entry());
+    else show(send.nodes(), overview.nodes(), cv.row(), files.nodes(), overview.entry());
   };
   const shared = { applicationId: status.application_id, redraw, current: () => status };
+  const send = sendSection({ ...shared, entry, reopen });
   const preview = previewSection(shared);
-  const list = answersSection({ ...shared, tabId, call, preview, join: (slot) => files.join(slot), first: draft, back: () => overview.read() });
+  const list = answersSection({ ...shared, tabId, call: change, preview, join: (slot) => files.join(slot), renewed: (slot) => files.renewed(slot), first: draft, back: () => overview.read() });
   const overview = overviewSection({ ...shared, tabId, draft: list.draft, pick: list.pick, infos: () => infos.open() });
   const infos = infosSection({ ...shared, call });
   const files = filesSection({ ...shared, tabId, page: overview.page, reread: overview.read, preview, viewOf: (slot) => (slot === "cv" ? cv.open : list.reader()) });
-  const cv = cvSection({ ...shared, call, draft: list.draft, preview, files, back: () => overview.read() });
+  const cv = cvSection({ ...shared, call: change, draft: list.draft, preview, files, back: () => overview.read() });
   const back = (fresh) => { if (fresh) list.refresh(fresh); return overview.read(); };
   const question = questionSection({ ...shared, tabId, call, back });
   if (ask) question.open(ask);
   redraw();
   files.readSlots().then(redraw, () => {}); // what the page shows, its file slots too
   // The status read again, and the draft with it, unless the candidate changed an answer since it began.
-  return async (read) => {
-    if (!await list.refresh()) return false;
+  const update = async (read) => {
+    if (!await list.refresh()) return;
     status = read;
     redraw();
-    return true;
   };
+  // In an agent's page a send, a fill again, its end or its failure may come at any time.
+  return { update, status: () => status, waits: () => status.by_code === false && !(status.state in ENDED), lock: send.lock };
 }
 
 // The menu's click on a box while the panel is open: it opens again on it, when it is its window's tab.
@@ -121,9 +182,19 @@ export const onAsk = (view) => async (changes, area) => {
   if (tab?.id === ask.tabId) openPanel(view, ask);
 };
 
+// The worker wrote the tabs' locks: when the window's tab has another one than before, it is drawn again.
+export const onLocks = (view) => async (changes, area) => {
+  const locks = area === "local" ? changes[LOCKS_KEY] : null;
+  if (!locks) return;
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  const [before, now] = [locks.oldValue, locks.newValue].map((tabs) => JSON.stringify(lockEntry(tabs?.[tab?.id])));
+  if (before !== now) await (relocked ?? (() => openPanel(view)))();
+};
+
 if (location.pathname.endsWith("/panel.html")) {
   const view = document.getElementById("view");
   openPanel(view);
   chrome.tabs.onActivated.addListener(() => openPanel(view)); // the panel follows its window's tab
   chrome.storage.onChanged.addListener(onAsk(view));
+  chrome.storage.onChanged.addListener(onLocks(view));
 }

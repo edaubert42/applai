@@ -3,7 +3,8 @@
 body { width: auto; }
 .answers, .todo { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .state { visibility: hidden; }
-main:has(.offer) .state { visibility: visible; } /* on the overview of a copilot tab only */
+main:has(.entry) .state { visibility: visible; } /* on the overview of a copilot tab only */
+.note.lock { padding: 10px 12px; border: 1px solid var(--border); border-radius: 14px; color: var(--text); font-size: 13px; text-align: left; } /* whether the tab's send is locked */
 .bar { height: 6px; border-radius: 3px; background: var(--raised); }
 .bar span { display: block; height: 100%; border-radius: 3px; background: var(--status-green); }
 .count { margin: -4px 0 0; color: var(--muted); font-size: 12px; }

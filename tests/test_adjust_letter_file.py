@@ -4,7 +4,9 @@ again and the page gets it (#1279). In the real app on a real database, its PDF 
 real Chromium; the models are mocked."""
 
 import io
+import json
 from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -19,10 +21,12 @@ from answer_rewriting import (
     rewrite_answer,
     stored_answer,
 )
-from chrome_reading import Chrome, get_application
+from chrome_filling import ADDRESS, filled_result, opens_its_tab
+from chrome_reading import EXTENSION, Chrome, get_application
 from code_filling import (
     ALL_HELD,
     FORM,
+    NOON,
     PLANNED,
     code_fill_client,
     planned_application,
@@ -36,10 +40,13 @@ from pypdf import PdfReader
 from sqlalchemy import Engine, event
 from sqlalchemy.orm import Session
 
-from applai.agents import AgentResult, AgentSpec, Usage
+from applai.agents import AgentResult, AgentRunner, AgentSpec, Usage
+from applai.chrome.settings import STATE
 from applai.database import hold_write_lock
+from applai.form import form_filler
 from applai.models import Application
 from applai.orchestrator import Actor, ApplicationState, move
+from applai.pipeline.review import review_in_background
 from applai.texts.pdf.printing import print_pdf
 
 FILED = [*PLANNED, read_field("Lettre de motivation", "file")]
@@ -147,6 +154,144 @@ def test_a_rewritten_letter_is_rendered_again_with_no_lock_held_and_the_next_pos
     assert application.state == ApplicationState.FILLED
     assert application.filled_fields == fields.filled_fields  # the same file name
     assert stored_answer(engine, aid, 7).status == "accepted"
+
+
+@pytest.mark.parametrize("turned", [False, True])  # the letter's page, before the form's last
+def test_on_a_form_code_does_not_fill_the_letter_is_rendered_again_for_the_candidate_to_attach(
+    tmp_path: Path, engine: Engine, turned: bool
+):
+    backend = Chrome(*lettered(), LookupError("review"), *_drafted("cover_letter", NEW))
+
+    with code_fill_client(tmp_path, backend) as client:
+        aid = _filled(client, engine)
+        with Session(engine) as session, session.begin():
+            application = session.get_one(Application, aid)
+            application.read_in_chrome_at = datetime.now(UTC)
+            if turned:
+                page = [read_field("Ville", "text") | {"page": 2}]
+                application.form_fields = [*(application.form_fields or []), *page]
+                application.fill_fields = [*(application.fill_fields or []), *page]
+        rewrite = _rewrite(client, aid)
+        served, attached = _served(client, aid), _attached(client, aid)
+
+    assert rewrite.status_code == 200, rewrite.text
+    assert " ".join(paragraph(4)) in served and OLD not in served
+    assert stored_answer(engine, aid, 7).status == "accepted"
+    assert attached == []
+
+
+def _ask_again(client: TestClient, aid: int) -> None:
+    assert client.post(f"/api/applications/{aid}/fill-again").status_code == 204
+
+
+def _fill_again(
+    engine: Engine, tmp_path: Path, aid: int, meanwhile: Callable[[], object] = lambda: None
+) -> tuple[str, bool]:
+    """The form_filler's run on a fill again, meanwhile before it ends: the letter it was given,
+    and whether it was told that a file the page holds is its earlier fill's."""
+    given, opens = list[str](), opens_its_tab(engine)
+
+    def during(settings: Path) -> None:
+        uploads = json.loads((settings.parent / STATE).read_text())["uploads"]
+        [letter] = [path for path in uploads if "Lettre" in path]
+        given.append(" ".join(PdfReader(letter).pages[0].extract_text().split()))
+        opens(settings)
+        meanwhile()
+
+    filler = Chrome(filled_result(), LookupError("review"), during=during)
+    runner = AgentRunner(filler)
+    lock = runner.lock(form_filler.AGENT, application_id=aid)
+    form_filler.fill_in_chrome(
+        engine, tmp_path, runner, aid, ADDRESS, lock, lambda: NOON, review_in_background
+    )
+    [text] = given
+    return text, "filled_before" in json.loads(filler.specs[0].input)
+
+
+def test_a_letter_adjusted_while_a_fill_again_runs_is_uploaded_by_the_next_run_and_only_it_counts(
+    tmp_path: Path, engine: Engine
+):
+    backend = Chrome(*lettered(), LookupError("review"), *_drafted("cover_letter", NEW))
+    new, rewrites = " ".join(paragraph(4)), list[int]()
+
+    with code_fill_client(tmp_path, backend) as client:
+        aid = _filled(client, engine)
+        with Session(engine) as session, session.begin():
+            session.get_one(Application, aid).read_in_chrome_at = datetime.now(UTC)
+        url = {"url": get_application(engine, aid).form_url}
+
+        def status() -> tuple[int, bool]:
+            read = client.get("/api/browser/copilot", params=url, headers=EXTENSION).json()
+            return read["fill_count"], read["filling_again"]
+
+        _ask_again(client, aid)
+        _fill_again(engine, tmp_path, aid)
+        stored = status()
+        _ask_again(client, aid)
+        old = _fill_again(
+            engine, tmp_path, aid, lambda: rewrites.append(_rewrite(client, aid).status_code)
+        )
+        overtaken = status()
+        adjusted = _fill_again(engine, tmp_path, aid)
+        filled = status()
+        _ask_again(client, aid)
+        unchanged = _fill_again(engine, tmp_path, aid)
+
+    assert rewrites == [200]
+    assert (OLD in old[0], new in old[0], old[1]) == (True, False, True)
+    # The page holds the old letter: that run is no fill, and its ask stays.
+    assert (stored, overtaken, filled) == ((2, False), (2, True), (3, False))
+    # The page may still show the old file, under the same name: it is uploaded all the same.
+    assert (new in adjusted[0], adjusted[1]) == (True, False)
+    assert unchanged[1]
+
+
+def test_a_letter_adjusted_as_a_fill_again_starts_is_never_taken_for_the_one_the_page_holds(
+    tmp_path: Path, engine: Engine
+):
+    backend = Chrome(*lettered(), LookupError("review"), *_drafted("cover_letter", NEW))
+    rewrites = list[int]()
+
+    with code_fill_client(tmp_path, backend) as client:
+        aid = _filled(client, engine)
+        with Session(engine) as session, session.begin():
+            session.get_one(Application, aid).read_in_chrome_at = datetime.now(UTC)
+        _ask_again(client, aid)
+        _fill_again(engine, tmp_path, aid)
+        _ask_again(client, aid)
+
+        def adjust(_: Any) -> None:
+            """Once the run has read the application, before it takes the files."""
+            if not rewrites:
+                rewrites.append(0)
+                rewrites[0] = _rewrite(client, aid).status_code
+
+        event.listen(engine, "rollback", adjust)
+        try:
+            letter, kept = _fill_again(engine, tmp_path, aid)
+        finally:
+            event.remove(engine, "rollback", adjust)
+
+    assert rewrites == [200]
+    assert " ".join(paragraph(4)) in letter
+    assert not kept  # else the agent leaves the old letter in the page
+    assert get_application(engine, aid).fill_count == 3
+
+
+@pytest.mark.parametrize("together", [True, False])
+def test_copilots_status_says_whether_the_cv_and_the_letter_share_a_field(
+    tmp_path: Path, engine: Engine, together: bool
+):
+    with code_fill_client(tmp_path, Chrome(*lettered(), LookupError("review"))) as client:
+        aid = _filled(client, engine)
+        letter = {"field": 7, "label": "Fichiers", "kind": "attach", "value": "cover_letter"}
+        cv = letter | {"value": "cv", "field": 7 if together else 3}
+        with Session(engine) as session, session.begin():
+            session.get_one(Application, aid).fill_plan = [cv, letter]
+        url = {"url": get_application(engine, aid).form_url}
+        read = client.get("/api/browser/copilot", params=url, headers=EXTENSION).json()
+
+    assert read["letter_with_cv"] is together
 
 
 def test_a_variant_picked_for_the_letter_is_rendered_and_attached(tmp_path: Path, engine: Engine):

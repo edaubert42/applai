@@ -85,7 +85,7 @@ export function cvSection({ applicationId: id, call, redraw, current, draft, pre
   const row = () => !preview.has("cv") && editable() && button("CV", open, "answer");
   const nodes = () => {
     if (!opened) return [];
-    const changes = held(), { again, note } = files.join("cv");
+    const changes = held(), { again, note, alone } = files.join("cv");
     const cv = current().files.find((f) => f.slot === "cv");
     return [
       head("CV", leave, cv && h("span", { class: "note" }, cv.warning ? "non adapté à l'offre" : "adapté à l'offre")),
@@ -96,7 +96,7 @@ export function cvSection({ applicationId: id, call, redraw, current, draft, pre
       changes.length > 0 && h("ul", { class: "changes" }, changes.map((c) => h("li", { class: "dot in" }, CHANGES[c.op], detail(c) && h("p", { class: "note" }, detail(c))))),
       cv && h("div", { class: "actions" }, preview.link("cv"), again),
       note,
-      editable() && h("p", { class: "note" }, "Après un changement, le CV est refait en PDF et rejoint dans la page."),
+      editable() && h("p", { class: "note" }, `Après un changement, le CV est refait en PDF${alone ? "" : " et rejoint dans la page"}.`),
     ];
   };
   return { nodes, row, open };

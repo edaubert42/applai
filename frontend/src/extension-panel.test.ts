@@ -100,7 +100,7 @@ test("a rewrite answered after the window changed tab draws nothing over the new
   await openPanel(tab.view);
   answered({ status: 200, body: DRAFT });
   await settle();
-  expect(tab.view.textContent).toContain("n'est pas un onglet copilot");
+  expect(tab.view.textContent).toContain("Aucune candidature d'applAI dans cet onglet.");
   expect(tab.view.textContent).not.toContain("Pourquoi Northwind ?");
 });
 
@@ -422,11 +422,13 @@ test("a page with no file slot: what the fill attached is said joined, the CV th
 });
 
 test("a tab that is no copilot tab: the panel says so and lists nothing", async () => {
-  for (const status of [null, { ...STATUS, language: null }, { ...STATUS, state: "sent" }]) {
-    const tab = setup({ status });
+  const none = "Aucune candidature d'applAI dans cet onglet.";
+  const said: [unknown, string][] = [[null, none], [{ ...STATUS, language: null }, none], [{ ...STATUS, state: "sent" }, "Candidature envoyée."]];
+  for (const [status, sentence] of said) {
+    const tab = setup({ status, lock: null });
     await openPanel(tab.view);
 
-    expect(tab.view.textContent).toContain("n'est pas un onglet copilot");
+    expect(tab.view.textContent).toBe(sentence);
     expect(tab.view.querySelectorAll("button, .file")).toHaveLength(0);
     expect(tab.fetch.mock.calls.some(([url]) => url.includes("/draft"))).toBe(false);
   }

@@ -90,7 +90,8 @@ def test_the_next_ask_runs_the_agent_once_in_a_new_tab_with_the_same_plan_and_mo
     assert hook["state"]["tab"] is None  # a new tab, never the first one
     assert [{**a, "value": "cv"} if a["kind"] == "attach" else a for a in sent["actions"]] == PLAN
     assert relocking.posted == [204, 204]
-    assert relocking.status == [{"status": "set", "tab_id": TAB}]  # the agent may act there
+    # the agent may act there
+    assert relocking.status == [{"status": "set", "tab_id": TAB, "working": True}]
     assert locks == [{"application_id": application_id, "tab_id": TAB, "set": True, **FORM_HOSTS}]
 
 
@@ -113,7 +114,8 @@ def test_a_validated_form_read_by_the_extension_filled_again_is_locked_until_fin
         lifted = client.get("/api/browser/locks", headers=EXTENSION).json()
 
     assert relocking.posted == [204, 204]
-    assert relocking.status == [{"status": "set", "tab_id": TAB}]  # the agent may act there
+    # the agent may act there
+    assert relocking.status == [{"status": "set", "tab_id": TAB, "working": True}]
     assert locked == [{"application_id": application_id, "tab_id": TAB, "set": True, **FORM_HOSTS}]
     assert stale == 409  # the first tab's lifted lock is never revived
     assert (validated, lifted) == (204, [])  # the candidate's final validation lifts it

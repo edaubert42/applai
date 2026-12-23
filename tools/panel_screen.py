@@ -120,7 +120,7 @@ if (window === top) {
   globalThis.chrome = {
     runtime: { getManifest: () => ({ version: "0.0.0" }), sendMessage: async () => null },
     tabs: { query: async () => [tab], onActivated: event },
-    storage: { session, onChanged: event },
+    storage: { session, local: { get: async () => ({}) }, onChanged: event }, // no tab is locked
     scripting: { executeScript },
   };
 }

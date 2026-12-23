@@ -12,18 +12,23 @@ import { markSlot } from "./page.js";
 const START = "applai-code-fill"; // code_fill.js's start of a loop
 const UNLISTED = "applAI ne lit pas cette case : écris ta réponse dans la page.";
 const FILE = "C'est un champ de fichier : applAI n'y écrit pas de réponse.";
+const NOT_WRITTEN = "applAI n'écrit pas dans cette page : écris ta réponse toi-même.";
+// Whether code writes in the page, or has not read it yet: applAI refuses the question elsewhere.
+export const writes = ({ by_code: byCode, state }) => byCode !== false || state === "created";
 
-// What it shows (applicationId, tabId, call, redraw: the panel's draw, back(draft): the overview
-// read again, given the draft applAI answered, if any): open(ask) opens it on the menu's click
+// What it shows (applicationId, tabId, call, redraw: the panel's draw, current: the status read last,
+// back(draft): the overview read again, given the draft applAI answered, if any): open(ask) opens it on the menu's click
 // ({ selection }); nodes() are its screen, none once it is left.
-export function questionSection({ applicationId: id, tabId, call, redraw, back }) {
+export function questionSection({ applicationId: id, tabId, call, redraw, current, back }) {
   const question = h("textarea", { rows: 3 }), instruction = h("textarea", { rows: 2 });
   let shown = false, box, message = "", running = false; // box: undefined while the page is read, null when refused
   const inPage = (func, args) => chrome.scripting.executeScript({ target: { tabId }, func, args })
     .then(([read]) => read?.result ?? null, () => null); // a page Chrome does not script
   const open = async (ask) => {
     [shown, box, message, question.value, instruction.value] = [true, undefined, "", ask.selection?.trim() ?? "", ""];
+    if (!writes(current())) [box, message] = [null, NOT_WRITTEN];
     redraw();
+    if (box === null) return;
     const index = await inPage(markSlot, [null, null, false, true]);
     const field = index === null ? null : (await inPage(readForm, [null, false, false]))?.[index] ?? null;
     box = field && field.type !== "file" ? { index, ...field } : null;

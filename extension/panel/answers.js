@@ -10,7 +10,9 @@
 // loop (code_fill.js), which puts the new text in the page. applAI hands the new text to the loop's
 // next read, so a field the candidate typed in by hand keeps their text: both texts are shown and
 // nothing is posted before « Remplacer ». A letter the form gets as a file has two sides, its PDF
-// (« Aperçu », preview.js) and its paragraphs.
+// (« Aperçu », preview.js) and its paragraphs. In a page code does not fill (an agent did, by_code
+// false), only a fill again puts the new text there (putBy): else the candidate is told to copy it, or
+// to attach the letter's new PDF, no loop is woken and what the page holds is never said replaced.
 import { readForm } from "../forms.js";
 import { button, h, head, segmented } from "../popup.js";
 import { markSlot } from "./page.js";
@@ -21,6 +23,17 @@ export const shownOf = (answer) => answer.edited_text || answer.text; // as appl
 export const fieldOf = (answer, fields) => fields.filter((f) => f.label === (answer.field_label ?? answer.label))[answer.field_nth ?? 0];
 export const same = (a, b) => a.replace(/\s+/g, " ").trim() === b.replace(/\s+/g, " ").trim();
 
+// Who puts a new text in the page: "applai", code or the fill still to plan; in a page an agent fills,
+// "agent" while its fill is asked or runs, "stopped" once that one failed, else "candidate".
+export const putBy = ({ by_code: byCode, state, filling_again: again, by_hand: byHand, fill_error: failed }) => {
+  if (byCode !== false || ["created", "form_captured", "drafted"].includes(state)) return "applai";
+  if (!again && (state !== "answers_checked" || byHand)) return "candidate";
+  return failed ? "stopped" : "agent";
+};
+const PUT = { applai: "applAI la met dans la page.", agent: "applAI la met dans la page.", candidate: "copie-la dans la page.",
+  stopped: "elle ira dans la page quand tu relanceras le remplissage dans applAI." };
+const REPLACE = "Lettre ajustée : remplace-la dans la page avec « Joindre ici ».";
+const REFILL = "Lettre ajustée : sa case prend aussi le CV, ne la remplace pas seule. Relance le remplissage dans applAI : il y met les deux.";
 const WHOLE = "Retour sur toute la lettre (facultatif)"; // the box of a letter shown as cards
 const ASK = "Écris ce que tu veux changer";
 const QUICK = { question: ["Plus court", "Plus concret", "Plus personnel"], cover_letter: ["Plus court", "Plus concret", "Moins formel"] }; // remarks one click posts
@@ -40,12 +53,12 @@ export const copyButton = (copied, onclick) => iconButton(copied ? "check" : "co
 let watching = null; // the one « selectionchange » listener: a panel opened again takes the place of the last
 let focusing = null; // the one « focus » listener, likewise
 
-// What it shows (applicationId, tabId, call, redraw: the panel's draw, preview: the letter's PDF,
-// join: its « Joindre ici » (files.js), first: the draft read first, back: reads the overview's page
-// again): nodes() are the answer picked alone, none when no answer is; draft() is the draft, pick(a)
+// What it shows (applicationId, tabId, call, redraw: the panel's draw, current: the status read last,
+// preview: the letter's PDF, join: its « Joindre ici », renewed: marks it rendered again (files.js),
+// first: the draft read first, back: reads the overview's page again): nodes() are the answer picked alone, none when no answer is; draft() is the draft, pick(a)
 // picks an answer and reader() is what opens the letter on its PDF, none with no letter to pick;
 // refresh() reads the draft again, false when applAI does not answer, or takes the one given (question.js).
-export function answersSection({ applicationId: id, tabId, call, redraw, preview, join, first, back }) {
+export function answersSection({ applicationId: id, tabId, call, redraw, current: status, preview, join, renewed, first, back }) {
   const box = h("textarea", { rows: 3, placeholder: "Demande un changement…", "aria-label": "Ce que tu veux changer" }), keep = h("input", { type: "checkbox" });
   const only = h("input", { type: "checkbox" }), scope = h("label", { class: "keep" }); // scope: empty until a passage is selected
   let draft = first, picked = null, message = "", hand = null, again = null, running = false, passage = null, versions = null, current = null;
@@ -118,6 +131,29 @@ export function answersSection({ applicationId: id, tabId, call, redraw, preview
       h("label", { class: "tick" }, `§ ${n + 1}`, h("input", { type: "checkbox", checked: ticked.has(n), onchange: (event) => { ticked[event.target.checked ? "add" : "delete"](n); redraw(); } })),
       h("p", {}, text), ticked.has(n) && notes.get(n));
   };
+  const filed = (answer) => answer.kind === "cover_letter" && preview.has("cover_letter"); // the form takes it as a file
+  // What is said of a text adjusted or picked, by who puts it in the page now, until a later fill is
+  // stored: that one put it there. The PDF the candidate attaches is said by toReplace.
+  const adjusted = (answer, said) => {
+    const fills = status().fill_count, file = filed(answer);
+    if (file && putBy(status()) !== "applai") {
+      renewed("cover_letter");
+      preview.rendered("cover_letter");
+    }
+    return () => {
+      const by = putBy(status()), done = status().by_code === false && status().fill_count > fills;
+      return done || (file && by === "candidate") ? "" : `${said} : ${PUT[by]}`;
+    };
+  };
+  const told = () => { // the message, one of adjusted's as the status is now
+    const text = typeof message === "function" ? message() : message;
+    return text && h("p", { class: "note" }, text);
+  };
+  const replacing = (stale) => stale && putBy(status()) === "candidate" && h("p", { class: "note" }, status().letter_with_cv ? REFILL : REPLACE);
+  const toReplace = (answer) => {
+    const { again: attach, note, stale } = filed(answer) && putBy(status()) === "candidate" ? join("cover_letter") : {};
+    return [replacing(stale), stale && !status().letter_with_cv && h("div", { class: "actions" }, attach), note];
+  };
   const cardsOf = (answer) => answer.kind === "cover_letter" && paragraphsOf(shownOf(answer)).length > 1;
   const asking = (answer) => {
     const parts = paragraphsOf(shownOf(answer)), cards = cardsOf(answer), chosen = [...ticked].sort((a, b) => a - b);
@@ -146,17 +182,18 @@ export function answersSection({ applicationId: id, tabId, call, redraw, preview
       h("p", { class: "text" }, version.text), version.warnings.map((warning) => h("p", { class: "note" }, warning)),
       h("div", { class: "actions" }, button("Choisir", () => choose(answer, n), "start")))),
       h("div", { class: "actions" }, button("Garder l'actuelle", () => { versions = null; redraw(); }))),
-    message && h("p", { class: "note" }, message));
+    toReplace(answer),
+    told());
   };
   const nodes = () => {
     const answer = draft.answers.find((a) => a.id === picked);
     if (!answer) return [];
-    const filed = answer.kind === "cover_letter" && preview.has("cover_letter"), copying = copyButton(copied, () => copy(answer));
-    const sides = filed && segmented("letter", [["pdf", "Aperçu"], ["text", "Paragraphes"]], reading ? "pdf" : "text", (side) => read(side === "pdf"));
-    if (!filed || !reading) return [head(answer.label, leave, cardsOf(answer) && copying), sides, asking(answer)];
-    const { again: attach, note } = join("cover_letter");
-    return [head(answer.label, leave), sides, ...preview.nodes("cover_letter"),
-      h("div", { class: "actions" }, preview.link("cover_letter"), copying, button("Ajuster", () => read(false)), attach), note, message && h("p", { class: "note" }, message)];
+    const copying = copyButton(copied, () => copy(answer));
+    const sides = filed(answer) && segmented("letter", [["pdf", "Aperçu"], ["text", "Paragraphes"]], reading ? "pdf" : "text", (side) => read(side === "pdf"));
+    if (!sides || !reading) return [head(answer.label, leave, cardsOf(answer) && copying), sides, asking(answer)];
+    const { again: attach, note, stale } = join("cover_letter");
+    return [head(answer.label, leave), sides, ...preview.nodes("cover_letter"), replacing(stale),
+      h("div", { class: "actions" }, preview.link("cover_letter"), copying, button("Ajuster", () => read(false)), attach), note, told()];
   };
   const read = (pdf) => {
     reading = pdf;
@@ -181,6 +218,7 @@ export function answersSection({ applicationId: id, tabId, call, redraw, preview
   // What changes the page's field: a field typed in by hand is shown beside applAI's text first.
   const guarded = async (answer, act) => {
     if (running) return; // a second click while the page is read posts nothing
+    if (putBy(status()) !== "applai") return act(); // the text itself replaces nothing there
     [message, hand] = ["", null];
     running = true;
     const read = await inPage(answer, false);
@@ -212,7 +250,7 @@ export function answersSection({ applicationId: id, tabId, call, redraw, preview
       if (answered.ok) {
         done(answered.data);
         edits++;
-        if (wake) chrome.runtime.sendMessage({ type: START, applicationId: id, tabId }).catch(() => {});
+        if (wake && putBy(status()) === "applai") chrome.runtime.sendMessage({ type: START, applicationId: id, tabId }).catch(() => {});
       } else message = typeof answered.data?.detail === "string" ? answered.data.detail : `applAI a refusé (${answered.status}).`;
     } catch {
       message = down;
@@ -227,7 +265,7 @@ export function answersSection({ applicationId: id, tabId, call, redraw, preview
       ? chosen.map((n) => ({ answer_id: answer.id, passage: paragraphsOf(shownOf(answer))[n], text: notes.get(n).value.trim(), keep: keep.checked, only_passage: !text }))
       : [{ answer_id: answer.id, passage: part ? passage : shownOf(answer), text, keep: keep.checked, only_passage: part }];
     return post(`/api/applications/${id}/rewrite`, chosen.length && text ? { remarks, instruction: text } : { remarks }, (data) => {
-      [draft, message] = [data, "Réponse ajustée : applAI la met dans la page."];
+      [draft, message] = [data, adjusted(answer, "Réponse ajustée")];
       if (quick === null) box.value = "";
       forget();
     }, true, unchanged);
@@ -238,7 +276,7 @@ export function answersSection({ applicationId: id, tabId, call, redraw, preview
     return post(`/api/applications/${id}/answers/${answer.id}/variants`, instruction ? { instruction } : {}, (data) => { versions = data; }, false, unchanged);
   };
   const choose = (answer, n) => guarded(answer, () => post(`/api/applications/${id}/answers/${answer.id}/variants/${n}`, {}, (data) => {
-    [draft, versions, box.value, message] = [data, null, "", "Variante choisie : applAI la met dans la page."];
+    [draft, versions, box.value, message] = [data, null, "", adjusted(answer, "Variante choisie")];
     forget();
   }, true, unchanged));
   // The draft read again, unless the candidate changed an answer since it began.

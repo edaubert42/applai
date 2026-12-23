@@ -39,6 +39,7 @@ from sqlalchemy.orm import Session
 from applai.agents import AgentResult, Usage
 from applai.form.fill_queue import FORM_FILLER
 from applai.models import Application, Label, Offer
+from applai.orchestrator import Actor, ApplicationState, move
 from applai.texts.pdf.printing import run_in_chromium
 
 EXTENSION = Path(__file__).parents[1] / "extension"
@@ -62,7 +63,7 @@ globalThis.chrome = {
     set: async (items) => Object.entries(items).forEach(
       ([key, value]) => sessionStorage.setItem("s:" + key, JSON.stringify(value))),
     remove: async (key) => sessionStorage.removeItem("s:" + key),
-  }},
+  }, local: {get: async (key) => JSON.parse(sessionStorage.getItem("local") ?? "{}")}},
 };
 """
 
@@ -787,6 +788,58 @@ def test_the_side_panel_draws_no_row_over_another_and_no_button_narrower_than_it
     assert done["note"] == "BUTTON"
     assert done["crowded"] == {key: [] for key in done["crowded"]}
     assert done["gaps"] and min(done["gaps"]) >= 0  # no title over its first card
+
+
+def test_the_side_panel_unlocks_the_send_of_a_tab_an_agent_filled(engine: Engine, data_dir: Path):
+    """In the real app: the routes' answers are what the panel reads of an agent's tab."""
+    application_id = copilot_application(engine, FIELDS, "en")
+    draft_answers(engine, data_dir, application_id, DRAFTED, JUDGE_DOWN, tailored_cv())
+    problem = {"severity": "blocking", "field": "Ville", "message": "required_empty"}
+    with Session(engine) as session, session.begin():
+        app = session.get_one(Application, application_id)
+        app.copilot_at = app.copilot_tab_id = app.copilot_language = app.copilot_photo = None
+        move(session, app, ApplicationState.FILLED, Actor.FILLING)
+        move(session, app, ApplicationState.REVIEWED, Actor.REVIEW)
+        app.review_problems, app.fill_count = [problem], 1
+        app.lock_tab, app.lock_set_at = TAB, datetime(2026, 12, 7, 9, 0)
+
+    def lock(page: Page, **more: Any) -> None:  # as the worker writes the tab's entry
+        entry = {"applicationId": application_id, "reads": False, **more}
+        kept = json.dumps({"send-locks": {str(TAB): entry}})
+        page.evaluate("(kept) => sessionStorage.setItem('local', kept)", kept)
+
+    def act(page: Page, seen: Seen) -> dict[str, Any]:
+        page.get_by_text("Aucune candidature d'applAI dans cet onglet.").wait_for()
+        lock(page)
+        page.reload()
+        unlock = page.get_by_role("button", name="Débloquer l'envoi")
+        unlock.wait_for()
+        locked = page.locator("#view").inner_text().splitlines()
+        crowded = [*page.evaluate(CROWDED), *page.locator(".state:visible").all()]
+        unlock.click()
+        page.get_by_text("Déblocage…").wait_for()
+        page.wait_for_function("() => sessionStorage.getItem('worker')")
+        woken = json.loads(page.evaluate("() => sessionStorage.getItem('worker')"))
+        lock(page, reads=True, copilot=True)
+        page.get_by_text("Envoi débloqué").wait_for()
+        page.locator(".answers li").first.wait_for()
+        return {
+            "locked": locked,
+            "crowded": [*crowded, *page.evaluate(CROWDED)],
+            "woken": woken,
+            "posts": seen.posts(f"/api/browser/copilot/{application_id}/take-over"),
+            "listed": ("GET", "/api/browser/locks") in [call[:2] for call in seen.calls],
+        }
+
+    with filling_client(data_dir) as client:
+        done = _window(client, act, url=FORM_PAGE, file="panel.html")
+
+    assert "Envoi bloqué jusqu'à ta vérification : relis la page, puis débloque." in done["locked"]
+    assert "Ville : Champ obligatoire vide." in done["locked"]
+    assert (done["crowded"], done["listed"], done["posts"]) == ([], False, [{"tab_id": TAB}])
+    assert done["woken"] == {"type": "applai-wake"}
+    taken = application_of(engine, application_id)
+    assert (taken.state, taken.copilot_tab_id) == ("filled", TAB)
 
 
 def test_the_window_reopened_on_the_form_page_still_shows_the_application(

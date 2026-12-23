@@ -91,6 +91,7 @@ class LockStatus(BaseModel):
     status: Literal["pending", "set", "failed", "lifted"]
     tab_id: int | None
     group_taken: Literal[True] | None = None  # copilot: the extension was given the agent's group
+    working: Literal[True] | None = None  # an agent reads or fills the form now, in tab_id
     # Lifted and sent or dropped: the extension closes the tab, if still on these hosts.
     ended: Literal[True] | None = None
     hosts: list[str] | None = None
@@ -125,6 +126,15 @@ def _working(app: Application, working: Collection[int]) -> bool:
     applications in working."""
     in_tab = app.copilot_tab_id is not None and app.lock_tab == app.copilot_tab_id
     return in_tab and app.id in working
+
+
+def _in_its_tab(app: Application, working: Collection[int]) -> bool:
+    """Whether the agent running on the application (working) is in its locked tab: the tab of
+    the fill before, locked before the candidate asked to fill again, is not the agent's."""
+    if app.id not in working or app.lock_tab is None:
+        return False
+    asked, locked = app.fill_again_at, app.lock_set_at
+    return _working(app, working) or asked is None or locked is None or locked > asked
 
 
 def _hosts(session: Session, app: Application, working: Collection[int]) -> list[str] | None:
@@ -193,12 +203,16 @@ def locks(
 
 
 def status(
-    session: Session, application_id: int, readers: ReaderTabs, group_tabs: GroupTabs
+    session: Session,
+    application_id: int,
+    readers: ReaderTabs,
+    group_tabs: GroupTabs,
+    working: Collection[int],
 ) -> LockStatus:
     """Whether the tab its agent works in is locked yet (group_taken: the extension was given its
-    copilot agent's group too), its lock failed, or final validation lifted it; once sent or
-    dropped, ended, with the hosts its agents were held to (none when its URL is not a web
-    page's)."""
+    copilot agent's group too), its lock failed, or final validation lifted it, tab_id then the
+    tab it sends in; once sent or dropped, ended, with the hosts its agents were held to (none
+    when its URL is not a web page's). working: the applications an agent reads or fills now."""
     app = session.get(Application, application_id)
     if app is None or app.user_id != LOCAL_USER_ID:
         raise Refused(404, "no such application")
@@ -206,13 +220,15 @@ def status(
         hosts = _allowed_hosts(session, app) or []
         return LockStatus(status="lifted", tab_id=None, ended=True, hosts=hosts)
     if _lifted(app):
-        return LockStatus(status="lifted", tab_id=None)
+        return LockStatus(status="lifted", tab_id=app.send_tab)
     if reader := readers.get(application_id):
-        return LockStatus(status=reader.status, tab_id=reader.tab_id)
+        return LockStatus(status=reader.status, tab_id=reader.tab_id, working=True)
     if app.fill_error in (LOCK_FAILED, TAB_LEFT):
         return LockStatus(status="failed", tab_id=None)
     status = "set" if app.lock_set_at is not None else "pending"
     lock = LockStatus(status=status, tab_id=app.lock_tab)
+    if _in_its_tab(app, working):
+        lock.working = True
     if (group := group_tabs.get(application_id)) is not None and group.taken:
         lock.group_taken = True
     return lock

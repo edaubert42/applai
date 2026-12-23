@@ -85,6 +85,11 @@ if (globalThis.chrome?.alarms) {
       return true; // answered once the locks are read
     }
     if (![WAKE, RELOAD].includes(message.type)) return;
+    // The side panel's (panel/lock.js), once the candidate took a tab over: at once, whatever round runs.
+    if (message.type === WAKE && sender?.id === chrome.runtime.id && !sender.tab && sender.url === chrome.runtime.getURL("panel.html")) {
+      syncLocks();
+      return;
+    }
     if (!sender?.url || new URL(sender.url).origin !== new URL(APPLAI).origin) return;
     if (message.type === RELOAD) chrome.runtime.reload();
     else round([syncLocks]);

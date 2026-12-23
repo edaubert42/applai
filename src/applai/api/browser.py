@@ -448,11 +448,13 @@ def lock_status(application_id: int, request: Request) -> send_lock.LockStatus:
     """For the filling agent's hook (applai.chrome.hook): whether its tab is locked yet, its lock
     failed (the agent stops), or final validation lifted it (the agent may act no more). For
     the extension: once sent or dropped, the application ended, with the hosts its agents
-    were held to (none when its URL is not a web page's)."""
+    were held to (none when its URL is not a web page's); and for its side panel, whether an
+    agent works in that tab now."""
+    working = _agents_working(request)
     with _refused(), Session(request.app.state.engine) as session:
         state = request.app.state
         return send_lock.status(
-            session, application_id, state.reader_tabs, state.copilot_group_tabs
+            session, application_id, state.reader_tabs, state.copilot_group_tabs, working
         )
 
 

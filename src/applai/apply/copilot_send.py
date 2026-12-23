@@ -14,8 +14,10 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from applai.apply.code_refill import drop_replaced
 from applai.apply.copilot import Refused
 from applai.apply.copilot_status import review_state
+from applai.database import hold_write_lock
 from applai.form import validation
 from applai.models import Application, DraftAnswer, Label
 from applai.orchestrator import ENDED_STATES, SENT_STATES, Actor, ApplicationState, move
@@ -81,12 +83,15 @@ def save_edits(
     session: Session, user_id: int, application_id: int, fields: list[dict[str, Any]]
 ) -> None:
     """Keep the form's own fields saved from the candidate's tab, for « Réessayer »
-    (applai.form.filling.with_saved). Never read as corrections: only the send reads those."""
+    (applai.form.filling.with_saved), but a text an adjusted answer replaced (drop_replaced).
+    Never read as corrections: only the send reads those."""
+    hold_write_lock(session)  # an answer adjusted meanwhile stays in the plan
     if (app := _send_target(session, user_id, application_id)) is None:
         return
     labels = {f["label"] for f in app.fields_to_fill}
     page = [f for f in fields if f["label"] in labels]
     if page:
+        drop_replaced(app, page)
         app.copilot_saved = _merge_fields(app.copilot_saved, page)
 
 
