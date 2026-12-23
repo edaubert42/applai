@@ -213,7 +213,7 @@ def test_reading_starts_after_the_last_mail_read_and_catches_up(
 
     read_alerts(engine, mailbox)
 
-    assert microsoft.filters[-1] == f"receivedDateTime ge {last_read:%Y-%m-%dT%H:%M:%SZ}"
+    assert microsoft.filters[-1].startswith(f"receivedDateTime ge {last_read:%Y-%m-%dT%H:%M:%SZ} ")
     sources = {offer.source for offer in stored_offers(engine)}
     assert sources == {"alert_lesjeudis", "alert_linkedin", "alert_wttj", "alert_jobteaser"}
 

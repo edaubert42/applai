@@ -64,6 +64,7 @@ class FakeMicrosoft:
         self.offers_by_query = False  # the offer's site tells its offers apart by the query
         self.consent_targets: list[str] | None = None  # Google sends clicks to its consent page
         self.filters: list[str] = []  # of each listing of the mailbox
+        self.listed: list[str] = []  # the id of each mail a listing gave
         self.bodies_read: list[str] = []
         self.logo_requests: list[str] = []
         self.logo_response: tuple[int, bytes, str] = (
@@ -162,11 +163,20 @@ class FakeMicrosoft:
                 200, json={"body": {"contentType": "html", "content": mail.html}}
             )
         params = request.url.params
-        since = datetime.fromisoformat(params["$filter"].removeprefix("receivedDateTime ge "))
+        asked = re.fullmatch(
+            r"receivedDateTime ge (\S+) and from/emailAddress/address ne '([^']+)'",
+            params["$filter"],
+        )
+        assert asked is not None, params["$filter"]
+        since, left_out = datetime.fromisoformat(asked[1]), asked[2]
         skip = int(params.get("$skip", 0))
         if not skip:
             self.filters.append(params["$filter"])
-        mails = sorted((m for m in self.mails if m.received >= since), key=lambda m: m.received)
+        mails = sorted(
+            (m for m in self.mails if m.received >= since and m.sender != left_out),
+            key=lambda m: m.received,
+        )
+        self.listed += [mail.id for mail in mails[skip : skip + 2]]
         page: dict[str, object] = {"value": [{
             "id": mail.id, "receivedDateTime": f"{mail.received:%Y-%m-%dT%H:%M:%SZ}",
             "from": {"emailAddress": {"name": "Alerte", "address": mail.sender}},

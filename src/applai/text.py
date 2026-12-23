@@ -2,6 +2,7 @@
 
 import re
 import unicodedata
+from collections.abc import Iterable
 from difflib import SequenceMatcher
 
 _NOT_ALPHANUMERIC = re.compile(r"[^a-z0-9]+")
@@ -86,8 +87,18 @@ def names_company(text: str, company: str) -> bool:
     """Whether text names the company, folded: its words without one trailing legal form, then one
     trailing country (« Brightlake » for « Brightlake SAS », « Brightlake en France »); a name that
     is only a legal form or a country is matched whole, an empty one never."""
-    words = _company_words(company)
-    return bool(words) and has_words(text, " ".join(words))
+    return bool(companies_named(text, [company]))
+
+
+def companies_named(text: str, companies: Iterable[str]) -> set[str]:
+    """Those of the companies that text names (names_company). The text is folded once, whatever
+    their number: a long mail is matched against every sent application."""
+    folded = f" {fold(text)} "
+    return {
+        company
+        for company in companies
+        if (words := _company_words(company)) and f" {' '.join(words)} " in folded
+    }
 
 
 def same_company(name: str, company: str) -> bool:

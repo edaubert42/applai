@@ -3,8 +3,8 @@ company, read in the mailbox the watch reads alerts in (applai.watch.mail).
 
 Each mail received since the last reply read that is not a job alert is checked once: it goes to
 mails_read, kind reply, whatever it says. Code keeps only a mail whose sender, subject or text names
-the company of a validated or sent application (text.names_company), never one of GitHub's
-notifications, and « no-reply » names no company; most mail stops there and reaches no model. The
+the company of a validated or sent application (text.companies_named), and « no-reply » names no
+company; most mail stops there and reaches no model. GitHub's notifications are never listed. The
 mail_reply agent reads a kept mail with the applications it names and answers refusal, interview,
 acknowledgment, exchange or other, which of them, whether it is sure, and the sentence that says
 so. It has no tool, and its schema lets it name only the applications it was given.
@@ -73,7 +73,7 @@ from applai.database import hold_write_lock
 from applai.models import LOCAL_USER_ID, Application, MailRead, Offer, StateChange
 from applai.orchestrator import Actor, ApplicationState, move
 from applai.settings import updates_folder
-from applai.text import names_company
+from applai.text import companies_named
 from applai.watch.mail import FIRST_READ, REPLY, Mailbox, Reply
 from applai.watch.notion import Fact, write_progress_in_background
 
@@ -83,8 +83,6 @@ _NO_REPLY = re.compile(rf"(?<![^\W_])(?:no|do{_GAP}not){_GAP}reply(?![^\W_])", r
 REPLY_AGENT = "mail_reply"
 REPLY_MODEL = "claude-haiku-5-5"
 MAX_TEXT = 8000  # characters of a mail the agent reads: a refusal says so early
-# Its mails quote any text, a company's name included, and never answer an application.
-GITHUB = "notifications@github.com"
 SYSTEM_PROMPT = """\
 You read one mail of the candidate's mailbox, and the job applications it may be about. Each has a
 state: "sent", or "validated" when the candidate is sending it and has not marked it sent yet.
@@ -208,7 +206,7 @@ def read_replies(  # noqa: PLR0913 - what a scan holds, as read_mail is given it
             return []
         if reply.message_id in read:
             continue
-        named = [s for s in sent if _names(reply, s.company)]
+        named = _named(reply, sent)
         answer, errors = read_one(reply, named)
         if errors:
             return errors
@@ -218,13 +216,12 @@ def read_replies(  # noqa: PLR0913 - what a scan holds, as read_mail is given it
     return []
 
 
-def _names(reply: Reply, company: str) -> bool:
-    """Whether the reply's sender, subject or text names the company; a GitHub mail never does, nor
-    does « no-reply »."""
-    if reply.sender == GITHUB:
-        return False
+def _named(reply: Reply, sent: list[_Sent]) -> list[_Sent]:
+    """Those of sent whose company the reply's sender, subject or text names; « no-reply » names
+    none."""
     words = _NO_REPLY.sub(" ", f"{reply.sender} {reply.subject} {reply.text}")
-    return names_company(words, company)
+    companies = companies_named(words, {s.company for s in sent})
+    return [s for s in sent if s.company in companies]
 
 
 def _sent_applications(engine: Engine, user_id: int) -> list[_Sent]:
@@ -284,11 +281,10 @@ def _unread_by_agent(  # noqa: PLR0913 - what read_replies holds
             return []
         if reply.message_id not in candidates:
             continue
-        named = [
-            s for s in marked
-            if s.sent_at and reply.received_at >= s.sent_at - EARLY_REPLY
-            and _names(reply, s.company)
-        ]  # fmt: skip
+        since_sent = [
+            s for s in marked if s.sent_at and reply.received_at >= s.sent_at - EARLY_REPLY
+        ]
+        named = _named(reply, since_sent)
         if named:
             unread.append((reply, named))
     with Session(engine) as session, session.begin():
