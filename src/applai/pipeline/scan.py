@@ -5,14 +5,14 @@ Notion database (watch.notion), so « Déjà postulé » knows its offers; then 
 offer and reads its page (applai.offers.screening, applai.watch.details), reads the screened
 LinkedIn offers through the candidate's LinkedIn MCP server within its pacing
 (applai.watch.linkedin), and triages each offer as soon as it is read (applai.offers.triage), so a
-stopped scan keeps every triage it made; at the end it triages the described offers read before
-or by the extension, then gives the sent applications' Notion rows the logos they miss
+stopped scan keeps every triage it made; at the end it triages the described offers read before or
+by the extension, then gives the sent applications' Notion rows the logos they miss
 (applai.pipeline.row_logos). JobTeaser's pages are left to the applAI extension
-(applai.api.browser). Before that, it screens the waiting offers again when the profile changed, and reads each waiting
-offer's page once a day to set aside the closed ones (applai.offers.screening,
-applai.offers.closed). A failure is recorded in plain words and the scan goes on: one offer's
-never stops the others. Without the profile nothing is screened, so nothing is read or triaged
-unscreened.
+(applai.api.browser). Before that, it screens the waiting offers again when the profile changed,
+and reads each waiting offer's page once a day to set aside the closed ones
+(applai.offers.screening, applai.offers.closed). A failure is recorded in plain words and the scan
+goes on: one offer's never stops the others. Without the profile nothing is screened, so nothing is
+read or triaged unscreened.
 
 When it runs, at the slots of the day and by hand, is applai.pipeline.scanner.
 """
