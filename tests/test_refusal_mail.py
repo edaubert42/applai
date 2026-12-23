@@ -12,6 +12,7 @@ from fake_microsoft import microsoft as microsoft  # fixture
 from fastapi.testclient import TestClient
 from reply_mails import (
     ACKNOWLEDGMENT,
+    GITHUB,
     INTERVIEW,
     QUOTE,
     RECEIVED,
@@ -74,6 +75,21 @@ def test_a_mail_naming_no_sent_applications_company_calls_no_model_and_is_record
     assert read_the_replies(engine, tmp_path, microsoft, backend) == []
 
     assert backend.specs == []
+    assert mail_kinds_read(engine) == [("reply-1", "reply")]
+
+
+def test_a_github_notification_naming_the_company_calls_no_model_and_is_recorded_read(
+    tmp_path: Path, engine: Engine, microsoft: FakeMicrosoft
+):
+    app_id = sent_application(engine, "Brindille", "Data Engineer")
+    notification = reply_mail(REFUSAL)
+    notification.sender = GITHUB
+    microsoft.mails.append(notification)
+    backend = FakeBackend([])
+
+    assert read_the_replies(engine, tmp_path, microsoft, backend) == []
+
+    assert backend.specs == [] and application_of(engine, app_id).state == "sent"
     assert mail_kinds_read(engine) == [("reply-1", "reply")]
 
 

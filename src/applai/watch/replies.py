@@ -63,6 +63,8 @@ EARLY_REPLY = timedelta(days=3)  # a reply this long before the send is read aga
 REPLY_AGENT = "mail_reply"
 REPLY_MODEL = "claude-haiku-5-5"
 MAX_TEXT = 8000  # characters of a mail the agent reads: a refusal says so early
+# Its mails quote any text, a company's name included, and never answer an application.
+GITHUB = "notifications@github.com"
 SYSTEM_PROMPT = """\
 You read one mail the candidate received, and the job applications it may be about. Each has a
 state: "sent", or "validated" when the candidate is sending it and has not marked it sent yet.
@@ -156,8 +158,7 @@ def read_replies(
     for reply in mailbox.replies(since):
         if reply.message_id in read:
             continue
-        words = f"{reply.sender} {reply.subject} {reply.text}"
-        named = [s for s in sent if names_company(words, s.company)]
+        named = [s for s in sent if _names(reply, s.company)]
         answer, errors = read_one(reply, named)
         if errors:
             return errors
@@ -165,6 +166,12 @@ def read_replies(
             write_refusal_in_background(engine, data_dir, application_id)
         read.add(reply.message_id)
     return []
+
+
+def _names(reply: Reply, company: str) -> bool:
+    """Whether the reply's sender, subject or text names the company; a GitHub mail never does."""
+    words = f"{reply.sender} {reply.subject} {reply.text}"
+    return reply.sender != GITHUB and names_company(words, company)
 
 
 def _sent_applications(engine: Engine, user_id: int) -> list[_Sent]:
@@ -220,11 +227,10 @@ def _unread_by_agent(
     for reply in mailbox.replies(min(candidates.values())):
         if reply.message_id not in candidates:
             continue
-        words = f"{reply.sender} {reply.subject} {reply.text}"
         named = [
             s for s in marked
             if s.sent_at and reply.received_at >= s.sent_at - EARLY_REPLY
-            and names_company(words, s.company)
+            and _names(reply, s.company)
         ]  # fmt: skip
         if named:
             unread.append((reply, named))

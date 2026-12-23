@@ -34,6 +34,7 @@ _ALLOWED_EMAILS = {
     "no-reply@notification.prod.jobteaser.net",
     "emploi@alertes.lesjeudis.com",
     "notify-noreply@google.com",
+    "notifications@github.com",  # never a company's reply (applai.watch.replies)
 }
 
 _PHONE = re.compile(r"(?<![\w+])(?:\+33[\s.-]?|0)([1-9](?:[\s.-]?\d{2}){4})(?!\w)")
