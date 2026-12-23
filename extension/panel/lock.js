@@ -123,10 +123,10 @@ export function lockSection({ tabId, show, current, reopen }) {
 // What stands above copilot's overview (applicationId, current(): the status read last, redraw: the
 // panel's draw, reopen): in a tab whose send is the candidate's and that code does not fill, that it
 // is unlocked; after a send click applAI saw no confirmation of, « Je l'ai envoyée », and never
-// « clique ». waits() says a send may still come there, lock(entry) takes the tab's entry.
+// « clique ». lock(entry) takes the tab's entry.
 export function sendSection({ applicationId, current, redraw, reopen, entry: first }) {
   let entry = first, posting = false, said = "";
-  const waits = () => Boolean(entry?.reads && current().by_code === false && !(current().state in ENDED));
+  const unlocked = () => Boolean(entry?.reads && current().by_code === false && !(current().state in ENDED));
   const sent = async () => {
     if (posting) return; // a second click while applAI answers posts nothing
     [posting, said] = [true, ""];
@@ -142,11 +142,11 @@ export function sendSection({ applicationId, current, redraw, reopen, entry: fir
     redraw();
   };
   const nodes = () => (current().send_unconfirmed ? [unconfirmed(current(), !posting && sent), said && h("p", { class: "note" }, said)]
-    : [waits() && h("p", { class: "note lock" }, UNLOCKED)]);
+    : [unlocked() && h("p", { class: "note lock" }, UNLOCKED)]);
   const lock = (now) => {
-    const before = waits();
+    const before = unlocked();
     entry = now;
-    if (waits() !== before) redraw();
+    if (unlocked() !== before) redraw();
   };
-  return { nodes, waits, lock };
+  return { nodes, lock };
 }

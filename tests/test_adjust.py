@@ -39,6 +39,7 @@ from code_filling import (
     start_code_fill,
 )
 from code_filling import engine as engine  # fixture
+from copilot_sending import copilot_post
 from sqlalchemy import Engine, event, func, select
 from sqlalchemy.orm import Session
 
@@ -237,8 +238,36 @@ def test_a_rewrite_on_a_form_code_does_not_fill_is_stored_accepted_and_hands_the
     assert after.filled_fields == before.filled_fields
 
 
+def _given_again(engine: Engine, tmp_path: Path, aid: int) -> dict[str, Any]:
+    """What the form_filler's run on a fill again is given for the answer's field."""
+    filler = Chrome(filled_result(), during=opens_its_tab(engine))
+    runner = AgentRunner(filler)
+    lock = runner.lock(form_filler.AGENT, application_id=aid)
+    form_filler.fill_in_chrome(
+        engine, tmp_path, runner, aid, ADDRESS, lock, lambda: NOON, review_in_background
+    )
+    [spec] = [s for s in filler.specs if s.name == "form_filler"]
+    [action] = [a for a in json.loads(spec.input)["actions"] if a["field"] == WHY[0]]
+    return action
+
+
+TYPED = "Je connais Northwind depuis trois ans."
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "given"),
+    [
+        (None, None, NEW_WHY),
+        # The extension saves the page each minute: it still holds the text the answer replaced.
+        (WHY_TEXT, None, NEW_WHY),
+        (WHY_TEXT, f"{WHY_TEXT}\n", NEW_WHY),
+        (TYPED, TYPED, NEW_WHY),  # typed there by hand, then adjusted in the panel
+        (WHY_TEXT, NEW_WHY, NEW_WHY),  # copied into the page
+        (WHY_TEXT, TYPED, TYPED),  # typed after the adjustment: the candidate's last word
+    ],
+)
 def test_a_form_code_does_not_fill_filled_again_after_a_rewrite_is_given_the_new_text(
-    tmp_path: Path, engine: Engine
+    tmp_path: Path, engine: Engine, before: str | None, after: str | None, given: str
 ):
     backend = Chrome(*drafted_answers(), LookupError("review"), *redrafted(5, NEW_WHY))
 
@@ -247,19 +276,42 @@ def test_a_form_code_does_not_fill_filled_again_after_a_rewrite_is_given_the_new
         with Session(engine) as session, session.begin():
             session.get_one(Application, aid).read_in_chrome_at = datetime.now(UTC)
         url = {"url": get_application(engine, aid).form_url}
+
+        def save(shown: str | None) -> int:
+            page = {"fields": [{"label": WHY[1], "value": shown}]}
+            return copilot_post(client, aid, "saved", page) if shown else 204
+
+        saves = [save(before)]
         rewrite = rewrite_answer(client, aid, 5, PASSAGE, REMARK)
+        saves.append(save(after))
         count = client.get("/api/browser/copilot", params=url, headers=EXTENSION).json()
         asked = client.post(f"/api/applications/{aid}/fill-again").status_code
-        filler = Chrome(filled_result(), during=opens_its_tab(engine))
-        runner = AgentRunner(filler)
-        lock = runner.lock(form_filler.AGENT, application_id=aid)
-        form_filler.fill_in_chrome(
-            engine, tmp_path, runner, aid, ADDRESS, lock, lambda: NOON, review_in_background
-        )
+        action = _given_again(engine, tmp_path, aid)
 
-    assert (rewrite.status_code, asked, count["fill_count"]) == (200, 204, 1), rewrite.text
-    [spec] = [s for s in filler.specs if s.name == "form_filler"]
-    assert [a["value"] for a in json.loads(spec.input)["actions"] if a["field"] == 5] == [NEW_WHY]
+    assert (saves, rewrite.status_code, asked) == ([204, 204], 200, 204), rewrite.text
+    assert count["fill_count"] == 1
+    assert action == {"field": 5, "label": WHY[1], "kind": "fill", "value": given}
+
+
+def test_a_fill_again_after_two_adjustments_is_given_the_last_one_not_the_text_the_page_kept(
+    tmp_path: Path, engine: Engine
+):
+    last = "Northwind livre depuis 120 entrepôts."
+    drafts = [*redrafted(5, NEW_WHY), *redrafted(5, last)]
+    backend = Chrome(*drafted_answers(), LookupError("review"), *drafts)
+
+    with code_fill_client(tmp_path, backend) as client:
+        aid = filled_application(client, engine)
+        with Session(engine) as session, session.begin():
+            session.get_one(Application, aid).read_in_chrome_at = datetime.now(UTC)
+        for _ in range(2):
+            assert rewrite_answer(client, aid, 5, PASSAGE, REMARK).status_code == 200
+            page = {"fields": [{"label": WHY[1], "value": WHY_TEXT}]}  # never touched
+            assert copilot_post(client, aid, "saved", page) == 204
+        assert client.post(f"/api/applications/{aid}/fill-again").status_code == 204
+        action = _given_again(engine, tmp_path, aid)
+
+    assert action["value"] == last
 
 
 @pytest.mark.parametrize("meanwhile", ["sent", "planning"])

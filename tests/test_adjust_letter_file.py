@@ -180,6 +180,10 @@ def test_on_a_form_code_does_not_fill_the_letter_is_rendered_again_for_the_candi
     assert attached == []
 
 
+def _ask_again(client: TestClient, aid: int) -> None:
+    assert client.post(f"/api/applications/{aid}/fill-again").status_code == 204
+
+
 def _fill_again(
     engine: Engine, tmp_path: Path, aid: int, meanwhile: Callable[[], object] = lambda: None
 ) -> tuple[str, bool]:
@@ -220,20 +224,17 @@ def test_a_letter_adjusted_while_a_fill_again_runs_is_uploaded_by_the_next_run_a
             read = client.get("/api/browser/copilot", params=url, headers=EXTENSION).json()
             return read["fill_count"], read["filling_again"]
 
-        def ask() -> None:
-            assert client.post(f"/api/applications/{aid}/fill-again").status_code == 204
-
-        ask()
+        _ask_again(client, aid)
         _fill_again(engine, tmp_path, aid)
         stored = status()
-        ask()
+        _ask_again(client, aid)
         old = _fill_again(
             engine, tmp_path, aid, lambda: rewrites.append(_rewrite(client, aid).status_code)
         )
         overtaken = status()
         adjusted = _fill_again(engine, tmp_path, aid)
         filled = status()
-        ask()
+        _ask_again(client, aid)
         unchanged = _fill_again(engine, tmp_path, aid)
 
     assert rewrites == [200]
@@ -243,6 +244,38 @@ def test_a_letter_adjusted_while_a_fill_again_runs_is_uploaded_by_the_next_run_a
     # The page may still show the old file, under the same name: it is uploaded all the same.
     assert (new in adjusted[0], adjusted[1]) == (True, False)
     assert unchanged[1]
+
+
+def test_a_letter_adjusted_as_a_fill_again_starts_is_never_taken_for_the_one_the_page_holds(
+    tmp_path: Path, engine: Engine
+):
+    backend = Chrome(*lettered(), LookupError("review"), *_drafted("cover_letter", NEW))
+    rewrites = list[int]()
+
+    with code_fill_client(tmp_path, backend) as client:
+        aid = _filled(client, engine)
+        with Session(engine) as session, session.begin():
+            session.get_one(Application, aid).read_in_chrome_at = datetime.now(UTC)
+        _ask_again(client, aid)
+        _fill_again(engine, tmp_path, aid)
+        _ask_again(client, aid)
+
+        def adjust(_: Any) -> None:
+            """Once the run has read the application, before it takes the files."""
+            if not rewrites:
+                rewrites.append(0)
+                rewrites[0] = _rewrite(client, aid).status_code
+
+        event.listen(engine, "rollback", adjust)
+        try:
+            letter, kept = _fill_again(engine, tmp_path, aid)
+        finally:
+            event.remove(engine, "rollback", adjust)
+
+    assert rewrites == [200]
+    assert " ".join(paragraph(4)) in letter
+    assert not kept  # else the agent leaves the old letter in the page
+    assert get_application(engine, aid).fill_count == 3
 
 
 @pytest.mark.parametrize("together", [True, False])

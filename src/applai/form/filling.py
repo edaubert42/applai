@@ -62,27 +62,33 @@ from applai.texts.pdf.cv_source import CvError, source_dump
 from applai.watch.scan import Clock, local_now
 
 
+def saved_text(
+    fields: list[dict[str, Any]], saved: list[dict[str, Any]] | None, at: int
+) -> str | None:
+    """The text saved from the page (apply.copilot_send.save_edits) for the field at, matched as
+    the n-th of its label, a later page's read fresher; None when none is saved, or an empty one."""
+    label = fields[at]["label"]
+    pages = [[f.get("value") for f in p["fields"] if f["label"] == label] for p in saved or []]
+    found = next((page for page in reversed(pages) if page), list[Any]())
+    nth = sum(f["label"] == label for f in fields[:at])
+    value = found[nth] if nth < len(found) else None
+    return value if isinstance(value, str) and value.strip() else None
+
+
 def with_saved(
     fields: list[dict[str, Any]], plan: list[dict[str, Any]], saved: list[dict[str, Any]] | None
 ) -> tuple[list[dict[str, Any]], dict[int, tuple[str, str]]]:
-    """The plan a copilot retry sends: each saved text (apply.copilot_send.save_edits) wins over the
-    drafted one, matched as the n-th of its label; unsaved or empty keeps its action. With the
-    plan, the overridden fields: index -> (drafted, saved)."""
-    values: dict[str, list[Any]] = {}
-    for page in saved or []:  # a later page's read of a label is fresher
-        read: dict[str, list[Any]] = {}
-        for field in page["fields"]:
-            read.setdefault(field["label"], []).append(field.get("value"))
-        values |= read
+    """The plan a copilot retry sends: each saved text (saved_text) wins over the drafted one,
+    unless it is one the drafted text took the place of (replaces, apply.code_refill), which the
+    page still shows. With the plan, the overridden fields: index -> (drafted, saved)."""
     overridden: dict[int, tuple[str, str]] = {}
     sent: list[dict[str, Any]] = []
     for action in plan:
         at: int = action["field"]
-        label = fields[at]["label"]
-        found = values.get(label, [])
-        nth = sum(f["label"] == label for f in fields[:at])
-        value = found[nth] if nth < len(found) else None
-        if action["kind"] == "fill" and isinstance(value, str) and value.strip():
+        replaced = [text.split() for text in action.get("replaces", [])]  # spaces aside
+        action = {k: v for k, v in action.items() if k != "replaces"}
+        value = saved_text(fields, saved, at) if action["kind"] == "fill" else None
+        if value is not None and value.split() not in replaced:
             if value != action["value"]:
                 overridden[at] = (action["value"], value)
             action = {**action, "value": value}

@@ -97,22 +97,23 @@ def keeps_cvs(application: Application, offer_url: str) -> bool:
     return easy_apply(application.form_url, offer_url) or any(map(lists_cvs, fields))
 
 
-def filled_before(application: Application, offer_url: str, data_dir: Path) -> bool:
-    """Whether a file a field holds is the application's earlier fill's: a fill again, on a site
-    that keeps no other application's CV, its letter and CV not rendered again since that fill
-    (its screenshot): the page would keep the old one."""
-    if application.fill_count == 0 or keeps_cvs(application, offer_url):
-        return False
-    directory = data_dir / "applications" / str(application.id)
-    if not (shot := directory / SCREENSHOT).is_file():
-        return True  # code's own fill
-    files = [file for name in (CV_PDF, LETTER_PDF) if (file := directory / name).is_file()]
-    return all(file.stat().st_mtime_ns <= shot.stat().st_mtime_ns for file in files)
-
-
 def written(files: dict[str, tuple[Path, str]]) -> dict[str, int]:
     """When each file of to_upload was last written: at another time, it is another file."""
     return {slot: path.stat().st_mtime_ns for slot, (path, _) in files.items()}
+
+
+def filled_before(
+    application: Application, offer_url: str, data_dir: Path, given_at: dict[str, int]
+) -> bool:
+    """Whether a file a field holds is the application's earlier fill's: a fill again, on a site
+    that keeps no other application's CV, and no file of this run (given_at, as written gives)
+    rendered again since that fill (its screenshot): the page would keep the old one."""
+    if application.fill_count == 0 or keeps_cvs(application, offer_url):
+        return False
+    shot = data_dir / "applications" / str(application.id) / SCREENSHOT
+    if not shot.is_file():
+        return True  # code's own fill
+    return max(given_at.values(), default=0) <= shot.stat().st_mtime_ns
 
 
 def other_day(

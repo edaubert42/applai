@@ -20,7 +20,7 @@ from starlette.datastructures import State
 from applai.database import hold_write_lock
 from applai.form.fill_files import LETTER_PDF
 from applai.form.fill_queue import NEW_FILE, page_keys
-from applai.form.filling import FillingError, rendered_letter
+from applai.form.filling import FillingError, rendered_letter, saved_text
 from applai.models import Application, DraftAnswer, Offer
 from applai.orchestrator import ENDED_STATES, ApplicationState
 from applai.profile import Profile
@@ -76,7 +76,8 @@ def refill(
     letter: the file of a letter its field takes as one, and its new PDF, attached again.
     On a form code does not fill (code_read), the page is handed nothing: the candidate copies
     or attaches it there (ADR 0023), so filled_fields still says what the page was given. The
-    plan takes it all the same, for a fill again.
+    plan takes it all the same, for a fill again, with the texts it replaces: the page still
+    shows one, saved from there each minute, which is no edit (applai.form.filling.with_saved).
     Raises DraftingError once it is sent or dropped, while the fill is planned (the plan would
     keep the old text), and for a text no field takes (none, a letter's file with no new PDF):
     the answer keeps its text."""
@@ -102,7 +103,7 @@ def refill(
     kind, value = ("attach", COVER_LETTER) if attached else ("fill", text)
     action = {"field": at, "label": fields[at]["label"], "kind": kind, "value": value}
     if app.fill_plan is not None:
-        app.fill_plan = _planned(app.fill_plan, action)
+        app.fill_plan = _planned(app.fill_plan, action, saved_text(fields, app.copilot_saved, at))
     if not app.code_read:
         return
     if app.code_fill_reports is not None:  # its report is under its index in the fields to fill
@@ -120,13 +121,18 @@ def _unreported(reports: dict[str, str], key: str | None, file: bool) -> dict[st
     return kept | {f"{NEW_FILE}{key}": "replaced"} if file else kept
 
 
-def _planned(plan: list[dict[str, Any]], action: dict[str, Any]) -> list[dict[str, Any]]:
+def _planned(
+    plan: list[dict[str, Any]], action: dict[str, Any], saved: str | None
+) -> list[dict[str, Any]]:
     """The plan with the action in its field's place; a letter's file goes after the CV's, when
-    the field holds both."""
-    file = action["kind"] == "attach"
-    kept = [
-        a for a in plan if a["field"] != action["field"] or (file and a["value"] != action["value"])
-    ]
+    the field holds both. A text's says which ones it replaces: those the old one did, the old
+    one, and the one saved from the page. (One typed there since the last save, a minute at most,
+    is saved later: it reads as typed after the new text, and wins.)"""
+    file, old = action["kind"] == "attach", [a for a in plan if a["field"] == action["field"]]
+    if not file:
+        texts = [text for a in old for text in (*a.get("replaces", []), a["value"])]
+        action = action | {"replaces": [*dict.fromkeys(texts + ([saved] if saved else []))]}
+    kept = [a for a in plan if a not in old or (file and a["value"] != action["value"])]
     return sorted([*kept, action], key=lambda a: a["field"])
 
 

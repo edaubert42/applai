@@ -260,7 +260,6 @@ def _fill(
         saved = application.copilot_saved if application.copilot_at is not None else None
         form_url, offer_url = application.form_url, offer.url
         copilot_tab = application.copilot_tab_id
-        again = filled_before(application, offer_url, data_dir)
         dated = keeps_cvs(application, offer_url)
         letter_lang = letter_language(offer, application)
         answered: dict[int, list[str]] = {c["field"]: c["options"] for c in
@@ -277,6 +276,7 @@ def _fill(
             choosing_sent, texts = choosing(data_dir, offer, choices, kept)
             files = to_upload(data_dir, application_id, plan, letter_lang)
             uploads, given_at = dict(files), written(files)
+            again = filled_before(application, offer_url, data_dir, given_at)
             # A search list's alternatives are the extension's: the agent picks the row given.
             given = [{k: v for k, v in a.items() if k != "alternatives"} for a in left]
             to_send = _one_file(fields, given)
