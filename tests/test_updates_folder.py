@@ -111,8 +111,7 @@ def test_a_sure_refusal_of_a_sent_application_moves_to_the_folder_refuses_it_and
 @pytest.mark.parametrize(
     "mail",
     ["doubtful refusal", "refusal of two", "refusal of a validated application", "interview",
-     "doubtful interview", "exchange",
-     "doubtful acknowledgment", "acknowledgment of two", "no company"],
+     "doubtful interview", "exchange", "no company"],
 )  # fmt: skip
 def test_no_other_mail_moves(tmp_path: Path, engine: Engine, microsoft: FakeMicrosoft, mail: str):
     with_updates_folder(tmp_path, microsoft)
@@ -126,8 +125,6 @@ def test_no_other_mail_moves(tmp_path: Path, engine: Engine, microsoft: FakeMicr
         "interview": (INTERVIEW + " Brindille", agent_answer("interview", [app_id])),
         "doubtful interview": (PROPOSED, agent_answer("interview", [app_id], sure=False)),
         "exchange": (PROPOSED, agent_answer("exchange", [app_id])),
-        "doubtful acknowledgment": (ACKNOWLEDGMENT, acknowledgment_answer([app_id], sure=False)),
-        "acknowledgment of two": (ACKNOWLEDGMENT, acknowledgment_answer([app_id, other])),
         "no company": ("Les soldes d'hiver commencent : -30 % sur tout le rayon.", None),
     }
     text, result = answers[mail]
@@ -139,6 +136,30 @@ def test_no_other_mail_moves(tmp_path: Path, engine: Engine, microsoft: FakeMicr
     assert microsoft.moves == [] and microsoft.writes == []
     assert len(backend.specs) == (0 if result is None else 1)
     assert mail_kinds_read(engine) == [("reply-1", "reply")]
+
+
+@pytest.mark.parametrize("doubt", ["one not sure", "two", "none"])
+def test_an_acknowledgment_whose_application_is_in_doubt_moves_once_and_records_nothing(
+    tmp_path: Path, engine: Engine, microsoft: FakeMicrosoft, doubt: str
+):
+    with_updates_folder(tmp_path, microsoft)
+    app_id = sent_application(engine, "Brindille", "Data Engineer")
+    other = sent_application(engine, "Brindille", "Analytics Engineer")
+    named = {"one not sure": [app_id], "two": [app_id, other], "none": []}[doubt]
+    microsoft.mails.append(reply_mail(ACKNOWLEDGMENT))
+    microsoft.move_failures.append(503)
+    backend = FakeBackend([acknowledgment_answer(named, sure=doubt == "two")] * 2)
+
+    errors = read_the_replies(engine, tmp_path, microsoft, backend)
+
+    assert len(errors) == 1 and FOLDER in errors[0]
+    assert microsoft.moves == [] and mail_kinds_read(engine) == []
+    assert read_the_replies(engine, tmp_path, microsoft, backend) == []
+    assert read_the_replies(engine, tmp_path, microsoft, backend) == []
+    assert microsoft.moves == [("reply-1", FOLDER_ID)]
+    for each in (app_id, other):
+        application = application_of(engine, each)
+        assert (application.state, application.acknowledged_at) == ("sent", None)
 
 
 def test_without_a_folder_set_an_acknowledgment_is_recorded_and_nothing_is_looked_up_or_moved(
