@@ -435,7 +435,7 @@ def _code_actions(
     until it is planned, then the plan's (a block it added too), an attach with its file's URL."""
     if app.fill_plan is None:
         return known_actions(session, app, profile, data_dir)
-    actions = [{k: v for k, v in a.items() if k != "replaces"} for a in app.fill_plan]
+    actions = [dict(action) for action in app.fill_plan]
     for action in actions:
         if action["kind"] == "attach":  # as applai.apply.copilot_status serves it
             action["value"] = f"/api/applications/{app.id}/files/{action['value']}"

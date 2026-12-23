@@ -278,7 +278,7 @@ def _fill(
             uploads, given_at = dict(files), written(files)
             again = filled_before(application, offer_url, data_dir, given_at)
             # A search list's alternatives are the extension's: the agent picks the row given.
-            given = [{k: v for k, v in a.items() if k != "alternatives"} for a in left]
+            given = [{k: a[k] for k in a if k not in ("alternatives", "replaces")} for a in left]
             to_send = _one_file(fields, given)
             if any(a["value"] == BOTH for a in to_send if a["kind"] == "attach"):
                 uploads[BOTH] = both(directory, uploads)  # a failure here runs no agent
