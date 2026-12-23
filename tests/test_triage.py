@@ -60,9 +60,11 @@ CARD: dict[str, Any] = {
     "hands_on": None,
     "sells": None,
     "trains": None,
+    "ai_core": None,
 }
 TOPICS = ["job", "place", "terms", "profile", "start"]
-NOT_STORED = ("fixed_term_months", "seniority", "hands_on", "sells", "trains", *READ_FIELDS)
+SCREENED_ON = ("fixed_term_months", "seniority", "hands_on", "sells", "trains", "ai_core")
+NOT_STORED = (*SCREENED_ON, *READ_FIELDS)
 STORED = {name: value for name, value in CARD.items() if name not in NOT_STORED}
 
 
@@ -134,7 +136,7 @@ def test_a_described_offer_gets_its_stored_card_and_moves_to_triaged(
         )
     [spec] = backend.specs
     assert (spec.model, spec.effort) == (TRIAGE_MODEL, "high") == ("claude-haiku-5-5", "high")
-    assert (run.effort, stored.card_version) == ("high", 4)  # on the new card
+    assert (run.effort, stored.card_version) == ("high", 5)  # on the new card
     sent = json.loads(spec.input)
     assert sent["offer"] == {"title": TITLE, "company": COMPANY, "description": DESCRIPTION}
     assert sent["targets"] == profile.targets.model_dump(mode="json", exclude_none=True)
@@ -238,7 +240,7 @@ def test_a_point_without_one_of_the_five_topics_is_refused_and_a_retry_triages_o
     assert [run.outcome for run in _runs(engine)] == ["schema_mismatch"]  # seen by the owner
     triage_offer(AgentRunner(backend), engine, offer_id, profile)
     [stored] = _triages(engine)
-    assert (_state(engine, offer_id), stored.card_version, len(backend.specs)) == ("triaged", 4, 2)
+    assert (_state(engine, offer_id), stored.card_version, len(backend.specs)) == ("triaged", 5, 2)
 
 
 def test_every_point_carries_its_topic_and_the_api_serves_it(

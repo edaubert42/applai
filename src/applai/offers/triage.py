@@ -6,9 +6,9 @@ location rules come from the profile: the targets' locations fit, the stretch lo
 marked down. triage_offer() runs it on a stored offer, keeps the card in triages with the agent
 run that wrote it, fills the offer's work mode and contract from the card where its source gave
 none and its years required where the card reads some (READ_FIELDS), then screens the offer
-again on these final fields and the CDD length, seniority, hands_on, sells and trains the card
-gives (applai.offers.screening): it moves to screened_out when a rule sets it aside, else to
-triaged. An unknown value never sets an offer aside.
+again on these final fields and the CDD length, seniority, hands_on, sells, trains and ai_core
+the card gives (applai.offers.screening): it moves to screened_out when a rule sets it aside,
+else to triaged. An unknown value never sets an offer aside.
 
 Only validated facts whose diffusion is not never reach the agent (ADR 0008). The card is
 checked against CARD_SCHEMA by run_agent; a card outside it is never stored.
@@ -36,10 +36,10 @@ TRIAGE_MODEL = "claude-haiku-5-5"
 TRIAGE_EFFORT: Effort = "high"
 NO_DESCRIPTION = "no_description"  # the outcome recorded for an offer with no text
 # The card this module writes (triages.card_version): its points carry a topic, a tag the
-# offer does not give is null (2), it reads whether the person hired sells (3, #858) and
-# whether they train (4, #866). Cards written before are older; applai retriage --new-card
-# replaces them.
-CARD_VERSION = 4
+# offer does not give is null (2), it reads whether the person hired sells (3, #858), whether
+# they train (4, #866) and whether AI is the core of the job (5, #1405). Cards written before
+# are older; applai retriage --new-card replaces them.
+CARD_VERSION = 5
 
 TAGS = ("location", "work_mode", "contract", "experience", "salary")
 # What a point of pros or cons is about, in the order the screen sorts them.
@@ -100,6 +100,7 @@ CARD_SCHEMA: dict[str, Any] = {
         "hands_on": {"enum": [True, False, None]},
         "sells": {"enum": [True, False, None]},
         "trains": {"enum": [True, False, None]},
+        "ai_core": {"enum": [True, False, None]},
     },
     "required": [
         *("score", "tags", "about", "mission", "pros", "cons", "fixed_term_months"),
@@ -108,6 +109,7 @@ CARD_SCHEMA: dict[str, Any] = {
         "hands_on",
         "sells",
         "trains",
+        "ai_core",
     ],
     "additionalProperties": False,
 }
@@ -221,6 +223,13 @@ writes none.
   client to client to build (a travelling engineer, builder or developer), and may coach users
   one to one or in small groups, or run occasional workshops next to building. trains is null
   when the description does not say.
+- ai_core: true when AI is what the person hired mainly builds: agents, LLM or RAG applications,
+  AI automations or assistants, the AI features of a product; the full-stack or integration work
+  around them changes nothing. false when the core of the job is something else (web, mobile or
+  back-end applications, data pipelines, training machine learning models, infrastructure,
+  administration of a tool, studies) and AI is absent, one mission or one past project among
+  others, the company's sector, or only the tool used to code (Claude Code, Copilot, Cursor).
+  null when the description does not say what the person builds.
 - contract: "cdi", "cdd", "stage", "alternance" or "freelance". An offer is "cdi" unless its
   title or text writes a fixed-term contract, an internship, an apprenticeship or freelance
   work: in France those are always written. « Temps plein » alone, or nothing about the
@@ -351,6 +360,7 @@ def _triage_offer(runner: AgentRunner, database: Engine, offer_id: int, profile:
             card["hands_on"],
             card["sells"],
             card["trains"],
+            card["ai_core"],
         )
         if rule is None:
             move(session, offer, OfferState.TRIAGED, Actor.TRIAGE)
@@ -449,6 +459,7 @@ def retriage_offer(
                 card["hands_on"],
                 card["sells"],
                 card["trains"],
+                card["ai_core"],
             )
     return triage
 

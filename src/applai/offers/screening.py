@@ -3,14 +3,15 @@
 It sets aside what clearly does not fit and lets through everything it is unsure about:
 a field the offer does not give (null) never sets it aside. A rule is one of
 `title_word:<word>`, `contract`, `years`, `location`, `already_applied`, `fixed_term`,
-`seniority`, `hands_on`, `selling` or `training`, kept on the offer. A passing offer stays new
-(the next stage is another issue's); it may carry a note for Triage to mark it down.
+`seniority`, `hands_on`, `selling`, `training` or `ai_core`, kept on the offer. A passing offer
+stays new (the next stage is another issue's); it may carry a note for Triage to mark it down.
 
 The offer's page fills fields screening had not seen, and only Triage reads a CDD's length, the
-seniority sought and whether the person hired builds, sells or trains, so screen_triaged() runs
-the rules again after Triage, with a CDD shorter than the targets' minimum, a senior or confirmed
-profile sought, for a hands-on-only profile a job that only manages, for a no-selling profile a
-selling job and for a no-training profile a trainer job as five more: the offer then moves
+seniority sought, whether the person hired builds, sells or trains and whether AI is the core of
+the job, so screen_triaged() runs the rules again after Triage, with a CDD shorter than the
+targets' minimum, a senior or confirmed profile sought, for a hands-on-only profile a job that
+only manages, for a no-selling profile a selling job, for a no-training profile a trainer job and
+for an AI-core-only profile a job whose core is not AI as six more: the offer then moves
 described → screened_out, by Watch. A rule added to profile.yaml reaches the offers already
 waiting: rescreen_waiting() at startup and at each scan, when the file changed; already_applied,
 which a send can make true, at every scan.
@@ -61,6 +62,8 @@ HANDS_ON = "hands_on"
 SELLING = "selling"
 # An offer Triage reads as a trainer job, for a profile with triage.no_training.
 TRAINING = "training"
+# An offer Triage reads as a job whose core is not AI, for a profile with triage.ai_core_only.
+AI_CORE = "ai_core"
 # The wording a source gives a contract, folded, and what it means; anything else is unknown.
 CONTRACTS = {
     "cdi": "permanent",
@@ -136,10 +139,11 @@ def screen_triaged(
     hands_on: bool | None,
     sells: bool | None,
     trains: bool | None,
+    ai_core: bool | None,
 ) -> str | None:
     """Screen a described offer again after Triage, with the CDD length, the seniority,
-    whether the person hired builds, whether they sell and whether they train, as Triage read
-    them.
+    whether the person hired builds, whether they sell, whether they train and whether AI is
+    the core of the job, as Triage read them.
 
     Returns the rule that set the offer aside, None if it passes. Writes in the caller's
     session and does not commit.
@@ -162,6 +166,8 @@ def screen_triaged(
         rule = SELLING
     if rule is None and profile.triage.no_training and trains is True:
         rule = TRAINING
+    if rule is None and profile.triage.ai_core_only and ai_core is False:
+        rule = AI_CORE
     if rule:
         set_aside(session, offer, rule)
     return rule

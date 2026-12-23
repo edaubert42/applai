@@ -1004,16 +1004,17 @@ describe("the views", () => {
     const byHandsOn = aCard({ id: 7, title: "Consultant IA", state: "screened_out", score: null, tags: null, rule: "hands_on" });
     const bySelling = aCard({ id: 8, title: "GTM Engineer", state: "screened_out", score: null, tags: null, rule: "selling" });
     const byTraining = aCard({ id: 9, title: "Formateur IA", state: "screened_out", score: null, tags: null, rule: "training" });
+    const byAiCore = aCard({ id: 10, title: "Développeur React", state: "screened_out", score: null, tags: null, rule: "ai_core" });
     const calls = await openScreen(
       reviewRoutes({
         to_review: [aCard()],
         later: [bob],
-        screened_out: [byRule, byYears, byScore, bySeniority, byHandsOn, bySelling, byTraining],
+        screened_out: [byRule, byYears, byScore, bySeniority, byHandsOn, bySelling, byTraining, byAiCore],
       }),
     );
 
     expect(screen.getByRole("tab", { name: fill(fr["review.tab.later"], { n: 1 }) })).toBeTruthy();
-    fireEvent.click(screen.getByRole("tab", { name: fill(fr["review.tab.screened_out"], { n: 7 }) }));
+    fireEvent.click(screen.getByRole("tab", { name: fill(fr["review.tab.screened_out"], { n: 8 }) }));
 
     expect(await screen.findByText("Premier tri : « Senior » dans le titre")).toBeTruthy();
     expect(screen.getByText("Premier tri : trop d’expérience demandée")).toBeTruthy();
@@ -1021,10 +1022,11 @@ describe("the views", () => {
     expect(screen.getByText("Premier tri : poste sans réalisation concrète")).toBeTruthy();
     expect(screen.getByText("Premier tri : poste centré sur la vente")).toBeTruthy();
     expect(screen.getByText("Premier tri : poste de formateur")).toBeTruthy();
+    expect(screen.getByText("Premier tri : l’IA n’est pas au cœur du poste")).toBeTruthy();
     expect(screen.getByText(fill(fr["card.score"], { n: 28 }))).toBeTruthy();
     expect(screen.queryByRole("heading", { name: "Ingénieur logiciel" })).toBeNull();
     const rescues = screen.getAllByRole("button", { name: fr["screened.rescue"] });
-    expect(rescues).toHaveLength(7);
+    expect(rescues).toHaveLength(8);
 
     fireEvent.click(rescues[0]!);
 

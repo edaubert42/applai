@@ -52,6 +52,7 @@ CARD = {
     "hands_on": None,
     "sells": None,
     "trains": None,
+    "ai_core": None,
 }
 Answer = tuple[int, str] | type[httpx2.TransportError]
 
