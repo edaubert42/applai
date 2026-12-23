@@ -44,8 +44,14 @@ def _application(
 ) -> dict[str, Any]:
     """An application added by hand, and its Notion row, which has no icon."""
     slug = company.lower()
-    offer = Offer(user_id=1, url=f"{SITE}/{slug}", title="Analyste", company=company,
-                  origin="manual", state="accepted")  # fmt: skip
+    offer = Offer(
+        user_id=1,
+        url=f"{SITE}/{slug}",
+        title="Analyste",
+        company=company,
+        origin="manual",
+        state="accepted",
+    )
     [offer_id] = seed_rows(data_dir, offer)
     seed_rows(data_dir, Application(user_id=1, offer_id=offer_id, state=state))
     if logo:
@@ -154,8 +160,9 @@ def test_a_row_that_fails_is_recorded_the_others_are_written_and_the_next_scan_t
 
     assert northwind["icon"]["type"] == "file_upload"
     assert [path for path, _ in _written(notion)] == [  # Brume's is not written twice
-        "/v1/pages/page-brume", "/v1/pages/page-northwind"
-    ]  # fmt: skip
+        "/v1/pages/page-brume",
+        "/v1/pages/page-northwind",
+    ]
 
 
 def test_a_notion_that_refuses_the_read_is_recorded_and_the_next_scan_tries_again(
