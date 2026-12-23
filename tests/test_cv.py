@@ -185,6 +185,25 @@ def test_the_english_demo_cv_is_one_page_too(data_dir: Path) -> None:
     assert "Data engineer, reliable data pipelines" in _text(rendered.pdf)
 
 
+def test_two_bullets_are_further_apart_than_the_lines_of_one_bullet(data_dir: Path) -> None:
+    def write_bullets(source: dict[str, Any]) -> None:
+        source["experience"][0]["bullets"] = ["Alpha " + "mot " * 40 + "beta", "Gamma"]
+
+    edit_cv_source(data_dir, write_bullets)
+    heights: dict[str, float] = {}
+
+    def note_height(text: str, _cm: Any, tm: list[float], _font: Any, _size: Any) -> None:
+        for word in ("Alpha", "beta", "Gamma"):
+            if word in text:
+                heights[word] = tm[5]
+
+    rendered = render_cv(data_dir, "fr", "permanent")
+    PdfReader(io.BytesIO(rendered.pdf)).pages[0].extract_text(visitor_text=note_height)
+
+    line = abs(heights["Alpha"] - heights["beta"])
+    assert abs(heights["beta"] - heights["Gamma"]) > line + 1  # CSS pixels
+
+
 def test_the_cv_embeds_the_font_shipped_with_applai_and_no_other(data_dir: Path) -> None:
     rendered = render_cv(data_dir, "fr", "permanent")
 
