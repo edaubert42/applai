@@ -5,6 +5,7 @@ real Chromium; the models are mocked."""
 
 import io
 from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -147,6 +148,30 @@ def test_a_rewritten_letter_is_rendered_again_with_no_lock_held_and_the_next_pos
     assert application.state == ApplicationState.FILLED
     assert application.filled_fields == fields.filled_fields  # the same file name
     assert stored_answer(engine, aid, 7).status == "accepted"
+
+
+@pytest.mark.parametrize("turned", [False, True])  # the letter's page, before the form's last
+def test_on_a_form_code_does_not_fill_the_letter_is_rendered_again_for_the_candidate_to_attach(
+    tmp_path: Path, engine: Engine, turned: bool
+):
+    backend = Chrome(*lettered(), LookupError("review"), *_drafted("cover_letter", NEW))
+
+    with code_fill_client(tmp_path, backend) as client:
+        aid = _filled(client, engine)
+        with Session(engine) as session, session.begin():
+            application = session.get_one(Application, aid)
+            application.read_in_chrome_at = datetime.now(UTC)
+            if turned:
+                page = [read_field("Ville", "text") | {"page": 2}]
+                application.form_fields = [*(application.form_fields or []), *page]
+                application.fill_fields = [*(application.fill_fields or []), *page]
+        rewrite = _rewrite(client, aid)
+        served, attached = _served(client, aid), _attached(client, aid)
+
+    assert rewrite.status_code == 200, rewrite.text
+    assert " ".join(paragraph(4)) in served and OLD not in served
+    assert stored_answer(engine, aid, 7).status == "accepted"
+    assert attached == []
 
 
 def test_a_variant_picked_for_the_letter_is_rendered_and_attached(tmp_path: Path, engine: Engine):

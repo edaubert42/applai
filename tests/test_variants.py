@@ -161,7 +161,7 @@ def test_a_pick_after_the_variants_were_cleared_is_refused_409_and_changes_nothi
     assert _stored(engine, aid) is None
 
 
-def test_a_pick_the_page_cannot_get_is_refused_and_keeps_the_text_the_variants_and_no_label(
+def test_a_pick_on_a_form_code_does_not_fill_is_stored_accepted_and_hands_the_page_nothing(
     tmp_path: Path, engine: Engine
 ):
     backend = Chrome(*drafted_answers(), LookupError("review"), *_varied(*VERSIONS))
@@ -171,13 +171,17 @@ def test_a_pick_the_page_cannot_get_is_refused_and_keeps_the_text_the_variants_a
         _ask(client, aid)
         with Session(engine) as session, session.begin():
             session.get_one(Application, aid).read_in_chrome_at = datetime.now(UTC)
-        refused = _pick(client, aid, 2)
+        before = get_application(engine, aid).filled_fields
+        picked = _pick(client, aid, 2)
         again = _pick(client, aid, 2)
+        page = post_form(client, aid, PLANNED)
 
-    assert (refused.status_code, again.status_code) == (409, 409)
-    assert "by hand" in refused.json()["detail"]
-    assert stored_answer(engine, aid, 5).text == WHY_TEXT
-    assert (_stored(engine, aid), answer_labels(engine, aid)) == ([V1, V2, V3], [])
+    assert (picked.status_code, again.status_code) == (200, 409), picked.text
+    answer = stored_answer(engine, aid, 5)
+    assert (answer.text, answer.status) == (V3, "accepted")
+    assert (_stored(engine, aid), len(answer_labels(engine, aid))) == (None, 1)
+    assert page.json()["actions"] == []
+    assert get_application(engine, aid).filled_fields == before
 
 
 def test_two_asks_at_once_on_one_answer_one_runs_and_the_other_is_refused(

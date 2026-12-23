@@ -211,7 +211,7 @@ def test_a_report_while_a_rewrite_writes_is_kept_and_the_rewritten_field_is_sent
     assert fill_actions(fill) == [(*WHY, NEW_WHY)]
 
 
-def test_a_rewrite_on_a_form_the_form_reader_read_keeps_the_text_and_says_why(
+def test_a_rewrite_on_a_form_code_does_not_fill_is_stored_accepted_and_hands_the_page_nothing(
     tmp_path: Path, engine: Engine
 ):
     backend = Chrome(*drafted_answers(), LookupError("review"), *redrafted(5, NEW_WHY))
@@ -220,11 +220,44 @@ def test_a_rewrite_on_a_form_the_form_reader_read_keeps_the_text_and_says_why(
         aid = filled_application(client, engine)
         with Session(engine) as session, session.begin():
             session.get_one(Application, aid).read_in_chrome_at = datetime.now(UTC)
-        failed = rewrite_answer(client, aid, 5, PASSAGE, REMARK)
+        before = get_application(engine, aid)
+        rewrite = rewrite_answer(client, aid, 5, PASSAGE, REMARK)
+        page = post_form(client, aid, PLANNED)
 
-    assert failed.status_code == 502
+    assert rewrite.status_code == 200, rewrite.text
+    answer, after = stored_answer(engine, aid, 5), get_application(engine, aid)
+    assert (answer.text, answer.status, after.draft_error) == (NEW_WHY, "accepted", None)
+    assert answer_labels(engine, aid) == [("remark", True, PASSAGE, REMARK)]
+    assert page.json()["actions"] == []
+    # What the page holds, which the send is compared with: the text copied there is an edit.
+    assert (after.filled_fields, after.fill_plan) == (before.filled_fields, before.fill_plan)
+
+
+@pytest.mark.parametrize("meanwhile", ["sent", "planning"])
+def test_a_rewrite_on_a_form_code_does_not_fill_is_refused_once_sent_or_while_its_fill_is_planned(
+    tmp_path: Path, engine: Engine, meanwhile: str
+):
+    backend = Held(*drafted_answers(), LookupError("review"), *redrafted(5, NEW_WHY))
+
+    with code_fill_client(tmp_path, backend) as client, ThreadPoolExecutor(1) as pool:
+        aid = filled_application(client, engine)
+        backend.free.clear()
+        refused = pool.submit(rewrite_answer, client, aid, 5, PASSAGE, REMARK)
+        try:
+            assert backend.drafting.wait(10)
+            with Session(engine) as session, session.begin():
+                application = session.get_one(Application, aid)
+                application.read_in_chrome_at = datetime.now(UTC)
+                if meanwhile == "sent":
+                    move(session, application, ApplicationState.SENT, Actor.CANDIDATE)
+                else:
+                    application.fill_plan = None
+        finally:
+            backend.free.set()
+        assert refused.result(30).status_code == 502
+
     assert stored_answer(engine, aid, 5).text == WHY_TEXT
-    assert get_application(engine, aid).draft_error
+    assert answer_labels(engine, aid) == []
 
 
 @pytest.mark.parametrize("passage", [PASSAGE, "délais ", " de livraison"])

@@ -46,7 +46,7 @@ class PageRefill:
             app = session.get_one(Application, answer.application_id)
             field = (app.form_fields or [])[answer.field_index]
             open_page = app.by_hand_at is None and app.state not in (*EARLY, *ENDED_STATES)
-            if not (open_page and app.code_read and _takes_file(answer, field)):
+            if not (open_page and _takes_file(answer, field)):
                 return
             o, language = session.get_one(Offer, app.offer_id), app.copilot_language
             offer = (o.company, o.title, o.description, language, o.address, o.url)
@@ -74,7 +74,9 @@ def refill(
     the next post sends it, and filled_fields says it, for the send's comparison. Takes the
     database's write lock, then reads the application again: a report kept meanwhile stays.
     letter: the file of a letter its field takes as one, and its new PDF, attached again.
-    Raises DraftingError once it is sent or dropped, while the fill is planned (the plan would
+    On a form code does not fill (code_read), the text is accepted and the PDF replaced, and
+    the page is handed nothing: the candidate copies or attaches it there (ADR 0023), so
+    filled_fields still says what the page was given. Raises DraftingError once it is sent or dropped, while the fill is planned (the plan would
     keep the old text), and for a text no field takes (none, a letter's file with no new PDF):
     the answer keeps its text."""
     if app.by_hand_at is not None or app.state in EARLY:
@@ -83,18 +85,21 @@ def refill(
     session.refresh(app)
     if app.state in ENDED_STATES:  # sent or dropped while it was drafted again
         raise DraftingError(f"Application {app.id} is {app.state}: its texts are closed.")
-    if not app.code_read:  # read by the form_reader: the page never gets the text
-        raise DraftingError(f"Application {app.id}'s form was not read by code: adjust it by hand.")
     text, fields = answer.edited_text or answer.text, app.fields_to_fill
     at = {read: index for index, read in app.read_at.items()}.get(answer.field_index)
     if app.fill_plan is None and app.fill_error is None:
         raise DraftingError(f"Application {app.id}'s fill is being planned: adjust it after.")
     keys = page_keys(fields)  # a file of a turned page is never attached again
-    attached = at in keys and letter is not None and _takes_file(answer, fields[at])
+    there = at in keys or not app.code_read  # the candidate may go back to a turned page
+    attached = at is not None and there and letter is not None and _takes_file(answer, fields[at])
     typed = at is not None and fields[at]["type"] in ("text", "number", "textarea")
     if at is None or not text or not (typed or attached):
         raise DraftingError(f"Answer {answer.id} has no text a field takes: it keeps its text.")
+    if attached and letter is not None:
+        _replace(session, *letter)
     answer.status = AnswerStatus.ACCEPTED
+    if not app.code_read:
+        return
     kind, value = ("attach", COVER_LETTER) if attached else ("fill", text)
     action = {"field": at, "label": fields[at]["label"], "kind": kind, "value": value}
     if app.fill_plan is not None:
@@ -105,8 +110,6 @@ def refill(
         app.filled_fields = [
             e | {"value": text} if e["field"] == at else e for e in app.filled_fields
         ]
-    if attached and letter is not None:
-        _replace(session, *letter)
 
 
 def _unreported(reports: dict[str, str], key: str | None, file: bool) -> dict[str, str]:
