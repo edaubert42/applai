@@ -26,7 +26,7 @@ export const same = (a, b) => a.replace(/\s+/g, " ").trim() === b.replace(/\s+/g
 // Whether a new text is the candidate's to put in the page; before the fill is planned, the agent gets it.
 const toCopy = ({ by_code: byCode, state }) => byCode === false && !["created", "form_captured", "drafted"].includes(state);
 const REPLACE = "Lettre ajustée : remplace-la dans la page avec « Joindre ici ».";
-const WHOLE ="Retour sur toute la lettre (facultatif)"; // the box of a letter shown as cards
+const WHOLE = "Retour sur toute la lettre (facultatif)"; // the box of a letter shown as cards
 const ASK = "Écris ce que tu veux changer";
 const QUICK = { question: ["Plus court", "Plus concret", "Plus personnel"], cover_letter: ["Plus court", "Plus concret", "Moins formel"] }; // remarks one click posts
 const paragraphsOf = (text) => text.split(/\n\s*\n/).map((part) => part.trim()).filter(Boolean);

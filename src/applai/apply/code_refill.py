@@ -74,9 +74,9 @@ def refill(
     the next post sends it, and filled_fields says it, for the send's comparison. Takes the
     database's write lock, then reads the application again: a report kept meanwhile stays.
     letter: the file of a letter its field takes as one, and its new PDF, attached again.
-    On a form code does not fill (code_read), the text is accepted and the PDF replaced, and
-    the page is handed nothing: the candidate copies or attaches it there (ADR 0023), so
-    filled_fields still says what the page was given.
+    On a form code does not fill (code_read), the page is handed nothing: the candidate copies
+    or attaches it there (ADR 0023), so filled_fields still says what the page was given. The
+    plan takes it all the same, for a fill again.
     Raises DraftingError once it is sent or dropped, while the fill is planned (the plan would
     keep the old text), and for a text no field takes (none, a letter's file with no new PDF):
     the answer keeps its text."""
@@ -99,12 +99,12 @@ def refill(
     if attached and letter is not None:
         _replace(session, *letter)
     answer.status = AnswerStatus.ACCEPTED
-    if not app.code_read:
-        return
     kind, value = ("attach", COVER_LETTER) if attached else ("fill", text)
     action = {"field": at, "label": fields[at]["label"], "kind": kind, "value": value}
     if app.fill_plan is not None:
         app.fill_plan = _planned(app.fill_plan, action)
+    if not app.code_read:
+        return
     if app.code_fill_reports is not None:  # its report is under its index in the fields to fill
         app.code_fill_reports = _unreported(app.code_fill_reports, keys.get(at), attached)
     if app.filled_fields is not None and not attached:  # a file keeps its name

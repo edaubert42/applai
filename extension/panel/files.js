@@ -23,23 +23,27 @@ const ATTACHED = {
 export function filesSection({ applicationId: id, tabId, redraw, current, page, reread, preview, viewOf }) {
   let picked = null, notes = {}, joining = null; // the slot picked, what each file says, the attach under way
   // The files rendered again that the page has not taken yet: what it holds is the old one. Kept in
-  // chrome.storage.session, one key a file, for the next opening of the panel.
-  const renewed = new Set(), keyOf = (slot) => `copilot-renewed:${tabId}:${id}:${slot}`;
+  // chrome.storage.session, one key a file, for the next opening of the panel, with the fills stored
+  // by then: in a page code does not fill, a later fill attached the new one.
+  const renewed = new Map(), keyOf = (slot) => `copilot-renewed:${tabId}:${id}:${slot}`;
+  const old = (slot) => renewed.has(slot) && !(current().by_code === false && current().fill_count > renewed.get(slot).fills);
   const renew = async (slot, is) => {
-    renewed[is ? "add" : "delete"](slot);
-    await (is ? chrome.storage.session.set({ [keyOf(slot)]: true }) : chrome.storage.session.remove(keyOf(slot))).catch(() => {}); // kept in this opening
+    const mark = { fills: current().fill_count ?? 0 };
+    if (is) renewed.set(slot, mark);
+    else renewed.delete(slot);
+    await (is ? chrome.storage.session.set({ [keyOf(slot)]: mark }) : chrome.storage.session.remove(keyOf(slot))).catch(() => {}); // kept in this opening
   };
   // The page's file slots, by readForm's index; the only one is picked, a picked one the page lost is not.
   const slots = () => (page() ?? []).map(({ label, type, file }, index) => ({ label, type, file, index })).filter((s) => s.type === "file");
   const slotOf = (all) => all.find((s) => s.index === picked?.index && s.label === picked.label) ?? (all.length === 1 ? all[0] : null);
   const holding = (f) => slots().find((s) => s.file?.split(", ").includes(f.name));
   // A page with no slot left: the site took what the fill attached.
-  const joined = (f) => page() !== null && !renewed.has(f.slot) && Boolean(holding(f) || (!slots().length && f.attached && current().state === "filled"));
+  const joined = (f) => page() !== null && !old(f.slot)&& Boolean(holding(f) || (!slots().length && f.attached && current().state === "filled"));
   const kind = (f) => {
     const name = f.slot !== "cv" ? "Lettre" : f.warning ? "CV non adapté" : "CV";
     if (!page()) return name;
     if (joined(f)) return `${name} · joint`;
-    if (renewed.has(f.slot) && holding(f)) return `${name} · ancienne version dans la page`;
+    if (old(f.slot) && holding(f))return `${name} · ancienne version dans la page`;
     if (!f.attached) return `${name} · non joint, le site garde le sien`;
     return `${name} · ${slots().length ? "pas dans la page" : "aucun emplacement dans la page"}`;
   };
@@ -62,7 +66,10 @@ export function filesSection({ applicationId: id, tabId, redraw, current, page, 
     ];
   };
   const readSlots = async () => {
-    for (const { slot } of current().files) if ((await chrome.storage.session.get(keyOf(slot)))[keyOf(slot)]) renewed.add(slot);
+    for (const { slot } of current().files) {
+      const mark = (await chrome.storage.session.get(keyOf(slot)))[keyOf(slot)];
+      if (mark && !renewed.has(slot)) renewed.set(slot, mark);
+    }
     await reread();
     const slot = slotOf(slots());
     if (slot) await mark(slot.index);
@@ -81,9 +88,11 @@ export function filesSection({ applicationId: id, tabId, redraw, current, page, 
     if (!slot) notes[f.slot] = slots().length ? "Choisis un emplacement" : "Aucun emplacement de fichier dans la page";
     else {
       const sent = { type: ATTACH, applicationId: id, tabId, slot: f.slot, index: slot.index, label: slot.label };
+      const before = renewed.get(f.slot);
       const reply = await chrome.runtime.sendMessage(sent).catch(() => null);
-      if (reply === "attached") await renew(f.slot, false);
-      notes[f.slot] = ATTACHED[reply] ?? "applAI ne répond pas : rien n'a été joint.";
+      const overtaken = renewed.get(f.slot) !== before; // rendered again meanwhile: the page may hold the old one
+      if (reply === "attached" && !overtaken) await renew(f.slot, false);
+      if (reply !== "attached" || !overtaken) notes[f.slot] = ATTACHED[reply] ?? "applAI ne répond pas : rien n'a été joint.";
       await reread();
     }
     redraw();
@@ -105,7 +114,7 @@ export function filesSection({ applicationId: id, tabId, redraw, current, page, 
   };
   const own = (name) => {
     const f = current().files.find((one) => one.slot === name);
-    return { again: f && button("Joindre ici", () => attach(f)), stale: renewed.has(name), note: notes[name] && h("p", { class: "note" }, notes[name]) };
+    return { again: f && button("Joindre ici", () => attach(f)), stale: old(name), note: notes[name] && h("p", { class: "note" }, notes[name]) };
   };
   const markNew = (slot) => { // a file the candidate attaches again, when they want to
     delete notes[slot];

@@ -7,7 +7,7 @@ import { afterEach, expect, test, vi } from "vitest";
 // @ts-expect-error send_lock.js has no .d.ts, as code_fill.js
 import { lockAnswer, syncLocks } from "../../extension/background/send_lock.js";
 import { onLocks, openPanel } from "../../extension/panel.js";
-import { attachables, DRAFT, FILE_PAGE, FILES, later, LETTER, names, type Reply, settle, setup, STATUS, TEAM, WHY } from "./tests/extension-panel-fakes";
+import { attachables, DRAFT, FILE_PAGE, FILES, joindre, later, LETTER, names, type Reply, settle, setup, STATUS, TEAM, WHY } from "./tests/extension-panel-fakes";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -377,6 +377,55 @@ test("a letter attached as a file, adjusted in a tab code does not fill: the pag
   await drawn();
   expect([slot?.files?.[0] === old, names(slot)]).toEqual([false, ["cover_letter.pdf"]]);
   expect(tab.view.textContent).toContain("Joint.");
+  expect(tab.view.textContent).not.toContain(REPLACE);
+});
+
+const REPLACE = "Lettre ajustée : remplace-la dans la page avec « Joindre ici ».";
+// The letter the form takes as a file, the old one in the page, in a tab code does not fill.
+function letterTab(status: object = {}, held = FILES[1]!.name) {
+  const shorter = { ...DRAFT, answers: DRAFT.answers.map((a) => (a.id === 2 ? { ...a, text: LETTER.replace("Cordialement.", "Bien à vous.") } : a)) };
+  const tab = mine({ html: FILE_PAGE("Lettre jointe"), status: { ...TAKEN, files: [FILES[1]], ...status }, rewrites: [{ status: 200, body: shorter }], letters: ["ok", "ok", "ok"] });
+  Object.defineProperty(attachables(tab)[0], "files", { value: [new File(["old"], held)], configurable: true, writable: true });
+  return tab;
+}
+const adjustLetter = async (tab: ReturnType<typeof setup>) => {
+  tab.pick("Lettre de motivation");
+  tab.pick("Plus court");
+  await drawn();
+};
+const kind = (tab: ReturnType<typeof setup>) => tab.view.querySelector(".file .kind")?.textContent;
+
+test("a « Joindre ici » under way when the letter is adjusted leaves the old version marked", async () => {
+  const tab = letterTab({}, "Autre.pdf");
+  const real = tab.chrome.runtime.sendMessage.getMockImplementation()!;
+  let go = () => {};
+  const held = new Promise<void>((resolve) => { go = resolve; });
+  tab.chrome.runtime.sendMessage.mockImplementationOnce(async (message) => { await held; return real(message); });
+  await opened(tab);
+  joindre(tab);
+  await drawn();
+  await adjustLetter(tab);
+  go();
+  await drawn();
+
+  expect(tab.view.textContent).toContain(REPLACE);
+  expect(tab.view.textContent).not.toContain("Joint.");
+});
+
+test("the old version's mark stays through a fill again that fails, and goes once one filled the form", async () => {
+  const tab = letterTab({ fill_count: 1 });
+  await opened(tab);
+  await adjustLetter(tab);
+  expect(tab.view.textContent).toContain(REPLACE);
+
+  tab.now.status = { ...TAKEN, files: [FILES[1]], fill_count: 1, fill_error: "fill_agent_failed" };
+  await opened(tab);
+  expect(kind(tab)).toBe("Lettre · ancienne version dans la page");
+
+  tab.now.status = { ...TAKEN, files: [FILES[1]], fill_count: 2 };
+  await opened(tab);
+  expect(kind(tab)).toBe("Lettre · joint");
+  tab.pick("Lettre de motivation");
   expect(tab.view.textContent).not.toContain(REPLACE);
 });
 

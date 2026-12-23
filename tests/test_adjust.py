@@ -22,9 +22,11 @@ from answer_rewriting import (
     rewrite_answer,
     stored_answer,
 )
-from chrome_reading import Chrome, get_application
+from chrome_filling import ADDRESS, filled_result, opens_its_tab
+from chrome_reading import EXTENSION, Chrome, get_application
 from code_filling import (
     ALL_HELD,
+    NOON,
     PLANNED,
     WHY_TEXT,
     agent_names,
@@ -40,9 +42,11 @@ from code_filling import engine as engine  # fixture
 from sqlalchemy import Engine, event, func, select
 from sqlalchemy.orm import Session
 
-from applai.agents import AgentError, AgentResult, FailureKind, Usage
+from applai.agents import AgentError, AgentResult, AgentRunner, FailureKind, Usage
+from applai.form import form_filler
 from applai.models import Application, WritingRule
 from applai.orchestrator import Actor, ApplicationState, move
+from applai.pipeline.review import review_in_background
 
 PASSAGE, REMARK = "120 entrepôts", "nomme Northwind"
 NEW_WHY = "Northwind relie 120 entrepôts : j'en ai prévu les délais de livraison."
@@ -230,7 +234,32 @@ def test_a_rewrite_on_a_form_code_does_not_fill_is_stored_accepted_and_hands_the
     assert answer_labels(engine, aid) == [("remark", True, PASSAGE, REMARK)]
     assert page.json()["actions"] == []
     # What the page holds, which the send is compared with: the text copied there is an edit.
-    assert (after.filled_fields, after.fill_plan) == (before.filled_fields, before.fill_plan)
+    assert after.filled_fields == before.filled_fields
+
+
+def test_a_form_code_does_not_fill_filled_again_after_a_rewrite_is_given_the_new_text(
+    tmp_path: Path, engine: Engine
+):
+    backend = Chrome(*drafted_answers(), LookupError("review"), *redrafted(5, NEW_WHY))
+
+    with code_fill_client(tmp_path, backend) as client:
+        aid = filled_application(client, engine)
+        with Session(engine) as session, session.begin():
+            session.get_one(Application, aid).read_in_chrome_at = datetime.now(UTC)
+        url = {"url": get_application(engine, aid).form_url}
+        rewrite = rewrite_answer(client, aid, 5, PASSAGE, REMARK)
+        count = client.get("/api/browser/copilot", params=url, headers=EXTENSION).json()
+        asked = client.post(f"/api/applications/{aid}/fill-again").status_code
+        filler = Chrome(filled_result(), during=opens_its_tab(engine))
+        runner = AgentRunner(filler)
+        lock = runner.lock(form_filler.AGENT, application_id=aid)
+        form_filler.fill_in_chrome(
+            engine, tmp_path, runner, aid, ADDRESS, lock, lambda: NOON, review_in_background
+        )
+
+    assert (rewrite.status_code, asked, count["fill_count"]) == (200, 204, 1), rewrite.text
+    [spec] = [s for s in filler.specs if s.name == "form_filler"]
+    assert [a["value"] for a in json.loads(spec.input)["actions"] if a["field"] == 5] == [NEW_WHY]
 
 
 @pytest.mark.parametrize("meanwhile", ["sent", "planning"])
