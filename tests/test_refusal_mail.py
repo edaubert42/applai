@@ -229,7 +229,7 @@ def test_the_prompt_answers_refusal_only_for_a_decline_and_only_the_refusal_mail
         reply_mail(REFUSAL, "reply-3"),
     ]
     backend = FakeBackend([
-        agent_answer("other", [brindille]), agent_answer("other", [pivoine]),
+        agent_answer("other", [brindille]), agent_answer("interview", [pivoine]),
         agent_answer("refusal", [brindille]),
     ])  # fmt: skip
 
