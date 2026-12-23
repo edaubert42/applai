@@ -18,6 +18,7 @@ from applai.profile import Profile, ProfileError, load_profile
 from applai.settings import SettingsError, review_min_score
 from applai.text import slugify
 from applai.watch.page.logos import LOGOS_DIR, kept_logos
+from applai.watch.refusal_notice import Unseen
 from applai.watch.scan import Watch
 
 
@@ -39,7 +40,7 @@ def _min_score(request: Request) -> int:
 _MinScore = Annotated[int, Depends(_min_score)]
 
 
-def _company_logos(request: Request, items: Sequence[Card | Row]) -> None:
+def _company_logos(request: Request, items: Sequence[Card | Row | Unseen]) -> None:
     """An offer with no logo of its own shows the one kept for its company, as Notion does."""
     logos = kept_logos(request.app.state.data_dir / LOGOS_DIR)
     for item in items:

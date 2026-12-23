@@ -7,7 +7,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
-from applai.api.deps import _Scanner, _Session
+from applai.api.deps import _company_logos, _Scanner, _Session
 from applai.models import LOCAL_USER_ID
 from applai.models.base import utc
 from applai.pipeline.scanner import ScanRefused, ScanStatus
@@ -29,9 +29,11 @@ def refusal_seen(
 
 
 @router.get("/refusals/unseen")
-def unseen_refusals(session: _Session) -> list[refusal_notice.Unseen]:
+def unseen_refusals(session: _Session, request: Request) -> list[refusal_notice.Unseen]:
     """The refusals read in a mail that the candidate has not marked seen, newest first."""
-    return refusal_notice.unseen(session, LOCAL_USER_ID)
+    refusals = refusal_notice.unseen(session, LOCAL_USER_ID)
+    _company_logos(request, refusals)
+    return refusals
 
 
 # The type a logo is served with, by file extension; the first type of an extension wins.

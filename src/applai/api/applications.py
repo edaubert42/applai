@@ -85,7 +85,7 @@ def _answered(
             application.refusal_quote = application.refusal_received_at = None
         move(session, application, to, Actor.CANDIDATE)
     s = request.app.state
-    later.add_task(notion.write_refusal_in_background, s.engine, s.data_dir, application_id)
+    later.add_task(notion.write_progress_in_background, s.engine, s.data_dir, application_id)
 
 
 @router.post("/applications/{application_id}/refusal", status_code=204)
@@ -104,9 +104,16 @@ def undo_refusal(
     _answered(session, request, later, application_id, undo=True)
 
 
-def _date(session: Session, request: Request, application_id: int, fact: str, undo: bool) -> None:
+def _date(  # noqa: PLR0913 - what _answered takes, and the fact
+    session: Session,
+    request: Request,
+    later: BackgroundTasks,
+    application_id: int,
+    fact: notion.Fact,
+    undo: bool,
+) -> None:
     """Date the fact, interview or exchange, of a sent application, or clear it (undo): no state
-    moves."""
+    moves; then Notion follows in the background."""
     column = f"{fact}_at"
     with session.begin():
         application = _locked(session, application_id)
@@ -116,27 +123,37 @@ def _date(session: Session, request: Request, application_id: int, fact: str, un
             found = f"no {fact}" if undo else f"an {fact} already"
             raise HTTPException(409, f"Application {application_id} has {found} recorded.")
         setattr(application, column, None if undo else utc(request.app.state.clock()))
+    s = request.app.state
+    later.add_task(notion.write_progress_in_background, s.engine, s.data_dir, application_id, fact)
 
 
 @router.post("/applications/{application_id}/interview", status_code=204)
-def record_interview(application_id: int, session: _Session, request: Request) -> None:
+def record_interview(
+    application_id: int, session: _Session, request: Request, later: BackgroundTasks
+) -> None:
     """Record that the company invited the candidate to an interview."""
-    _date(session, request, application_id, "interview", undo=False)
+    _date(session, request, later, application_id, "interview", undo=False)
 
 
 @router.delete("/applications/{application_id}/interview", status_code=204)
-def undo_interview(application_id: int, session: _Session, request: Request) -> None:
+def undo_interview(
+    application_id: int, session: _Session, request: Request, later: BackgroundTasks
+) -> None:
     """Undo a recorded interview."""
-    _date(session, request, application_id, "interview", undo=True)
+    _date(session, request, later, application_id, "interview", undo=True)
 
 
 @router.post("/applications/{application_id}/exchange", status_code=204)
-def record_exchange(application_id: int, session: _Session, request: Request) -> None:
+def record_exchange(
+    application_id: int, session: _Session, request: Request, later: BackgroundTasks
+) -> None:
     """Record that the company is in touch with the candidate, a call or a message included."""
-    _date(session, request, application_id, "exchange", undo=False)
+    _date(session, request, later, application_id, "exchange", undo=False)
 
 
 @router.delete("/applications/{application_id}/exchange", status_code=204)
-def undo_exchange(application_id: int, session: _Session, request: Request) -> None:
+def undo_exchange(
+    application_id: int, session: _Session, request: Request, later: BackgroundTasks
+) -> None:
     """Undo a recorded exchange."""
-    _date(session, request, application_id, "exchange", undo=True)
+    _date(session, request, later, application_id, "exchange", undo=True)

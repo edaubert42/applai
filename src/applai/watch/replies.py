@@ -29,7 +29,8 @@ invitation dates it again. The mail stays in the inbox.
 A sure exchange about one application, any other mail a person at the company writes about it,
 records the mail's date in exchange_at the same way (#1391). So does a doubtful invitation naming
 one application, which records no interview: an exchange is all it surely is. A doubtful exchange,
-or either kind naming several applications, records nothing.
+or either kind naming several applications, records nothing. Notion follows an interview or an
+exchange recorded on a sent application (#1392).
 
 A sure acknowledgment of one application, and a sure refusal of one sent application, also go to
 the candidate's Outlook folder of job updates, updates_folder in settings.yaml, before the mail is
@@ -74,7 +75,7 @@ from applai.orchestrator import Actor, ApplicationState, move
 from applai.settings import updates_folder
 from applai.text import names_company
 from applai.watch.mail import FIRST_READ, REPLY, Mailbox, Reply
-from applai.watch.notion import write_refusal_in_background
+from applai.watch.notion import Fact, write_progress_in_background
 
 EARLY_REPLY = timedelta(days=3)  # a reply this long before the send is read again for it
 _GAP = r"(?:[-_.]|\s+)?"  # one mark, or the spaces and line breaks of a mail's text
@@ -200,8 +201,8 @@ def read_replies(  # noqa: PLR0913 - what a scan holds, as read_mail is given it
         answer, errors = read_one(reply, named)
         if errors:
             return errors
-        for application_id in _record_unread(engine, user_id, reply, answer):
-            write_refusal_in_background(engine, data_dir, application_id)
+        for application_id, fact in _record_unread(engine, user_id, reply, answer):
+            write_progress_in_background(engine, data_dir, application_id, fact)
     for reply in mailbox.replies(since):
         if stop():
             return []
@@ -211,8 +212,8 @@ def read_replies(  # noqa: PLR0913 - what a scan holds, as read_mail is given it
         answer, errors = read_one(reply, named)
         if errors:
             return errors
-        for application_id in _record(engine, user_id, reply, answer):
-            write_refusal_in_background(engine, data_dir, application_id)
+        for application_id, fact in _record(engine, user_id, reply, answer):
+            write_progress_in_background(engine, data_dir, application_id, fact)
         read.add(reply.message_id)
     return []
 
@@ -355,9 +356,12 @@ def _sure(answer: _Answer) -> bool:
     return answer.sure and len(answer.applications) == 1
 
 
-def _record(engine: Engine, user_id: int, reply: Reply, answer: _Answer | None) -> list[int]:
+_Changed = tuple[int, Fact | None]  # an application and the fact dated on it, None when refused
+
+
+def _record(engine: Engine, user_id: int, reply: Reply, answer: _Answer | None) -> list[_Changed]:
     """Record the mail read and what its answer says, unless another run recorded it first; the
-    applications moved to refused."""
+    applications Notion follows."""
     with Session(engine) as session, session.begin():
         hold_write_lock(session)
         if session.scalar(select(MailRead.id).where(
@@ -370,9 +374,11 @@ def _record(engine: Engine, user_id: int, reply: Reply, answer: _Answer | None) 
         return _apply(session, user_id, reply, answer)
 
 
-def _record_unread(engine: Engine, user_id: int, reply: Reply, answer: _Answer | None) -> list[int]:
+def _record_unread(
+    engine: Engine, user_id: int, reply: Reply, answer: _Answer | None
+) -> list[_Changed]:
     """Record the reply read by the agent and what its answer says, unless another run did first;
-    the applications moved to refused."""
+    the applications Notion follows."""
     with Session(engine) as session, session.begin():
         hold_write_lock(session)
         row = session.scalar(select(MailRead).where(
@@ -385,8 +391,9 @@ def _record_unread(engine: Engine, user_id: int, reply: Reply, answer: _Answer |
         return _apply(session, user_id, reply, answer)
 
 
-def _apply(session: Session, user_id: int, reply: Reply, answer: _Answer | None) -> list[int]:
-    """What the answer says of the reply, in the session's transaction."""
+def _apply(session: Session, user_id: int, reply: Reply, answer: _Answer | None) -> list[_Changed]:
+    """What the answer says of the reply, in the session's transaction; the applications Notion
+    follows."""
     if answer is None or answer.kind == "other":
         return []
     if answer.kind == "interview" and not answer.sure:  # surely an exchange at least
@@ -402,8 +409,10 @@ def _apply(session: Session, user_id: int, reply: Reply, answer: _Answer | None)
             and getattr(application, date) is None
         ):
             setattr(application, date, reply.received_at)
+            if answer.kind in ("interview", "exchange"):
+                return [(application.id, answer.kind)]
         return []
-    refused: list[int] = []
+    refused: list[_Changed] = []
     for application_id in answer.applications:
         application = session.get(Application, application_id)
         if application is None or application.user_id != user_id:
@@ -415,5 +424,5 @@ def _apply(session: Session, user_id: int, reply: Reply, answer: _Answer | None)
         application.refusal_seen_at = None  # a notice again, whatever was seen before
         if sure:
             move(session, application, ApplicationState.REFUSED, Actor.WATCH)
-            refused.append(application.id)
+            refused.append((application.id, None))
     return refused

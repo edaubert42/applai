@@ -172,7 +172,8 @@ def _reply(
         pid = path.removeprefix("/v1/pages/")
         for row in notion.rows:
             if row["id"] == pid:
-                row["properties"].update(body.get("properties", {}))
+                written = body.get("properties", {})
+                row["properties"].update({name: _as_read(value) for name, value in written.items()})
                 if "icon" in body:
                     row["icon"] = body["icon"]
                 return 200, row
