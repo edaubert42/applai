@@ -823,10 +823,13 @@ def test_the_side_panel_unlocks_the_send_of_a_tab_an_agent_filled(engine: Engine
         lock(page, reads=True, copilot=True)
         page.get_by_text("Envoi débloqué").wait_for()
         page.locator(".answers li").first.wait_for()
-        return {"locked": locked, "crowded": [*crowded, *page.evaluate(CROWDED)], "woken": woken,
-                "posts": seen.posts(f"/api/browser/copilot/{application_id}/take-over"),
-                "listed": ("GET", "/api/browser/locks") in [c[:2] for c in seen.calls],
-                }  # fmt: skip
+        return {
+            "locked": locked,
+            "crowded": [*crowded, *page.evaluate(CROWDED)],
+            "woken": woken,
+            "posts": seen.posts(f"/api/browser/copilot/{application_id}/take-over"),
+            "listed": ("GET", "/api/browser/locks") in [call[:2] for call in seen.calls],
+        }
 
     with filling_client(data_dir) as client:
         done = _window(client, act, url=FORM_PAGE, file="panel.html")
