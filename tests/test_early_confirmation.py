@@ -91,7 +91,7 @@ def test_a_refusal_read_before_the_send_is_moved_to_the_folder_and_refuses_it_at
     assert len(backend.specs) == 1
 
 
-def test_a_github_notification_read_before_the_send_is_not_read_again_the_companys_mail_is(
+def test_a_github_notification_before_the_send_is_never_downloaded_the_companys_mail_is_read_again(
     tmp_path: Path, engine: Engine, microsoft: FakeMicrosoft
 ):
     notification = reply_mail(REFUSAL, "github-1")
@@ -107,7 +107,8 @@ def test_a_github_notification_read_before_the_send_is_not_read_again_the_compan
     assert [json.loads(spec.input)["mail"]["text"] for spec in backend.specs] == [ACKNOWLEDGMENT]
     application = application_of(engine, app_id)
     assert (application.state, application.acknowledged_at is None) == ("sent", False)
-    assert sorted(_agent_read(engine)) == [("github-1", False), ("reply-1", True)]
+    assert _agent_read(engine) == [("reply-1", True)]
+    assert "github-1" not in microsoft.listed
 
 
 @pytest.mark.parametrize(("age", "read"), [(timedelta(days=2), True), (timedelta(days=4), False)])

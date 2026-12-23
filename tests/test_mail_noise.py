@@ -1,7 +1,9 @@
-"""« no-reply » in a mail names no company, so the mail_reply agent is not called for it, and a stop
-is heard while the replies are read, against a fake Graph and model, on a real database."""
+"""« no-reply » in a mail names no company, so the mail_reply agent is not called for it, long mails
+are matched fast against many applications, and a stop is heard while the replies are read, against
+a fake Graph and model, on a real database."""
 
 import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -23,7 +25,8 @@ from sqlalchemy.orm import Session
 
 from applai.agents import AgentRunner, FakeBackend
 from applai.app import create_app
-from applai.models import MailRead
+from applai.models import Application, MailRead, Offer
+from applai.orchestrator import Actor, move
 from applai.pipeline.scan import run_scan
 from applai.watch.scan import Watch
 
@@ -96,6 +99,41 @@ def test_a_mail_that_names_the_company_still_reaches_the_agent(
 
     assert _specs_for(engine, tmp_path, microsoft, company, path) == 1
     assert _agent_read(engine) == {"ack": True}
+
+
+@paths
+def test_long_mails_are_matched_against_many_applications_without_reading_their_text_for_each(
+    tmp_path: Path, engine: Engine, microsoft: FakeMicrosoft, path: str
+):
+    newsletter = "Les soldes d'été commencent, n'attendez pas. " * 1000  # as long as real ones
+    microsoft.mails += [reply_mail(newsletter, f"ad-{n}") for n in range(20)]
+    microsoft.mails.append(reply_mail("Brindille a bien reçu votre candidature.", "ack"))
+    if path == "read again":
+        assert read_the_replies(engine, tmp_path, microsoft, FakeBackend([])) == []
+    with Session(engine) as session, session.begin():
+        for n in range(150):
+            offer = Offer(
+                user_id=1,
+                url=f"https://jobs.example.org/{n}",
+                title="Data Engineer",
+                company=f"Pivoine {n}",
+            )
+            session.add(offer)
+            session.flush()
+            application = Application(user_id=1, offer_id=offer.id, state="validated")
+            session.add(application)
+            session.flush()
+            move(session, application, "sent", Actor.CANDIDATE)
+    app_id = validated_application(engine)
+    mark_sent(engine, app_id)
+    backend = FakeBackend([acknowledgment_answer([app_id])])
+
+    before = time.process_time()  # CPU time: a busy machine does not change it
+    assert read_the_replies(engine, tmp_path, microsoft, backend) == []
+    spent = time.process_time() - before
+
+    assert len(backend.specs) == 1 and _agent_read(engine)["ack"] is True
+    assert spent < 2  # well above when each application folds the text again
 
 
 def _two_mails_and_their_application(

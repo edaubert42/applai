@@ -15,6 +15,9 @@ the reader does not know, and the alert's other offers are kept.
 
 The other mails, replies, are read from their own last one by applai.watch.replies, which looks
 for refusals, acknowledgments, invitations to an interview and exchanges in them.
+
+GitHub's notifications are neither: Graph leaves them out of every listing, so they are never
+downloaded nor recorded.
 """
 
 import os
@@ -45,6 +48,8 @@ SCOPES = ["Mail.ReadWrite"]  # to move acknowledgments (Mailbox.move), nothing e
 GRAPH = "https://graph.microsoft.com/v1.0"
 FIRST_READ = timedelta(days=14)  # how far back the first read goes
 ALERT, REPLY = "alert", "reply"  # the kinds of mail read (MailRead.kind)
+# Its mails quote any text, a company's name included, and never answer an application.
+GITHUB = "notifications@github.com"
 # Query parameters that only follow the click, by name or prefix: the rest of a query may say
 # which offer it is.
 TRACKING_PARAMETERS = {"trk", "trackingid", "refid", "gclid", "fbclid", "mc_cid", "mc_eid"}
@@ -123,7 +128,8 @@ class Mailbox:
                 yield Alert(message["id"], sender, _utc(received))
 
     def replies(self, since: datetime) -> Iterator[Reply]:
-        """The other mails received since then, drafts aside, oldest first, with their text."""
+        """The other mails received since then, drafts and GitHub's notifications aside, oldest
+        first, with their text."""
         for message in self._messages(since, "id,receivedDateTime,from,subject,body", text=True):
             sender = _sender(message)
             if sender and sender not in SOURCES:
@@ -136,7 +142,8 @@ class Mailbox:
         url: str | None = f"{GRAPH}/me/messages"
         params: dict[str, str] | None = {
             "$select": fields,
-            "$filter": f"receivedDateTime ge {since:%Y-%m-%dT%H:%M:%SZ}",
+            "$filter": f"receivedDateTime ge {since:%Y-%m-%dT%H:%M:%SZ}"
+            f" and from/emailAddress/address ne '{GITHUB}'",
             "$orderby": "receivedDateTime asc",
             "$top": "50",
         }

@@ -78,17 +78,18 @@ def test_a_mail_naming_no_sent_applications_company_calls_no_model_and_is_record
     assert mail_kinds_read(engine) == [("reply-1", "reply")]
 
 
-def test_a_github_notification_naming_the_company_calls_no_model_and_is_recorded_read(
+def test_a_github_notification_naming_the_company_is_never_downloaded_the_mail_after_it_is_read(
     tmp_path: Path, engine: Engine, microsoft: FakeMicrosoft
 ):
     app_id = sent_application(engine, "Brindille", "Data Engineer")
-    notification = reply_mail(REFUSAL)
+    notification = reply_mail(REFUSAL, "github-1")
     notification.sender = GITHUB
-    microsoft.mails.append(notification)
+    microsoft.mails += [notification, reply_mail("Les soldes d'hiver commencent.")]
     backend = FakeBackend([])
 
     assert read_the_replies(engine, tmp_path, microsoft, backend) == []
 
+    assert microsoft.listed == ["reply-1"]
     assert backend.specs == [] and application_of(engine, app_id).state == "sent"
     assert mail_kinds_read(engine) == [("reply-1", "reply")]
 
