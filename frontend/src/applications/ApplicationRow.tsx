@@ -2,6 +2,7 @@ import { useState } from "react";
 import { ApiError, api, type Cause, type RetryStage, type Row } from "../api";
 import ConfirmPanel from "./ConfirmPanel";
 import DropPanel from "./DropPanel";
+import ExchangeButton from "../shared/ExchangeButton";
 import FastApplyMark from "../shared/FastApplyMark";
 import FormUrlPaste from "./FormUrlPaste";
 import InterviewButton from "../shared/InterviewButton";
@@ -125,6 +126,8 @@ export default function ApplicationRow({
     row.state === "created" &&
     (cause === null || cause === "no_form" || cause === "step_failed" || (cause === "closed" && !row.offer_closed));
   const sent = row.state === "sent" || row.state === "refused"; // a refusal does not unsend it
+  // The furthest a sent application went: an interview, else an exchange.
+  const fact = row.state !== "sent" ? null : row.interview_at ? "interview" : row.exchange_at ? "exchange" : null;
   const canDrop = id !== null && !sent && row.state !== "dropped";
   const [retryBusy, setRetryBusy] = useState(false);
   const [retryFailed, setRetryFailed] = useState(false);
@@ -211,7 +214,7 @@ export default function ApplicationRow({
       ) : (
         <span className={`${pill} text-muted`}>{t(`applications.method.${method}`)}</span>
       )}
-      {state && <span className={pill}>{row.state === "sent" && row.interview_at ? t("applications.interview") : state}</span>}
+      {state && <span className={pill}>{fact ? t(`applications.${fact}`) : state}</span>}
       {(!hasError || reading) && row.running && row.agent_state !== "running" && (
         <span role="status" className={`${pill} flex items-center gap-2`}>
           {/* motion-safe: the spin stops with prefers-reduced-motion */}
@@ -256,6 +259,9 @@ export default function ApplicationRow({
           {t("applications.acknowledged", { day: day(row.acknowledged_at) })}
         </p>
       )}
+      {row.exchange_at && sent && (
+        <p className="basis-full text-sm text-muted">{t("applications.exchanged", { day: day(row.exchange_at) })}</p>
+      )}
       {row.interview_at && sent && (
         <p className="basis-full text-sm text-muted">{t("applications.interviewed", { day: day(row.interview_at) })}</p>
       )}
@@ -288,6 +294,7 @@ export default function ApplicationRow({
               {t("validation.open_sent")}
             </button>
             {row.state === "sent" && <InterviewButton id={id} recorded={row.interview_at !== null} onDone={onStale} />}
+            {row.state === "sent" && row.interview_at === null && <ExchangeButton id={id} recorded={row.exchange_at !== null} onDone={onStale} />}
             <RefusalButton id={id} refused={row.state === "refused"} onDone={onStale} />
           </>
         )}

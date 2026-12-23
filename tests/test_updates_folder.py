@@ -17,6 +17,7 @@ from reply_mails import (
     FOLDER,
     FOLDER_ID,
     INTERVIEW,
+    PROPOSED,
     RECEIVED,
     REFUSAL,
     STORED,
@@ -110,6 +111,7 @@ def test_a_sure_refusal_of_a_sent_application_moves_to_the_folder_refuses_it_and
 @pytest.mark.parametrize(
     "mail",
     ["doubtful refusal", "refusal of two", "refusal of a validated application", "interview",
+     "doubtful interview", "exchange",
      "doubtful acknowledgment", "acknowledgment of two", "no company"],
 )  # fmt: skip
 def test_no_other_mail_moves(tmp_path: Path, engine: Engine, microsoft: FakeMicrosoft, mail: str):
@@ -122,6 +124,8 @@ def test_no_other_mail_moves(tmp_path: Path, engine: Engine, microsoft: FakeMicr
         "refusal of two": (REFUSAL, agent_answer("refusal", [app_id, other])),
         "refusal of a validated application": (REFUSAL, agent_answer("refusal", [validated])),
         "interview": (INTERVIEW + " Brindille", agent_answer("interview", [app_id])),
+        "doubtful interview": (PROPOSED, agent_answer("interview", [app_id], sure=False)),
+        "exchange": (PROPOSED, agent_answer("exchange", [app_id])),
         "doubtful acknowledgment": (ACKNOWLEDGMENT, acknowledgment_answer([app_id], sure=False)),
         "acknowledgment of two": (ACKNOWLEDGMENT, acknowledgment_answer([app_id, other])),
         "no company": ("Les soldes d'hiver commencent : -30 % sur tout le rayon.", None),

@@ -3,7 +3,6 @@ model, on a real database."""
 
 import json
 import threading
-import time
 from datetime import timedelta
 from pathlib import Path
 
@@ -13,6 +12,7 @@ from fake_microsoft import microsoft as microsoft  # fixture
 from fastapi.testclient import TestClient
 from reply_mails import (
     AT,
+    PROPOSED,
     QUOTE,
     RECEIVED,
     REFUSAL,
@@ -21,7 +21,9 @@ from reply_mails import (
     application_of,
     board_row,
     changes_after_send,
+    later_mail,
     mail_kinds_read,
+    model_asked,
     read_the_replies,
     reply_mail,
     sent_application,
@@ -34,34 +36,15 @@ from applai.models import Scan
 from applai.pipeline.scan import run_scan
 from applai.watch.scan import Watch
 
-PROPOSED = (
-    "Bonjour Jeanne, votre candidature chez Brindille a retenu notre attention : seriez-vous"
-    " disponible jeudi pour un entretien de trente minutes ?"
-)
 VIDEO_CALL = (
     "Brindille / Jeanne Dupont : Data Engineer. Réunion Microsoft Teams, jeudi de 10 h à 10 h 30."
     " Rejoindre : https://teams.example.org/meet/brindille"
 )
 
 
-def _later(text: str, id: str, minutes: int = 30):
-    mail = reply_mail(text, id)
-    mail.received = RECEIVED + timedelta(minutes=minutes)
-    return mail
-
-
 def _placed(client: TestClient, app_id: int) -> tuple[str, str | None]:
     group, row = board_row(client, app_id)
     return group, row["interview_at"]
-
-
-def _started(backend: FakeBackend, runs: int) -> None:
-    """Wait until that many runs wait for the model: none has written yet."""
-    for _ in range(200):
-        if len(backend.specs) == runs:
-            return
-        time.sleep(0.05)
-    raise AssertionError(f"{len(backend.specs)} agent runs started, not {runs}")
 
 
 @pytest.mark.parametrize("text", [VIDEO_CALL, PROPOSED], ids=["video call", "proposed"])
@@ -104,15 +87,15 @@ def test_an_invitation_of_a_validated_application_is_recorded_and_marked_sent_it
     assert _placed(client, app_id) == ("interviews", AT)
 
 
-@pytest.mark.parametrize("doubt", ["not sure", "two applications", "no application"])
-def test_a_doubtful_invitation_or_one_not_naming_one_application_records_nothing(
+@pytest.mark.parametrize("doubt", ["two applications", "no application"])
+def test_an_invitation_not_naming_one_application_records_nothing(
     tmp_path: Path, engine: Engine, microsoft: FakeMicrosoft, client: TestClient, doubt: str
 ):
     app_id = sent_application(engine, "Brindille", "Data Engineer")
     other = sent_application(engine, "Brindille", "Analytics Engineer")
     microsoft.mails.append(reply_mail(PROPOSED))
-    named = {"not sure": [app_id], "two applications": [app_id, other], "no application": []}
-    answer = agent_answer("interview", named[doubt], sure=doubt != "not sure")
+    named = {"two applications": [app_id, other], "no application": []}
+    answer = agent_answer("interview", named[doubt])
 
     assert read_the_replies(engine, tmp_path, microsoft, FakeBackend([answer])) == []
 
@@ -126,7 +109,7 @@ def test_a_second_invitation_keeps_the_first_date(
     tmp_path: Path, engine: Engine, microsoft: FakeMicrosoft
 ):
     app_id = sent_application(engine, "Brindille", "Data Engineer")
-    moved = _later("Brindille : votre entretien est déplacé à vendredi, 14 h.", "reply-2")
+    moved = later_mail("Brindille : votre entretien est déplacé à vendredi, 14 h.", "reply-2")
     microsoft.mails += [reply_mail(PROPOSED), moved]
     backend = FakeBackend([agent_answer("interview", [app_id])] * 2)
 
@@ -206,7 +189,7 @@ def test_after_the_candidates_undo_the_same_mail_is_not_recorded_again_and_a_new
 
     assert _placed(client, app_id) == ("sent", None) and len(backend.specs) == 1
 
-    microsoft.mails.append(_later(VIDEO_CALL, "reply-2"))
+    microsoft.mails.append(later_mail(VIDEO_CALL, "reply-2"))
     assert read_the_replies(engine, tmp_path, microsoft, backend) == []
 
     later = f"{RECEIVED + timedelta(minutes=30):%Y-%m-%dT%H:%M:%SZ}"
@@ -217,7 +200,7 @@ def test_a_sure_refusal_read_later_refuses_the_application_and_keeps_its_intervi
     tmp_path: Path, engine: Engine, microsoft: FakeMicrosoft, client: TestClient
 ):
     app_id = sent_application(engine, "Brindille", "Data Engineer")
-    microsoft.mails += [reply_mail(PROPOSED), _later(REFUSAL, "reply-2")]
+    microsoft.mails += [reply_mail(PROPOSED), later_mail(REFUSAL, "reply-2")]
     answers = [agent_answer("interview", [app_id]), agent_answer("refusal", [app_id])]
 
     assert read_the_replies(engine, tmp_path, microsoft, FakeBackend(answers)) == []
@@ -297,7 +280,7 @@ def test_two_overlapping_runs_on_the_same_invitation_leave_one_date_and_lose_no_
     tmp_path: Path, engine: Engine, microsoft: FakeMicrosoft
 ):
     app_id = sent_application(engine, "Brindille", "Data Engineer")
-    microsoft.mails += [reply_mail(PROPOSED), _later(VIDEO_CALL, "reply-2")]
+    microsoft.mails += [reply_mail(PROPOSED), later_mail(VIDEO_CALL, "reply-2")]
     hold = threading.Event()
     backend = FakeBackend([agent_answer("interview", [app_id])] * 4, hold=hold)
     errors: list[list[str]] = []
@@ -309,7 +292,7 @@ def test_two_overlapping_runs_on_the_same_invitation_leave_one_date_and_lose_no_
     ]
     for run in runs:
         run.start()
-    _started(backend, 2)
+    model_asked(backend, 2)
     hold.set()
     for run in runs:
         run.join(30)
@@ -329,7 +312,7 @@ def test_a_run_overlapping_the_candidates_click_keeps_the_clicks_date_and_record
     backend = FakeBackend([agent_answer("interview", [app_id])], hold=hold)
     run = threading.Thread(target=read_the_replies, args=(engine, tmp_path, microsoft, backend))
     run.start()
-    _started(backend, 1)
+    model_asked(backend, 1)
     assert client.post(f"/api/applications/{app_id}/interview").status_code == 204
     clicked = _placed(client, app_id)
     hold.set()
@@ -348,7 +331,7 @@ def test_a_click_after_the_run_and_a_slower_run_after_the_undo_change_nothing(
     slow = FakeBackend([agent_answer("interview", [app_id])], hold=hold)
     run = threading.Thread(target=read_the_replies, args=(engine, tmp_path, microsoft, slow))
     run.start()
-    _started(slow, 1)
+    model_asked(slow, 1)
     fast = FakeBackend([agent_answer("interview", [app_id])])
     assert read_the_replies(engine, tmp_path, microsoft, fast) == []
     assert client.post(f"/api/applications/{app_id}/interview").status_code == 409

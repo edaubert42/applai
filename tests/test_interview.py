@@ -1,4 +1,5 @@
-"""The candidate records an interview on a sent application (#1374): a fact, never a state."""
+"""The candidate records an interview (#1374) or an exchange with the company (#1391) on a sent
+application: a fact, never a state."""
 
 import itertools
 import threading
@@ -31,6 +32,7 @@ from applai.models import CompanyRating
 
 NOW = datetime(2026, 12, 16, 9, 30, tzinfo=UTC)
 AT, STORED = "2026-12-16T09:30:00Z", NOW.replace(tzinfo=None)
+EACH_FACT = pytest.mark.parametrize("fact", ["interview", "exchange"])
 
 
 @pytest.fixture
@@ -46,33 +48,34 @@ def client(tmp_path: Path, engine: Engine):
         yield client
 
 
-def _record(client: TestClient, app_id: int) -> int:
-    return client.post(f"/api/applications/{app_id}/interview").status_code
+def _record(client: TestClient, app_id: int, fact: str = "interview") -> int:
+    return client.post(f"/api/applications/{app_id}/{fact}").status_code
 
 
-def _cancel(client: TestClient, app_id: int) -> int:
-    return client.delete(f"/api/applications/{app_id}/interview").status_code
+def _cancel(client: TestClient, app_id: int, fact: str = "interview") -> int:
+    return client.delete(f"/api/applications/{app_id}/{fact}").status_code
 
 
-def _placed(client: TestClient, app_id: int) -> tuple[str, str | None]:
+def _placed(client: TestClient, app_id: int, fact: str = "interview") -> tuple[str, str | None]:
     group, row = board_row(client, app_id)
-    return group, row["interview_at"]
+    return group, row[f"{fact}_at"]
 
 
-def test_an_interview_is_dated_without_a_state_change_and_its_undo_puts_it_back_in_sent(
-    engine: Engine, client: TestClient
+@EACH_FACT
+def test_a_fact_is_dated_without_a_state_change_and_its_undo_puts_it_back_in_sent(
+    engine: Engine, client: TestClient, fact: str
 ):
     app_id = sent_application(engine, "Brindille", "Data Engineer")
 
-    assert _record(client, app_id) == 204
+    assert _record(client, app_id, fact) == 204
 
     assert changes_after_send(engine, app_id) == []
-    assert _placed(client, app_id) == ("interviews", AT)
+    assert _placed(client, app_id, fact) == (f"{fact}s", AT)
     assert client.get("/api/applications").json()["sent"] == []
 
-    assert _cancel(client, app_id) == 204
+    assert _cancel(client, app_id, fact) == 204
 
-    assert _placed(client, app_id) == ("sent", None)
+    assert _placed(client, app_id, fact) == ("sent", None)
     assert changes_after_send(engine, app_id) == []
 
 
@@ -99,29 +102,34 @@ def test_an_interview_row_carries_its_companys_glassdoor_rating_as_the_other_gro
     assert (group, row["glassdoor"]) == ("interviews", {"rating": 4.3, "url": page})
 
 
+@EACH_FACT
 @pytest.mark.parametrize("state", ["validated", "refused", "dropped"])
-def test_an_interview_on_an_application_that_is_not_sent_is_a_409_that_changes_nothing(
-    engine: Engine, client: TestClient, state: str
+def test_a_fact_on_an_application_that_is_not_sent_is_a_409_that_changes_nothing(
+    engine: Engine, client: TestClient, state: str, fact: str
 ):
     app_id = sent_application(engine, "Brindille", "Data Engineer", state=state)
 
-    assert (_record(client, app_id), _cancel(client, app_id)) == (409, 409)
+    assert (_record(client, app_id, fact), _cancel(client, app_id, fact)) == (409, 409)
 
     application = application_of(engine, app_id)
-    assert (application.state, application.interview_at) == (state, None)
-    assert (_record(client, 999_999), _cancel(client, 999_999)) == (404, 404)
+    assert (application.state, getattr(application, f"{fact}_at")) == (state, None)
+    assert (_record(client, 999_999, fact), _cancel(client, 999_999, fact)) == (404, 404)
 
 
-def test_a_second_record_or_an_undo_of_nothing_is_a_409(engine: Engine, client: TestClient):
+@EACH_FACT
+def test_a_second_record_or_an_undo_of_nothing_is_a_409(
+    engine: Engine, client: TestClient, fact: str
+):
     app_id = sent_application(engine, "Brindille", "Data Engineer")
 
-    assert _cancel(client, app_id) == 409
-    assert (_record(client, app_id), _record(client, app_id)) == (204, 409)
-    assert application_of(engine, app_id).interview_at == STORED
+    assert _cancel(client, app_id, fact) == 409
+    assert (_record(client, app_id, fact), _record(client, app_id, fact)) == (204, 409)
+    assert getattr(application_of(engine, app_id), f"{fact}_at") == STORED
 
 
+@EACH_FACT
 def test_two_overlapping_records_leave_the_first_date_and_answer_the_second_409(
-    engine: Engine, client: TestClient
+    engine: Engine, client: TestClient, fact: str
 ):
     app_id = sent_application(engine, "Brindille", "Data Engineer")
     both = threading.Barrier(2, timeout=10)
@@ -134,7 +142,7 @@ def test_two_overlapping_records_leave_the_first_date_and_answer_the_second_409(
     try:
         answers: list[int] = []
         threads = [
-            threading.Thread(target=lambda: answers.append(_record(client, app_id)))
+            threading.Thread(target=lambda: answers.append(_record(client, app_id, fact)))
             for _ in range(2)
         ]
         for thread in threads:
@@ -145,15 +153,21 @@ def test_two_overlapping_records_leave_the_first_date_and_answer_the_second_409(
         event.remove(served, "begin", begin)
 
     assert sorted(answers) == [204, 409]
-    assert application_of(engine, app_id).interview_at == STORED
+    assert getattr(application_of(engine, app_id), f"{fact}_at") == STORED
 
 
+@EACH_FACT
 @pytest.mark.parametrize("refusal", ["by hand", "mail"])
-def test_a_refusal_after_an_interview_keeps_it_and_the_undo_puts_it_back_in_interviews(
-    tmp_path: Path, engine: Engine, client: TestClient, microsoft: FakeMicrosoft, refusal: str
+def test_a_refusal_after_a_fact_keeps_it_and_the_undo_puts_it_back_in_its_group(
+    tmp_path: Path,
+    engine: Engine,
+    client: TestClient,
+    microsoft: FakeMicrosoft,
+    refusal: str,
+    fact: str,
 ):
     app_id = sent_application(engine, "Brindille", "Data Engineer")
-    assert _record(client, app_id) == 204
+    assert _record(client, app_id, fact) == 204
 
     if refusal == "by hand":
         assert client.post(f"/api/applications/{app_id}/refusal").status_code == 204
@@ -162,9 +176,9 @@ def test_a_refusal_after_an_interview_keeps_it_and_the_undo_puts_it_back_in_inte
         backend = FakeBackend([agent_answer("refusal", [app_id])])
         assert read_the_replies(engine, tmp_path, microsoft, backend) == []
 
-    assert _placed(client, app_id) == ("refused", AT)
+    assert _placed(client, app_id, fact) == ("refused", AT)
     assert client.delete(f"/api/applications/{app_id}/refusal").status_code == 204
-    assert _placed(client, app_id) == ("interviews", AT)
+    assert _placed(client, app_id, fact) == (f"{fact}s", AT)
 
 
 def test_a_doubtful_refusal_leaves_it_in_interviews_with_its_quote(

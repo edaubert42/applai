@@ -1,5 +1,6 @@
 """The mails a sent application gets back, read by the watch against a fake Graph and model."""
 
+import time
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
@@ -28,6 +29,10 @@ INTERVIEW = (
     "Bonjour Jeanne, votre candidature chez Pivoine Analytics a retenu notre attention :"
     " seriez-vous disponible jeudi pour un premier entretien de trente minutes ?"
 )
+PROPOSED = (
+    "Bonjour Jeanne, votre candidature chez Brindille a retenu notre attention : seriez-vous"
+    " disponible jeudi pour un entretien de trente minutes ?"
+)
 
 GITHUB = "notifications@github.com"
 
@@ -49,6 +54,12 @@ def sent_application(engine: Engine, company: str, title: str, state: str = "sen
 
 def reply_mail(text: str, id: str = "reply-1", subject: str = "Votre candidature") -> Mail:
     return Mail(id, "talents@example.org", RECEIVED, text, subject)
+
+
+def later_mail(text: str, id: str, minutes: int = 30):
+    mail = reply_mail(text, id)
+    mail.received = RECEIVED + timedelta(minutes=minutes)
+    return mail
 
 
 def agent_answer(kind: str, applications: list[int], sure: bool = True) -> AgentResult:
@@ -107,3 +118,12 @@ def updates_settings(tmp_path: Path, folder: str = FOLDER) -> None:
 def with_updates_folder(tmp_path: Path, microsoft: FakeMicrosoft) -> None:
     updates_settings(tmp_path)
     microsoft.folders[FOLDER] = FOLDER_ID
+
+
+def model_asked(backend: FakeBackend, runs: int) -> None:
+    """Wait until that many runs wait for the model: none has written yet."""
+    for _ in range(200):
+        if len(backend.specs) == runs:
+            return
+        time.sleep(0.05)
+    raise AssertionError(f"{len(backend.specs)} agent runs started, not {runs}")

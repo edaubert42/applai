@@ -47,10 +47,10 @@ export default function ApplicationsScreen(loaded: Loaded) {
 type Viewing = { row: Row; opened: number };
 
 // waiting is shown in in_progress, marked your turn: one group for every unsent step.
-const SHOWN = ["in_progress", "interviews", "sent", "refused", "dropped", "archived"] as const;
+const SHOWN = ["in_progress", "interviews", "exchanges", "sent", "refused", "dropped", "archived"] as const;
 const FOLDED: Group[] = ["dropped", "archived"]; // the owner opens them when needed
 
-/** Every application in six groups, the latest change first. */
+/** Every application in seven groups, the latest change first. */
 function Board({
   groups,
   onLoaded,

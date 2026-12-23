@@ -95,6 +95,25 @@ describe("the strip of the sends", () => {
     ]);
   });
 
+  it("counts an exchange as a response, unless the send went further: a refusal or an interview", async () => {
+    const exchange_at = INTERVIEW;
+    await openBoard({
+      sent: [sent(TODAY)],
+      exchanges: [sent(TODAY, { exchange_at }), sent(TODAY, { exchange_at })],
+      refused: [refused(TODAY, { exchange_at })],
+      interviews: [sent(TODAY, { exchange_at, interview_at: INTERVIEW })],
+    });
+
+    expect(figures()).toEqual([
+      ["5", "depuis le 14 déc."],
+      ["80 %", "4 réponses"],
+      ["20 %", "1 refus"],
+      ["20 %", "1 entretien"],
+    ]);
+    for (const part of ["Entretien 1", "Refus 1", "Échange 2", "Sans réponse 1"]) expect(strip().getByText(part)).toBeTruthy();
+    expect(columns().at(-1)).toBe("dim. 20 : 5 envois, 1 entretien, 1 refus, 2 échanges, 1 sans réponse");
+  });
+
   it("counts an acknowledged application as sent without a response", async () => {
     await openBoard({ sent: [sent(TODAY, { acknowledged_at: INTERVIEW })] });
 
@@ -338,11 +357,11 @@ describe("the columns of the sends", () => {
       refused: [refused("2026-12-14T15:00:00Z")],
     };
     await openBoard(groups);
-    expect(columns()[0]).toBe("lun. 14 : 3 envois, 0 entretien, 1 refus, 2 sans réponse");
+    expect(columns()[0]).toBe("lun. 14 : 3 envois, 0 entretien, 1 refus, 0 échange, 2 sans réponse");
     cleanup();
 
     localStorage.setItem("applai.language", "en");
     await openBoard(groups, {}, en);
-    expect(columns(en)[0]).toBe("Mon 14: 3 sends, 0 interviews, 1 refusal, 2 without a response");
+    expect(columns(en)[0]).toBe("Mon 14: 3 sends, 0 interviews, 1 refusal, 0 exchanges, 2 without a response");
   });
 });

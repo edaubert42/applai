@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { api, type FormReview, type ReviewedField, type Row } from "../api";
+import ExchangeButton from "../shared/ExchangeButton";
 import FastApplyMark from "../shared/FastApplyMark";
 import InterviewButton from "../shared/InterviewButton";
 import Paragraphs from "../shared/Paragraphs";
@@ -48,8 +49,8 @@ function contents(review: FormReview) {
 }
 
 /** The panel at the right of the board for a sent application: its answers, CV, letter, fields and the
- * screenshot taken before sending, one tab each, « Entretien » and « Refus » or their undo (onChanged: the
- * board loads again).
+ * screenshot taken before sending, one tab each, « Entretien », « Échange » and « Refus » or their undo
+ * (onChanged: the board loads again).
  * A new key reloads it (a failed load tries again). */
 export default function SentPanel({ row, onClose, onChanged }: { row: Row; onClose: () => void; onChanged: () => void }) {
   const { t, lookup, formatTime } = useSettings();
@@ -110,6 +111,7 @@ export default function SentPanel({ row, onClose, onChanged }: { row: Row; onClo
           )}
           <div className="mt-2 flex flex-wrap items-center gap-3">
             {row.state === "sent" && <InterviewButton id={id} recorded={row.interview_at !== null} onDone={onChanged} />}
+            {row.state === "sent" && row.interview_at === null && <ExchangeButton id={id} recorded={row.exchange_at !== null} onDone={onChanged} />}
             <RefusalButton id={id} refused={row.state === "refused"} onDone={onChanged} />
           </div>
         </div>

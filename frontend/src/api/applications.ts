@@ -11,7 +11,7 @@ export type RetryStage = "draft" | "fill" | "review" | "capture" | "resume";
 /** What blocks a row, as the server names it (applai.applications.Cause). */
 export type Cause = "questions_missing" | "sentences_flagged" | "sign_in" | "captcha" | "closed" | "no_form" | "cap" | "tab_left" | "tab_unusable" | "step_failed";
 
-export const GROUPS = ["in_progress", "waiting", "interviews", "sent", "refused", "dropped", "archived"] as const;
+export const GROUPS = ["in_progress", "waiting", "interviews", "exchanges", "sent", "refused", "dropped", "archived"] as const;
 export type Group = (typeof GROUPS)[number];
 
 /** One application of the dashboard, or an old-workflow offer, which has no application. */
@@ -80,6 +80,8 @@ export interface Row {
   acknowledged_at: string | null;
   /** When the candidate recorded an interview, or a mail invited to one; a refusal keeps it. */
   interview_at: string | null;
+  /** When the candidate recorded an exchange with the company, or its first mail came; a refusal keeps it. */
+  exchange_at: string | null;
   /** When it was sent, a refusal's undo aside; none when never sent, and for the old workflow's. */
   sent_at: string | null;
 }
@@ -130,6 +132,9 @@ export const applicationsApi = {
   /** The company invited the candidate, or the candidate undoes it (409 outside sent, or twice). */
   recordInterview: (id: number) => requestEmpty("POST", `/api/applications/${id}/interview`),
   undoInterview: (id: number) => requestEmpty("DELETE", `/api/applications/${id}/interview`),
+  /** The company is in touch with the candidate, or the candidate undoes it (409 as for an interview). */
+  recordExchange: (id: number) => requestEmpty("POST", `/api/applications/${id}/exchange`),
+  undoExchange: (id: number) => requestEmpty("DELETE", `/api/applications/${id}/exchange`),
   /** Read the form again in Chrome, in the background (202), of an application drafted to reviewed. */
   readAgain: (id: number) => requestEmpty("POST", `/api/applications/${id}/read-again`),
   /** Start a failed stage again:Drafting, Filling, Review or the form read in Chrome runs in the background (202). */

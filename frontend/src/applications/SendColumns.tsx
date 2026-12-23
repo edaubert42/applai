@@ -2,19 +2,22 @@ import type { Row } from "../api";
 import { useSettings } from "../shared/lib/settings";
 
 type Unit = "day" | "week" | "month";
-export type Outcome = "interview" | "refusal" | "unanswered";
+export type Outcome = "interview" | "refusal" | "exchange" | "unanswered";
+/** What the strip counts in words, one or several. */
+export type Counted = "sends" | "responses" | "refusals" | "interviews" | "exchanges" | "older";
 
 /** From the bottom of a column up, each with its colour. */
 const PARTS = [
   ["interview", "bg-score"],
   ["refusal", "bg-minus-border"],
+  ["exchange", "bg-status-orange"],
   ["unanswered", "bg-outline"],
 ] as const;
 const BAR = 116; // px, the tallest column
 
-/** The furthest point a send reached: an interview (even refused since), else a refusal, else none. */
+/** The furthest point a send reached: an interview (even refused since), else a refusal, else an exchange, else none. */
 export const outcome = (row: Row): Outcome =>
-  row.interview_at !== null ? "interview" : row.state === "refused" ? "refusal" : "unanswered";
+  row.interview_at !== null ? "interview" : row.state === "refused" ? "refusal" : row.exchange_at !== null ? "exchange" : "unanswered";
 
 /** The local day, Monday or first of the month of a date. Calendar sums, so summer time moves nothing. */
 function startOf(date: Date, unit: Unit): Date {
@@ -41,7 +44,7 @@ interface Props {
   from: Date;
   /** The refusals received in the period for sends older than it. */
   older: number;
-  count: (key: "sends" | "responses" | "refusals" | "interviews" | "older", n: number) => string;
+  count: (key: Counted, n: number) => string;
 }
 
 /** The sends of each day, week or month of the period, and what they became. */
@@ -51,7 +54,7 @@ export default function SendColumns({ sends, period, from, older, count }: Props
   if (period === "all" && starts(from, "week").length > 12) unit = "month";
 
   const tally = (rows: Row[]) => {
-    const n = { interview: 0, refusal: 0, unanswered: 0 };
+    const n = { interview: 0, refusal: 0, exchange: 0, unanswered: 0 };
     for (const row of rows) n[outcome(row)] += 1;
     return n;
   };
@@ -89,6 +92,7 @@ export default function SendColumns({ sends, period, from, older, count }: Props
               sends: count("sends", total),
               interviews: count("interviews", parts.interview),
               refusals: count("refusals", parts.refusal),
+              exchanges: count("exchanges", parts.exchange),
               unanswered: t("applications.strip.unanswered", { n: parts.unanswered }),
             })}
             className="flex min-w-6 flex-1 flex-col items-center"

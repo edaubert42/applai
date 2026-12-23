@@ -2,10 +2,10 @@
 
 An application is in progress while its next move is an agent's, waiting while its next
 move is the candidate's (a gate), then sent, refused (the company said no) or dropped. A
-sent application with an interview recorded is in interviews instead of sent. An
-offer the old workflow handles has no application: the Notion sync only reads it (ADR 0006).
-It is a row of its own, in progress, with its Notion status as written; no status is guessed
-to mean sent or dropped.
+sent application with an interview recorded is in interviews instead of sent, else in exchanges
+with an exchange recorded. An offer the old workflow handles has no application: the Notion sync
+only reads it (ADR 0006). It is a row of its own, in progress, with its Notion status as written;
+no status is guessed to mean sent or dropped.
 """
 
 from collections.abc import Mapping, Sequence
@@ -143,12 +143,14 @@ class Row(BaseModel):
     acknowledged_at: datetime | None = None
     # When the candidate recorded an interview, or a mail invited to one, in UTC.
     interview_at: datetime | None = None
+    # When the candidate recorded an exchange with the company, or its first mail came, in UTC.
+    exchange_at: datetime | None = None
     # When it was sent, in UTC (offers.quota.became_sent); none for the old workflow's rows.
     sent_at: datetime | None = None
 
     @field_serializer(
         "changed_at", "fast_apply_at", "copilot_at", "by_hand_at", "refusal_received_at",
-        "acknowledged_at", "interview_at", "sent_at",
+        "acknowledged_at", "interview_at", "exchange_at", "sent_at",
     )  # fmt: skip
     def _utc(self, value: datetime | None) -> str | None:
         return None if value is None else value.replace(tzinfo=UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -158,6 +160,7 @@ class Board(BaseModel):
     in_progress: list[Row]
     waiting: list[Row]
     interviews: list[Row]  # sent, with an interview recorded
+    exchanges: list[Row]  # sent, with an exchange recorded and no interview
     sent: list[Row]
     refused: list[Row]  # sent, and the company said no
     dropped: list[Row]
@@ -170,6 +173,15 @@ def _tab_open(application: Application, open_tabs: list[str] | None) -> bool | N
     if application.lock_tab is not None:  # the agent's tab is in no group the extension reports,
         return True  # but the extension locks it and reports it failed once it is gone
     return any(same_form_url(url, application.form_url) for url in open_tabs)
+
+
+def _group(application: Application) -> str:
+    """The furthest a sent application went, interviews then exchanges, else its state."""
+    if application.state == _S.SENT and application.interview_at is not None:
+        return "interviews"
+    if application.state == _S.SENT and application.exchange_at is not None:
+        return "exchanges"
+    return application.state
 
 
 def _cause(
@@ -244,7 +256,7 @@ def board(
     waiting_on: Mapping[int, FillWait] | None = None,
     sent_statuses: Sequence[str] = (),
 ) -> Board:
-    """The candidate's applications in seven groups, the latest change first in each.
+    """The candidate's applications in eight groups, the latest change first in each.
 
     open_tabs: the URLs of the tabs in the extension's group, none when it has not said lately.
     running: the agent running now on each application, by id (AgentRunner.running).
@@ -296,9 +308,7 @@ def board(
         answers.setdefault(answer.application_id, []).append(answer)
     rows = [
         (
-            "interviews"
-            if application.state == _S.SENT and application.interview_at is not None
-            else str(application.state),
+            _group(application),
             Row(
                 id=application.id,
                 offer_id=offer.id,
@@ -346,6 +356,7 @@ def board(
                 refusal_received_at=application.refusal_received_at,
                 acknowledged_at=application.acknowledged_at,
                 interview_at=application.interview_at,
+                exchange_at=application.exchange_at,
                 sent_at=sent_at,
             ),
         )
@@ -387,6 +398,7 @@ def board(
         in_progress=group(*_IN_PROGRESS),
         waiting=group(*_WAITING),
         interviews=group("interviews"),
+        exchanges=group("exchanges"),
         sent=group(_S.SENT),
         refused=group(_S.REFUSED),
         dropped=group(_S.DROPPED),
