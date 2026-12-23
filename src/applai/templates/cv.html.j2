@@ -51,6 +51,7 @@
   /* Bullets (ATS-safe: no absolute positioning, so the PDF text order stays heading -> bullets) */
   ul { margin: 0.7mm 0 0; padding: 0; list-style: none; }
   li { padding-left: var(--bi); }
+  li + li, .kv + .kv { margin-top: {{ bg|default('0') }}; }
   li::before { content: "\2022"; display: inline-block; box-sizing: border-box; width: var(--bi); margin-left: calc(-1 * var(--bi)); padding-left: {{ bl|default('0.6mm') }}; font-size: {{ bs|default('1.15em') }}; line-height: 0; }
 
   .kv { display: grid; grid-template-columns: {{ kw|default('27mm') }} 1fr; column-gap: 2mm; }

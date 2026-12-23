@@ -29,7 +29,8 @@ _MARGINS_MM = (8, 13, 7, 13)  # top, right, bottom, left
 _LAYOUT = {
     "fs": "9pt",
     "lh": "1.25",
-    "gap": "0.7",
+    "gap": "0.82",  # factor on the spaces between sections and entries
+    "bg": "0.5mm",  # space between two bullets
     "pm": " ".join(f"{margin}mm" for margin in _MARGINS_MM),
     "ps": "25mm",
     "edu1": True,
