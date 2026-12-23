@@ -25,17 +25,18 @@ under SCAN_ERRORS_LOCK: the scan writes its own errors there too.
 """
 
 from functools import partial
+from pathlib import Path
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from starlette.datastructures import State
 
-from applai.models import LOCAL_USER_ID, Scan
+from applai.models import LOCAL_USER_ID, Offer, OfferState, Scan
 from applai.models.base import utc
 from applai.offers import extension_pages
 from applai.offers.screening import screen_offer
 from applai.pipeline.scan import read_new_offer
-from applai.profile import ProfileError, load_profile
+from applai.profile import Profile, ProfileError, load_profile
 from applai.watch import ats_search, glassdoor, wttj
 from applai.watch.page.logos import LOGOS_DIR, cached_logo, keep_logo
 from applai.watch.scan import SCAN_ERRORS_LOCK, Watch
@@ -139,6 +140,14 @@ def receive_search(state: State, query: str, html: str | None) -> list[int]:
     return added
 
 
+def _asks_nothing(session: Session, offer: Offer, profile: Profile, logos: Path) -> bool:
+    """Whether Glassdoor is not asked for an offer: a new one screening sets aside, or one added
+    by hand, asked for its logo alone, that has one."""
+    if offer.state == OfferState.ACCEPTED:
+        return bool(offer.logo or cached_logo(offer.company, logos))
+    return screen_offer(session, offer, profile) is not None
+
+
 def next_company(state: State) -> tuple[str | None, str | None]:
     """The next company whose rating to read, while a scan runs, and its Glassdoor URL: none once
     the scan found a page it could not read, or read as many as it may (applai.watch.glassdoor)."""
@@ -152,8 +161,9 @@ def next_company(state: State) -> tuple[str | None, str | None]:
         running = state.watch is not None and scanner is not None and scanner.status().running
         company = None
         if running and scan is not None and glassdoor.UNREADABLE not in scan.errors:
-            screen, now = partial(screen_offer, profile=profile), utc(state.clock())
-            company = glassdoor.next_company(session, screen, now, scan.started_at, LOCAL_USER_ID)
+            skip = partial(_asks_nothing, profile=profile, logos=state.data_dir / LOGOS_DIR)
+            now = utc(state.clock())
+            company = glassdoor.next_company(session, skip, now, scan.started_at, LOCAL_USER_ID)
         session.commit()  # the offers screening set aside
     return company, company and glassdoor.search_url(company)
 

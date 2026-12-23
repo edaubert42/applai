@@ -17,7 +17,7 @@ from html.parser import HTMLParser
 from urllib.parse import unquote, urlencode, urljoin, urlsplit
 
 from pydantic import BaseModel
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from applai.models import CompanyRating, Offer, OfferOrigin, OfferState
@@ -140,7 +140,7 @@ def search_url(company: str) -> str:
 
 def next_company(
     session: Session,
-    screen: Callable[[Session, Offer], str | None],
+    skip: Callable[[Session, Offer], bool],
     now: datetime,
     scan_started: datetime,
     user_id: int,
@@ -148,9 +148,10 @@ def next_company(
     """The company to read next: the newest offer's whose rating is not known or is due again.
 
     Offers waiting for the candidate (new, described, triaged) that screening does not set
-    aside, never the old workflow's. At most MAX_PER_SCAN companies are asked in a scan.
-    screen, handed in by the caller (ADR 0018), screens a new offer: it returns the rule that
-    sets it aside, as applai.api.browser.pages does; the caller commits.
+    aside, never the old workflow's; and offers added by hand, accepted at once, that have no
+    logo. At most MAX_PER_SCAN companies are asked in a scan.
+    skip, handed in by the caller (ADR 0018), says whether a new or a by-hand offer asks for
+    nothing (applai.pipeline.scan_reads); the caller commits.
     """
     read = session.scalar(
         select(func.count()).where(
@@ -162,15 +163,16 @@ def next_company(
     rows = list(session.scalars(select(CompanyRating).where(CompanyRating.user_id == user_id)))
     offers = session.scalars(
         select(Offer)
-        .where(Offer.user_id == user_id, Offer.state.in_(_WAITING),
-               Offer.origin != OfferOrigin.OLD_WORKFLOW)
+        .where(Offer.user_id == user_id, or_(
+            and_(Offer.state.in_(_WAITING), Offer.origin != OfferOrigin.OLD_WORKFLOW),
+            and_(Offer.state == OfferState.ACCEPTED, Offer.origin == OfferOrigin.MANUAL)))
         .order_by(Offer.id.desc())
     ).all()  # fmt: skip
     for offer in offers:
         names = company_names(offer.company)
         if not names or any(names & set(row.names) and row.due_at > now for row in rows):
             continue
-        if offer.state == OfferState.NEW and screen(session, offer):
+        if offer.state in (OfferState.NEW, OfferState.ACCEPTED) and skip(session, offer):
             continue
         return offer.company
     return None
