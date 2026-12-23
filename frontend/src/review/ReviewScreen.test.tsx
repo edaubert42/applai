@@ -57,8 +57,9 @@ describe("the scroll", () => {
       fakeApi(reviewRoutes({ to_review: [], later: [{ ...bob, state: "later" }] }));
       render(<App />);
       fireEvent.click(await screen.findByRole("tab", { name: fill(fr["review.tab.later"], { n: 1 }) }));
+      const decline = await screen.findByRole("button", { name: fr["card.notInterested"] });
       scrolls.length = 0;
-      fireEvent.click(screen.getByRole("button", { name: fr["card.notInterested"] }));
+      fireEvent.click(decline);
       expect(scrolls).toEqual([["offer-2", { block: "start" }]]);
     } finally {
       delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
@@ -613,8 +614,8 @@ describe("the list of offers", () => {
     await openScreen(reviewRoutes({ to_review: [aCard()], later: parked }), false);
     fireEvent.click(screen.getByRole("tab", { name: fill(fr["review.tab.later"], { n: 2 }) }));
 
+    await waitFor(() => expect(screen.getAllByRole("article")).toHaveLength(2));
     expect(rows()).toHaveLength(0);
-    expect(screen.getAllByRole("article")).toHaveLength(2);
     expect(screen.getByRole("heading", { name: "Plombier" })).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Développeuse web" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Réduire/ })).toBeNull();
@@ -747,7 +748,7 @@ describe("a decision", () => {
     const calls = await openScreen(reviewRoutes({ to_review: [aCard()], later: parked }), false);
     fireEvent.click(screen.getByRole("tab", { name: fill(fr["review.tab.later"], { n: 2 }) }));
 
-    seen([screen.getByRole("article", { name: /Développeuse web/ }).id]);
+    seen([(await screen.findByRole("article", { name: /Développeuse web/ })).id]);
     fireEvent.keyDown(document, { key: "ArrowRight" });
 
     await waitFor(() => expect(decisions(calls)).toHaveLength(1));
@@ -789,7 +790,7 @@ describe("already applied", () => {
     fakeApi(reviewRoutes({ to_review: [], later: [{ ...bob, state: "later" }] }));
     render(<App />);
     fireEvent.click(await screen.findByRole("tab", { name: fill(fr["review.tab.later"], { n: 1 }) }));
-    expect(applied()).toBeTruthy();
+    expect(await screen.findByRole("button", { name: fr["card.alreadyApplied"] })).toBeTruthy();
   });
 
   it("keeps the card and shows the error when the API refuses, and a retry is one more decision", async () => {
@@ -1014,7 +1015,7 @@ describe("the views", () => {
     expect(screen.getByRole("tab", { name: fill(fr["review.tab.later"], { n: 1 }) })).toBeTruthy();
     fireEvent.click(screen.getByRole("tab", { name: fill(fr["review.tab.screened_out"], { n: 7 }) }));
 
-    expect(screen.getByText("Premier tri : « Senior » dans le titre")).toBeTruthy();
+    expect(await screen.findByText("Premier tri : « Senior » dans le titre")).toBeTruthy();
     expect(screen.getByText("Premier tri : trop d’expérience demandée")).toBeTruthy();
     expect(screen.getByText("Premier tri : profil senior ou confirmé demandé")).toBeTruthy();
     expect(screen.getByText("Premier tri : poste sans réalisation concrète")).toBeTruthy();
@@ -1043,7 +1044,7 @@ describe("an offer set aside as unreadable", () => {
 
     fireEvent.click(screen.getByRole("tab", { name: fill(fr["review.tab.screened_out"], { n: 1 }) }));
 
-    expect(screen.getByText("Premier tri : page illisible")).toBeTruthy();
+    expect(await screen.findByText("Premier tri : page illisible")).toBeTruthy();
     expect(screen.getByText("the page answered HTTP 403")).toBeTruthy();
   });
 });
@@ -1091,11 +1092,12 @@ describe("the contract filter", () => {
     expect(filter(fr).textContent).toBe("CDD (1)");
 
     fireEvent.click(screen.getByRole("tab", { name: fill(fr["review.tab.later"], { n: 1 }) }));
+    expect(await screen.findByText(fr["review.empty"])).toBeTruthy();
     expect(screen.queryByRole("heading", { name: "Chef de projet" })).toBeNull();
-    expect(screen.getByText(fr["review.empty"])).toBeTruthy();
 
     pick("Alternance (0)");
     fireEvent.click(screen.getByRole("tab", { name: fill(fr["review.tab.screened_out"], { n: 1 }) }));
+    await screen.findByRole("button", { name: menuName(fr["review.contract.label"]) }); // its offers are loaded
     expect(screen.queryByText("Stagiaire RH")).toBeNull();
     pick("Stage (1)");
     expect(screen.getByText("Stagiaire RH")).toBeTruthy();
@@ -1217,7 +1219,7 @@ describe("accepting an offer and loading counts", () => {
   it("shows no « À revoir · 0 » count badge before cards finish loading", async () => {
     let resolveToReview: (cards: ReturnType<typeof aCard>[]) => void = () => {};
     fakeApi({
-      ...reviewRoutes(),
+      ...reviewRoutes({ to_review: [aCard()] }),
       [REVIEW("to_review")]: () => new Promise((resolve) => (resolveToReview = resolve)),
     });
     render(<App />);

@@ -110,6 +110,7 @@ export interface OfferAdded {
 
 export const offersApi = {
   cards: (view: View) => request<Card[]>("GET", `/api/review?view=${view}`),
+  reviewCounts: () => request<Record<View, number>>("GET", "/api/review/counts"),
   decide: (id: number, decision: Decision) =>
     request<unknown>("POST", `/api/offers/${id}/decision`, decision),
   addOffer: (url: string) => request<OfferAdded>("POST", "/api/offers", { url }),

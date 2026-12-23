@@ -19,7 +19,17 @@ from applai.models.base import utc
 from applai.offers import reread
 from applai.offers.quota import QuotaError, QuotaFull, check_accept, load_limits, quotas
 from applai.offers.reread import RereadRefused
-from applai.offers.review import Card, Decision, DecisionRequest, OfferNotFound, View, cards, decide
+from applai.offers.review import (
+    Card,
+    Counts,
+    Decision,
+    DecisionRequest,
+    OfferNotFound,
+    View,
+    cards,
+    counts,
+    decide,
+)
 from applai.orchestrator import TransitionError
 from applai.pipeline.drafting import draft_in_background
 from applai.texts import form_reader
@@ -138,6 +148,13 @@ def review(view: View, session: _Session, min_score: _MinScore, request: Request
         card.glassdoor = rated.get(card.company)
     _company_logos(request, found)
     return found
+
+
+@router.get("/review/counts")
+def review_counts(session: _Session, min_score: _MinScore) -> Counts:
+    """How many offers each view of the To review screen holds: it loads a view's cards only
+    when the candidate opens it."""
+    return counts(session, LOCAL_USER_ID, min_score)
 
 
 @router.post("/offers/{offer_id}/decision", status_code=201)

@@ -5,13 +5,14 @@ import DeclinePanel from "../shared/DeclinePanel";
 import { CardBody, Decisions, Header, Logo, OfferRow, useQuotaText, useSourceName } from "../shared/ReviewCard";
 import ScanBar from "./ScanBar";
 import { useSettings } from "../shared/lib/settings";
+import { button } from "../shared/lib/styles";
 
-type Lists = Record<View, Card[]>;
 type Sort = "score" | "date";
 const SORTS: readonly Sort[] = ["date", "score"];
 
 const focus = "focus-visible:outline-2 focus-visible:outline-link";
 const REREAD_POLL_MS = 5000;
+const PAGE = 50; // the offers a view shows at first, and adds at each « Voir plus »
 const WIDE = "(min-width: 64rem)"; // Tailwind's lg: the panel stands beside the rows from there on
 
 /** Whether the window is wide enough for the panel beside the rows. */
@@ -38,7 +39,7 @@ function asQuota(detail: unknown): Quota | null {
 /**
  * The To review screen: the scan, the three views, and the offers with their decisions.
  * To review lists its offers as rows at the left and shows the selected offer's card in a panel at the right;
- * Later shows its cards.
+ * Later shows its cards. A view's offers load when its tab is first opened.
  * onScanEnded tells the page that a scan ended, so it asks for the services' state again.
  */
 export default function ReviewScreen({ onScanEnded }: { onScanEnded: () => void }) {
@@ -47,7 +48,9 @@ export default function ReviewScreen({ onScanEnded }: { onScanEnded: () => void 
   const [view, setView] = useState<View>("to_review");
   const [sort, setSort] = useState<Sort>("date");
   const [contract, setContract] = useContractChoice();
-  const [lists, setLists] = useState<Lists | null>(null);
+  const [lists, setLists] = useState<Partial<Record<View, Card[]>>>({}); // the views opened so far
+  const [counts, setCounts] = useState<Record<View, number> | null>(null);
+  const [limit, setLimit] = useState(PAGE);
   const [failed, setFailed] = useState(false);
   const [problem, setProblem] = useState(false); // a decision the API refused
   const [full, setFull] = useState<Quota | null>(null); // the quota that refused an Accept
@@ -58,7 +61,8 @@ export default function ReviewScreen({ onScanEnded }: { onScanEnded: () => void 
   const deciding = useRef(false);
   const visible = useRef(new Map<number, number>()); // the share of each card on screen
 
-  const [loads, setLoads] = useState(0); // each change loads the cards again
+  const [loads, setLoads] = useState(0); // each change loads the cards again, those of another view once it is opened
+  const loadedAt = useRef<Partial<Record<View, number>>>({}); // the value of loads each view was loaded for
   const reload = useCallback(() => setLoads((count) => count + 1), []);
   const scanned = useCallback(() => {
     reload();
@@ -66,11 +70,14 @@ export default function ReviewScreen({ onScanEnded }: { onScanEnded: () => void 
   }, [reload, onScanEnded]);
 
   useEffect(() => {
+    if (loadedAt.current[view] === loads) return;
     let current = true;
-    Promise.all(VIEWS.map((name) => api.cards(name))).then(
-      ([to_review = [], later = [], screened_out = []]) => {
+    Promise.all([api.cards(view), api.reviewCounts()]).then(
+      ([cards, count]) => {
         if (!current) return;
-        setLists({ to_review, later, screened_out });
+        loadedAt.current[view] = loads;
+        setLists((now) => ({ ...now, [view]: cards }));
+        setCounts(count);
         setFailed(false);
       },
       () => current && setFailed(true),
@@ -78,17 +85,19 @@ export default function ReviewScreen({ onScanEnded }: { onScanEnded: () => void 
     return () => {
       current = false;
     };
-  }, [loads]);
+  }, [loads, view]);
 
-  const shown = useMemo(() => {
-    const cards = (lists?.[view] ?? []).filter((card) => matches(contract, card));
+  const loaded = lists[view];
+  const matching = useMemo(() => {
+    const cards = (loaded ?? []).filter((card) => matches(contract, card));
     if (view === "screened_out") return cards;
     return [...cards].sort((a, b) =>
       sort === "date"
         ? new Date(b.seen_at).getTime() - new Date(a.seen_at).getTime()
         : (b.score ?? -1) - (a.score ?? -1),
     );
-  }, [lists, view, sort, contract]);
+  }, [loaded, view, sort, contract]);
+  const shown = useMemo(() => matching.slice(0, limit), [matching, limit]);
   const decliningCard = shown.find((card) => card.id === declining);
   const asRows = view === "to_review";
   const wide = useWide();
@@ -152,15 +161,16 @@ export default function ReviewScreen({ onScanEnded }: { onScanEnded: () => void 
       // « Intéressé » asks the extension for the offer's form in a tab: it opens now (extension/wake.js).
       if (decision.decision === "interested") window.postMessage({ type: "applai-wake" }, window.location.origin);
       if (selected?.id === card.id) {
-        const at = shown.indexOf(card);
-        select((shown[at + 1] ?? shown[at - 1])?.id ?? null); // the next offer, or the one above the last
+        const at = matching.indexOf(card);
+        select((matching[at + 1] ?? matching[at - 1])?.id ?? null); // the next offer, or the one above the last
       }
-      setLists((now) => {
-        if (!now) return now;
-        const without = (cards: Card[]) => cards.filter((other) => other.id !== card.id);
-        const later = decision.decision === "later" ? [{ ...card, state: "later" }, ...now.later] : now.later;
-        return { to_review: without(now.to_review), later: without(later), screened_out: without(now.screened_out) };
-      });
+      setLists((now) => ({
+        ...now,
+        ...(decision.decision === "later" && now.later && { later: [{ ...card, state: "later" }, ...now.later] }),
+        [view]: now[view]?.filter((other) => other.id !== card.id),
+      }));
+      const kept = decision.decision === "later" ? 1 : 0;
+      setCounts((now) => now && { ...now, later: now.later + kept, [view]: now[view] - 1 });
       setDeclining(null);
     } catch (error) {
       const quota = error instanceof ApiError && error.status === 409 ? asQuota(error.detail) : null;
@@ -173,7 +183,7 @@ export default function ReviewScreen({ onScanEnded }: { onScanEnded: () => void 
   }
 
   // The extension answers within a minute or so: the cards load again until no read is pending.
-  const waiting = lists?.to_review.some((card) => card.rereading) ?? false;
+  const waiting = lists.to_review?.some((card) => card.rereading) ?? false;
   useEffect(() => {
     if (!waiting) return;
     const timer = setInterval(reload, REREAD_POLL_MS);
@@ -273,10 +283,18 @@ export default function ReviewScreen({ onScanEnded }: { onScanEnded: () => void 
     );
   }
 
+  const more = matching.length > shown.length && (
+    <div className="text-center">
+      <button type="button" onClick={() => setLimit(limit + PAGE)} className={button}>
+        {t("review.more", { n: matching.length - shown.length })}
+      </button>
+    </div>
+  );
+
   return (
     <div data-wide={asRows || undefined} className={`mx-auto space-y-7 ${asRows ? "max-w-350" : "max-w-215"}`}>
       <ScanBar onScanned={scanned} onAdded={reload} />
-      {lists && (
+      {counts && (
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div role="tablist" aria-label={t("review.tabs")} className="flex flex-wrap gap-1 rounded-pill bg-surface p-1">
             {VIEWS.map((name) => (
@@ -287,19 +305,21 @@ export default function ReviewScreen({ onScanEnded }: { onScanEnded: () => void 
                 aria-selected={name === view}
                 onClick={() => {
                   setView(name);
+                  setLimit(PAGE);
+                  setFailed(false);
                   select(null);
                 }}
                 className={`min-h-11 cursor-pointer rounded-pill px-5 font-medium ${focus} ${
                   name === view ? "blue-pill hover:brightness-90" : "text-muted hover:text-text"
                 }`}
               >
-                {t(`review.tab.${name}`, { n: lists[name].length })}
+                {t(`review.tab.${name}`, { n: counts[name] })}
               </button>
             ))}
           </div>
-          <div className="flex flex-wrap items-center gap-3">
+          <div hidden={!loaded} className="flex flex-wrap items-center gap-3">
             <ContractFilter
-              items={lists[view]}
+              items={loaded ?? []}
               choice={contract}
               onChoose={(type) => {
                 setContract(type);
@@ -319,12 +339,15 @@ export default function ReviewScreen({ onScanEnded }: { onScanEnded: () => void 
         </div>
       )}
       {failed && <p role="alert" className="text-minus">{t("review.error")}</p>}
-      {!lists && !failed && <p role="status" className="text-muted">{t("screen.loading")}</p>}
+      {!loaded && !failed && <p role="status" className="text-muted">{t("screen.loading")}</p>}
       {problem && <p role="alert" className="text-minus">{t("decision.error")}</p>}
       {full && <p role="alert" className="text-minus">{quotaText(full)}</p>}
       {rereadFailed && <p role="alert" className="text-minus">{t("card.rereadRefused")}</p>}
       {view === "screened_out" ? (
-        <ScreenedOut cards={shown} acceptingId={acceptingId} onRescue={(card) => void decide(card, { decision: "interested" })} />
+        <>
+          <ScreenedOut cards={shown} acceptingId={acceptingId} onRescue={(card) => void decide(card, { decision: "interested" })} />
+          {more}
+        </>
       ) : (
         <>
           {asRows ? (
@@ -336,9 +359,10 @@ export default function ReviewScreen({ onScanEnded }: { onScanEnded: () => void 
                     {!wide && card.id === selected?.id && <div className="mt-3">{fullCard(card)}</div>}
                   </li>
                 ))}
+                {more && <li>{more}</li>}
               </ul>
               {wide && selected && fullCard(selected, true)}
-              {lists && !selected && (
+              {loaded && !selected && (
                 <p className="w-full min-w-0 flex-1 rounded-card border border-border bg-surface p-7 text-center text-muted">
                   {t("review.empty")}
                 </p>
@@ -346,8 +370,9 @@ export default function ReviewScreen({ onScanEnded }: { onScanEnded: () => void 
             </div>
           ) : (
             <>
-              {lists && shown.length === 0 && <p className="text-center text-muted">{t("review.empty")}</p>}
+              {loaded && shown.length === 0 && <p className="text-center text-muted">{t("review.empty")}</p>}
               {shown.map((card) => fullCard(card))}
+              {more}
             </>
           )}
           {shown.length > 0 && (

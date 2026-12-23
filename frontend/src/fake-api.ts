@@ -34,6 +34,7 @@ export function fakeApi(routes: Record<string, Reply | ((call: Call) => Reply)>)
 }
 
 export const REVIEW = (view: string) => `GET /api/review?view=${view}`;
+export const REVIEW_COUNTS = "GET /api/review/counts";
 export const DECISION = (id: number) => `POST /api/offers/${id}/decision`;
 
 /** A fictional offer's card, a Triage result included. */
@@ -169,6 +170,11 @@ export function reviewRoutes(
     [REVIEW("to_review")]: views.to_review ?? [],
     [REVIEW("later")]: views.later ?? [],
     [REVIEW("screened_out")]: views.screened_out ?? [],
+    [REVIEW_COUNTS]: {
+      to_review: views.to_review?.length ?? 0,
+      later: views.later?.length ?? 0,
+      screened_out: views.screened_out?.length ?? 0,
+    },
     "GET /api/scan": scan,
   };
 }
