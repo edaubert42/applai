@@ -27,7 +27,9 @@ PHONE = re.compile(
 )
 CITY = re.compile(r"\b(ville|city)\b")
 # What Drafting also leaves: any name, mobile or link, filled from the profile or left empty.
-_OTHER_IDENTITY = re.compile(r"\b(nom|name|mobile|url|linkedin|github|site web|website|portfolio)\b")
+_OTHER_IDENTITY = re.compile(
+    r"\b(nom|name|mobile|url|linkedin|github|site web|website|portfolio)\b"
+)
 # The address fields, likewise; anchored, so "Adresse de l'entreprise" is not one.
 STREET = re.compile(
     r"^((votre|your) )?(adresse( postale)?|address( line 1)?|street( address| name( and type)?)?)$"
