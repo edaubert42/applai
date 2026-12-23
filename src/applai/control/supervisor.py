@@ -21,7 +21,8 @@ no tool (ADR 0002), picks drop_closed, a drop code makes, or hand_over, a mark w
 reason; code refuses any other choice. A fix, a refusal or a failed call is a try, a row with
 its reason; after MAX_TRIES at a stage, code hands over unasked. No fix adds a word (ADR 0008).
 An application the candidate rescued from a drop is theirs: never dropped again, it is marked
-blocked at once, step check_offer.
+blocked at once, step check_offer. One whose filled form they took over in its tab (ADR 0023) is
+left alone.
 
 A drafted application blocks stage answers (answers_flagged) while it has a pending answer
 with a sentence the judge flagged (an issue on the whole answer is left to the candidate).
@@ -142,8 +143,9 @@ def _flagged(answer: DraftAnswer) -> bool:
 
 def _failures(a: Application, closed: bool, answers: Sequence[DraftAnswer] = ()) -> list[_Failure]:
     """The failed stages of an application, none once it is sent or dropped; closed: the site
-    closed its offer; answers: its drafted answers. None by hand: no agent runs on it."""
-    if a.state in ENDED_STATES or a.by_hand_at is not None:
+    closed its offer; answers: its drafted answers. None by hand, nor once the candidate took
+    its form over in its tab (applai.apply.copilot_take_over): no agent runs on it."""
+    if a.state in ENDED_STATES or a.by_hand_at is not None or a.copilot_taken_over_at is not None:
         return []
     found: list[_Failure] = []
     form = a.form_url_error
@@ -384,6 +386,7 @@ def _take_retry(
             .where(
                 Application.id == application_id,
                 Application.state.in_(states),
+                Application.copilot_taken_over_at.is_(None),  # nor taken over since the tick
                 column == failure.error,
             )
             .values(**clear)

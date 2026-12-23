@@ -102,7 +102,7 @@ export default function SentPanel({ row, onClose, onChanged }: { row: Row; onClo
           <CompanyLine company={row.company} glassdoor={row.glassdoor} />
           <h2 id="sent-panel-title" className="text-lg font-semibold [overflow-wrap:anywhere]">{row.title}</h2>
           <p className="text-sm text-muted [overflow-wrap:anywhere]">{formatTime(row.changed_at)}</p>
-          {review?.fast_apply_at && (
+          {review?.fast_apply_at && review.fast_apply_stopped === null && (
             <p className="mt-1 flex items-center gap-1.5 text-sm font-semibold text-link">
               <FastApplyMark />
               {t("validation.sent_by_fast_apply")}

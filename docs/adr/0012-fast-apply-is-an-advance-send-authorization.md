@@ -13,7 +13,7 @@ The rules:
 - **It stops at the first problem.** A single error or missing piece of information stops it at the gate it reached: the application waits there for the candidate like any other, with `send_authorized_at` null and a `fast_apply_stopped` code saying why (`judge_warning`, `answer_missing`, `cv_photo`, `cv_warning`, `review_problem`, `required_empty`, `stage_error`, `handed_over`, `fill_again`). Nothing is sent. The page words the code in its translation files.
 - **It ends after its first stop.** Every later gate of that application is the candidate's.
 - **It passes every answers gate**, a later page's (`answers_checked -> form_captured -> drafted`) under the same conditions as the first. Passing an answers gate sets the pending answers and the pending CV changes to `accepted`, with no label.
-- **A fill again ends it**, with the code `fill_again`: the candidate may have edited the tab by hand, so the send is theirs to authorize.
+- **A fill again ends it**, with the code `fill_again`: the candidate may have edited the tab by hand, so the send is theirs to authorize. So does the candidate taking the form over in its tab, with the code `taken_over` ([ADR 0023](0023-the-candidate-takes-over-a-form-an-agent-filled.md)).
 - **Gates it passes are recorded** in `state_changes` with actor `fast_apply`. They create no labels, so they do not count in correction rates (ADR 0004).
 - **The candidate turns it off** (`DELETE /api/applications/{id}/fast-apply`) at any time before the send is queued. Once the application is `validated` with `send_authorized_at` set, or sent, it answers 409: no route takes a send authorization back.
 - **The demo refuses it** with a 403, as it refuses every send (ADR 0007).
