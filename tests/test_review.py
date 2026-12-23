@@ -171,6 +171,22 @@ def test_screened_out_lists_the_rule_screened_then_the_offers_below_the_threshol
     assert cards[0]["logo"] == LOGO
 
 
+def test_the_counts_say_how_many_cards_each_view_holds(engine: Engine, client: TestClient):
+    reviewed_offer(engine, "data-engineer", "triaged", score=82)
+    reviewed_offer(engine, "data-analyst", "later", score=60)
+    reviewed_offer(engine, "data-architect", "later")
+    reviewed_offer(engine, "sales-engineer", "screened_out", rule="contract")
+    reviewed_offer(engine, "head-of-data", "screened_out", rule="years", score=90)
+    reviewed_offer(engine, "data-steward", "triaged", score=30)
+    reviewed_offer(engine, "data-intern", "declined", score=70)
+    reviewed_offer(engine, "other-candidate", "triaged", score=99, user_id=2)
+
+    counts = client.get("/api/review/counts").json()
+
+    assert counts == {"to_review": 1, "later": 2, "screened_out": 3}
+    assert counts == {view: len(_titles(client, view)) for view in counts}
+
+
 def test_the_threshold_is_the_review_min_score_setting_read_at_each_request(
     tmp_path: Path, engine: Engine, client: TestClient
 ):

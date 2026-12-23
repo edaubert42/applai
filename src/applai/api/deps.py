@@ -16,7 +16,8 @@ from applai.offers.review import Card
 from applai.pipeline.scanner import Scanner
 from applai.profile import Profile, ProfileError, load_profile
 from applai.settings import SettingsError, review_min_score
-from applai.watch.page.logos import LOGOS_DIR, cached_logo
+from applai.text import slugify
+from applai.watch.page.logos import LOGOS_DIR, kept_logos
 from applai.watch.scan import Watch
 
 
@@ -40,9 +41,9 @@ _MinScore = Annotated[int, Depends(_min_score)]
 
 def _company_logos(request: Request, items: Sequence[Card | Row]) -> None:
     """An offer with no logo of its own shows the one kept for its company, as Notion does."""
-    logos = request.app.state.data_dir / LOGOS_DIR
+    logos = kept_logos(request.app.state.data_dir / LOGOS_DIR)
     for item in items:
-        item.logo = item.logo or cached_logo(item.company, logos)
+        item.logo = item.logo or logos.get(slugify(item.company))
 
 
 def _for_agents(session: Session, application_id: int) -> Application:

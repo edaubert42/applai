@@ -59,6 +59,7 @@
   "review.tab.to_review": "À revoir · {n}",
   "review.tab.later": "Plus tard · {n}",
   "review.tab.screened_out": "Écartées · {n}",
+  "review.more": "Voir plus (encore {n})",
   "review.sort.short": "Trié par",
   "review.sort.label": "Trier les offres",
   "review.sort.score": "Score",

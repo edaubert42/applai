@@ -17,8 +17,11 @@ function isWorking(row: Row): boolean {
   return row.id !== null && (row.running !== null || (row.state !== null && WORKING_STATES.has(row.state)));
 }
 
+/** The last board read, null before the first; onLoaded takes the one read next. */
+type Loaded = { groups: Applications | null; onLoaded: (groups: Applications) => void };
+
 /** The Applications dashboard, or the Correct screen of the application being corrected. */
-export default function ApplicationsScreen() {
+export default function ApplicationsScreen(loaded: Loaded) {
   const [correcting, setCorrecting] = useState<Row | null>(null);
   const [validating, setValidating] = useState<Row | null>(null);
   const [tracing, setTracing] = useState<Row | null>(null);
@@ -37,7 +40,7 @@ export default function ApplicationsScreen() {
     return <FinalValidationScreen row={validating} onBack={back} onDone={back} onReopen={reopen} />;
   }
   if (tracing) return <TraceScreen row={tracing} onBack={() => setTracing(null)} />;
-  return <Board onCorrect={setCorrecting} onValidate={setValidating} onTrace={setTracing} />;
+  return <Board {...loaded} onCorrect={setCorrecting} onValidate={setValidating} onTrace={setTracing} />;
 }
 
 /** The sent application whose panel is open; opened is counted, so opening it again loads it again. */
@@ -49,16 +52,17 @@ const FOLDED: Group[] = ["dropped", "archived"]; // the owner opens them when ne
 
 /** Every application in six groups, the latest change first. */
 function Board({
+  groups,
+  onLoaded,
   onCorrect,
   onValidate,
   onTrace,
-}: {
+}: Loaded & {
   onCorrect: (row: Row) => void;
   onValidate: (row: Row) => void;
   onTrace: (row: Row) => void;
 }) {
   const { t } = useSettings();
-  const [groups, setGroups] = useState<Applications | null>(null);
   const [failed, setFailed] = useState(false);
   const [extensionConnected, setExtensionConnected] = useState(true);
   const demo = useDemo(); // the demo replays its fills: no extension needed
@@ -82,7 +86,7 @@ function Board({
     api.applications().then(
       (loaded) => {
         if (!current) return;
-        setGroups(loaded);
+        onLoaded(loaded);
         setFailed(false);
         // The open panel follows its row: a refusal, or its undo, shows there too.
         setViewing((old) => {
@@ -99,7 +103,7 @@ function Board({
     return () => {
       current = false;
     };
-  }, [loads]);
+  }, [loads, onLoaded]);
 
   // Refresh while any applAI application is still in a working state; stop once none is.
   const working = groups !== null && GROUPS.some((group) => groups[group].some(isWorking));

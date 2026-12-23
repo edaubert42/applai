@@ -121,6 +121,12 @@ def _joined(base: str, url: str) -> str | None:
 
 def cached_logo(company: str, logos: Path) -> str | None:
     """The company's logo file already in logos, if any."""
-    stem = slugify(company)
-    cached = sorted(logos.glob(f"{stem}.*")) if stem else []
-    return cached[0].name if cached else None
+    return kept_logos(logos).get(slugify(company))
+
+
+def kept_logos(logos: Path) -> dict[str, str]:
+    """The logo file of each company in logos, by its slug, in one read of the folder."""
+    found: dict[str, str] = {}
+    for name in sorted(file.name for file in logos.glob("[a-z0-9]*.*")):
+        found.setdefault(name.partition(".")[0], name)
+    return found

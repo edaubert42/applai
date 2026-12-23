@@ -21,8 +21,10 @@ def _named_in(text: str) -> list[str]:
     """The contracts a text names, each once, in the order of _CONTRACTS. « stage » names none
     in an English text (« an exciting stage of growth »)."""
     folded = f" {fold(text)} "
-    keys = {k: w for k, w in _CONTRACTS.items() if k != "stage" or not reads_english(text)}
-    return list(dict.fromkeys(word for key, word in keys.items() if f" {key} " in folded))
+    found = {k: w for k, w in _CONTRACTS.items() if f" {k} " in folded}
+    if "stage" in found and reads_english(text):  # asked last: it reads the whole text again
+        del found["stage"]
+    return list(dict.fromkeys(found.values()))
 
 
 def contracts_named(title: str, contract: str | None, description: str | None) -> Iterator[str]:

@@ -45,6 +45,22 @@ const stepFailed = { code: "step_failed", count: null } as const;
 const groupNamed =(name: string) => within(screen.getByRole("region", { name }));
 
 describe("the Applications dashboard", () => {
+  it("shows the board last read at once when its tab is opened again, then what changed since", async () => {
+    let answer: (board: unknown) => void = () => {};
+    let board: unknown = applicationsRoutes(groups)["GET /api/applications"];
+    await openScreen({ ...applicationsRoutes(groups), "GET /api/applications": () => board });
+    fireEvent.click(screen.getByRole("button", { name: fr["nav.insights"] }));
+    board = new Promise((resolve) => (answer = resolve));
+
+    fireEvent.click(screen.getByRole("button", { name: fr["nav.applications"] }));
+
+    expect(screen.queryByText(fr["screen.loading"])).toBeNull();
+    expect(screen.getByText("Agent de transit")).toBeTruthy();
+    await act(async () => answer({ ...applicationsRoutes()["GET /api/applications"], sent: [aRow({ id: 9, offer_id: 9, title: "Cariste", state: "sent" })] }));
+    expect(screen.getByText("Cariste")).toBeTruthy();
+    expect(screen.queryByText("Agent de transit")).toBeNull();
+  });
+
   it.each([
     ["fr", fr],
     ["en", en],
@@ -658,7 +674,7 @@ describe("the loading line of the applications", () => {
     expect(screen.queryByText(fr["screen.loading"])).toBeNull();
   });
 
-  it("never comes back on a refresh of a list already shown, and does on a screen opened again", async () => {
+  it("never comes back on a refresh of a list already shown, nor on its tab opened again", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const { hold, answer } = openHeld();
     await answer(working);
@@ -673,6 +689,6 @@ describe("the loading line of the applications", () => {
     hold();
     fireEvent.click(screen.getByRole("button", { name: fr["nav.review"] }));
     fireEvent.click(screen.getByRole("button", { name: fr["nav.applications"] }));
-    expect(screen.getByText(fr["screen.loading"])).toBeTruthy(); // nothing is shown there yet
+    expect(screen.queryByText(fr["screen.loading"])).toBeNull();
   });
 });

@@ -1,4 +1,5 @@
 import { useCallback, useState } from "react";
+import type { Applications } from "./api";
 import ApplicationsScreen from "./applications/ApplicationsScreen";
 import { DemoProvider, useDemo } from "./shared/lib/demo";
 import GenerateScreen from "./generate/GenerateScreen";
@@ -31,6 +32,7 @@ function Shell() {
   const [chosen, setChosen] = useState<Page | null>(null);
   const page = chosen ?? "review";
   const [scanEnds, setScanEnds] = useState(0); // each scan that ends asks for the services' state again
+  const [board, setBoard] = useState<Applications | null>(null); // kept from tab to tab: shown at once, then read again
   const scanEnded = useCallback(() => setScanEnds((count) => count + 1), []);
 
   return (
@@ -66,7 +68,7 @@ function Shell() {
         {page === "review" ? (
           <ReviewScreen onScanEnded={scanEnded} />
         ) : page === "applications" ? (
-          <ApplicationsScreen />
+          <ApplicationsScreen groups={board} onLoaded={setBoard} />
         ) : page === "generate" ? (
           <GenerateScreen />
         ) : page === "settings" ? (

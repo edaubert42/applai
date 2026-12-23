@@ -26,7 +26,7 @@ from enum import StrEnum
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, field_serializer, model_validator
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from applai.models import Label, Offer, OfferState, Triage
@@ -160,6 +160,33 @@ class Card(BaseModel):
     @field_serializer("seen_at")
     def _utc(self, value: datetime | None) -> str | None:
         return None if value is None else value.replace(tzinfo=UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+class Counts(BaseModel):
+    """How many cards each view holds."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    to_review: int
+    later: int
+    screened_out: int
+
+
+def counts(session: Session, user_id: int, min_score: int) -> Counts:
+    """How many cards cards() gives for each view, without reading an offer's text."""
+    triaged = Offer.state == OfferState.TRIAGED
+    aside = or_(Offer.state == OfferState.SCREENED_OUT, and_(triaged, Triage.score < min_score))
+    row = session.execute(
+        select(
+            func.count().filter(triaged, Triage.score >= min_score).label("to_review"),
+            func.count().filter(Offer.state == OfferState.LATER).label("later"),
+            func.count().filter(aside).label("screened_out"),
+        )
+        .select_from(Offer)
+        .outerjoin(Triage, Triage.offer_id == Offer.id)
+        .where(Offer.user_id == user_id)
+    ).one()
+    return Counts.model_validate(row)
 
 
 def cards(
