@@ -19,33 +19,17 @@ from reply_mails import (
     agent_answer,
     application_of,
     mail_kinds_read,
+    mark_sent,
     read_the_replies,
     reply_mail,
+    validated_application,
     with_updates_folder,
 )
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
 from applai.agents import AgentError, FailureKind, FakeBackend
-from applai.models import Application, MailRead, Offer
-from applai.orchestrator import Actor, move
-
-
-def _validated(engine: Engine, company: str = "Brindille", title: str = "Data Engineer") -> int:
-    with Session(engine) as session, session.begin():
-        offer = Offer(user_id=1, url=f"https://jobs.example.org/{company}/{title}", title=title,
-                      company=company)  # fmt: skip
-        session.add(offer)
-        session.flush()
-        application = Application(user_id=1, offer_id=offer.id, state="validated")
-        session.add(application)
-        session.flush()
-        return application.id
-
-
-def _mark_sent(engine: Engine, app_id: int) -> None:
-    with Session(engine) as session, session.begin():
-        move(session, session.get_one(Application, app_id), "sent", Actor.CANDIDATE)
+from applai.models import MailRead
 
 
 def _agent_read(engine: Engine) -> list[tuple[str, bool | None]]:
@@ -68,8 +52,8 @@ def _unread_confirmation(
     backend = FakeBackend([])
     assert read_the_replies(engine, tmp_path, microsoft, backend) == []
     assert backend.specs == [] and _agent_read(engine) == [("reply-1", False)]
-    app_id = _validated(engine)
-    _mark_sent(engine, app_id)
+    app_id = validated_application(engine)
+    mark_sent(engine, app_id)
     return app_id
 
 
@@ -140,7 +124,7 @@ def test_a_reply_that_does_not_name_the_companys_application_is_checked_once_mor
     microsoft.mails.append(mail)
     backend = FakeBackend([])
     assert read_the_replies(engine, tmp_path, microsoft, backend) == []
-    _mark_sent(engine, _validated(engine))
+    mark_sent(engine, validated_application(engine))
 
     assert read_the_replies(engine, tmp_path, microsoft, backend) == []
     listings = len(microsoft.filters)
@@ -158,8 +142,8 @@ def test_the_rows_read_before_the_column_existed_count_as_read_by_the_agent(
     with Session(engine) as session, session.begin():
         session.add(MailRead(user_id=1, message_id="reply-1", kind="reply", agent_read=None,
                              sender="talents@example.org", received_at=received))  # fmt: skip
-    app_id = _validated(engine)
-    _mark_sent(engine, app_id)
+    app_id = validated_application(engine)
+    mark_sent(engine, app_id)
     backend = FakeBackend([acknowledgment_answer([app_id])])
 
     assert read_the_replies(engine, tmp_path, microsoft, backend) == []

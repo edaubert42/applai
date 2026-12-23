@@ -101,7 +101,7 @@ def run_scan(
     stopped = cancel.is_set if cancel is not None else _never_stop
     found = Found()
     report("mailbox")
-    found.new_offers = read_mail(engine, data_dir, watch, user_id, found.errors)
+    found.new_offers = read_mail(engine, data_dir, watch, user_id, found.errors, stopped)
     sync_for_scan(engine, data_dir)  # before any triage: « Déjà postulé » needs the old rows
     if stopped():
         return found

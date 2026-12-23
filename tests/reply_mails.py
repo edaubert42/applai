@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from applai.agents import AgentResult, AgentRunner, FakeBackend, Usage
 from applai.models import Application, MailRead, Offer, StateChange
+from applai.orchestrator import Actor, move
 from applai.watch.replies import read_replies
 
 RECEIVED, SENT_AT = NOW - timedelta(hours=1), NOW - timedelta(days=9)
@@ -43,6 +44,25 @@ def sent_application(engine: Engine, company: str, title: str, state: str = "sen
                                 from_state="validated", to_state="sent", actor="candidate",
                                 changed_at=SENT_AT.replace(tzinfo=None)))  # fmt: skip
         return application.id
+
+
+def validated_application(
+    engine: Engine, company: str = "Brindille", title: str = "Data Engineer"
+) -> int:
+    with Session(engine) as session, session.begin():
+        offer = Offer(user_id=1, url=f"https://jobs.example.org/{company}/{title}", title=title,
+                      company=company)  # fmt: skip
+        session.add(offer)
+        session.flush()
+        application = Application(user_id=1, offer_id=offer.id, state="validated")
+        session.add(application)
+        session.flush()
+        return application.id
+
+
+def mark_sent(engine: Engine, app_id: int) -> None:
+    with Session(engine) as session, session.begin():
+        move(session, session.get_one(Application, app_id), "sent", Actor.CANDIDATE)
 
 
 def reply_mail(text: str, id: str = "reply-1", subject: str = "Votre candidature") -> Mail:
