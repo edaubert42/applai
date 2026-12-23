@@ -31,9 +31,10 @@ const pause = () => new Promise((resolve) => setTimeout(resolve, POLL_MS));
 // taken from the storage.
 let latest = 0; // the last opening: a reply to an earlier one draws nothing
 let relocked = null; // what the last opening does when its tab's lock changes; none: it opens again
+let awaited = null; // the last opening's tab while it shows no application
 export async function openPanel(view, given = null) {
   const mine = ++latest, current = () => mine === latest, reopen = () => openPanel(view);
-  relocked = null;
+  relocked = awaited = null;
   const show = (...nodes) => {
     if (mine !== latest) return;
     const next = nodes.flat().filter(Boolean);
@@ -52,6 +53,7 @@ export async function openPanel(view, given = null) {
     const stored = (await chrome.storage.session.get(QUESTION))[QUESTION];
     const ask = given ?? (stored?.tabId === tab?.id ? stored : null);
     if (ask) await chrome.storage.session.remove(QUESTION);
+    awaited = tab?.id; // before the reads: the window may record a start while they run
     const key = `copilot-tab:${tab?.id}`;
     // The page the filler took the tab to is no longer the offer: the window's click kept which one it was.
     const kept = (await chrome.storage.session.get(key))[key];
@@ -77,6 +79,7 @@ export async function openPanel(view, given = null) {
       [path, status] = [now.path, now.status];
     }
     if (!status || status.state in ENDED) return say(ENDED[status?.state] ?? NONE);
+    awaited = null;
     const draft = await call(`/api/applications/${status.application_id}/draft`);
     if (!draft.ok) return refused(draft.status);
     if (!current()) return;
@@ -182,6 +185,13 @@ export const onAsk = (view) => async (changes, area) => {
   if (tab?.id === ask.tabId) openPanel(view, ask);
 };
 
+// The window opens the panel before its start is answered: it opens again once the window records
+// the application of its tab.
+export const onKept = (view) => async (changes, area) => {
+  const kept = area === "session" ? changes[`copilot-tab:${awaited}`] : null;
+  if (kept?.newValue && !kept.oldValue) await openPanel(view);
+};
+
 // The worker wrote the tabs' locks: when the window's tab has another one than before, it is drawn again.
 export const onLocks = (view) => async (changes, area) => {
   const locks = area === "local" ? changes[LOCKS_KEY] : null;
@@ -197,4 +207,5 @@ if (location.pathname.endsWith("/panel.html")) {
   chrome.tabs.onActivated.addListener(() => openPanel(view)); // the panel follows its window's tab
   chrome.storage.onChanged.addListener(onAsk(view));
   chrome.storage.onChanged.addListener(onLocks(view));
+  chrome.storage.onChanged.addListener(onKept(view));
 }

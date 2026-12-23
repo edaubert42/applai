@@ -2,6 +2,7 @@
 // first, while Chrome still takes the click, on a fictional Northwind tab.
 import { afterEach, expect, test, vi } from "vitest";
 
+import { onKept, openPanel } from "../../extension/panel.js";
 import { LOCK, openWindow, type Reply, settle, setup, STATUS } from "./tests/extension-panel-fakes";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -41,7 +42,6 @@ test.each([["open", false], ["refusing", true]])("« Remplir avec applAI » open
   const tab = offerTab();
   if (refuses) tab.chrome.sidePanel.open.mockRejectedValue(new Error("No user gesture"));
   await openWindow();
-
   opensFirst(tab, START);
   await drawn();
 
@@ -54,10 +54,8 @@ test.each([["open", false], ["refusing", true]])("« Remplir avec applAI » open
 test("a start applAI refuses shows its refusal in the window, the panel open", async () => {
   const tab = offerTab({ started: { status: 409, body: { detail: "Candidature abandonnée le 3 mars." } } });
   await openWindow();
-
   opensFirst(tab, START);
   await drawn();
-
   expect(document.querySelector(".refusal")?.textContent).toContain("Candidature abandonnée le 3 mars.");
 });
 
@@ -68,10 +66,8 @@ test.each([
   const tab = offerTab({ status: { ...SHOWN, state: "answers_checked", failed: "fill", fill_error: fillError } });
   tab.session["copilot-tab:7"] = KEPT;
   await openWindow();
-
   opensFirst(tab, label);
   await drawn();
-
   expect(posts(tab)).toHaveLength(1);
 });
 
@@ -127,6 +123,21 @@ test("a copilot tab the window kept no offer for (filled from applAI's « Intér
   expect(document.querySelector("ol.steps")).toBeTruthy();
   expect(button(START)).toBeUndefined();
   expect(posts(tab)).toEqual([]);
+});
+
+test.each([["after", false], ["while", true]])("an application recorded %s the panel reads none for its tab: the panel opens on it", async (_, during) => {
+  let status: unknown = null, answer = () => {};
+  const held = new Promise<void>((resolve) => { answer = resolve; }), tab = setup({ lock: null, status: () => status }), fetch = tab.fetch.getMockImplementation()!;
+  if (during) tab.fetch.mockImplementationOnce(async (...args) => { const read = await fetch(...args); await held; return read; });
+  tab.chrome.storage.onChanged.addListener(onKept(tab.view));
+  const opening = openPanel(tab.view);
+  await drawn();
+  status = SHOWN;
+  for (const id of [8, 7]) await tab.chrome.storage.session.set({ [`copilot-tab:${id}`]: KEPT }); // 8: another tab's; 7: as the window keeps it
+  await drawn().then(answer);
+  await opening.then(drawn);
+  expect(tab.view.textContent).toContain("Pourquoi Northwind ?");
+  expect([tab.view.textContent?.includes("Aucune candidature"), posts(tab)]).toEqual([false, []]);
 });
 
 test("a copilot tab whose application is sent says so, never the offer's form", async () => {
