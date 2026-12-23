@@ -17,10 +17,18 @@ from applai.text import fold
 from applai.texts.draft.base import drafted_short
 from applai.texts.flat_blocks import flat_indices
 
-# Matched on folded labels (applai.text.fold): what Filling enters from the profile.
-_IDENTITY = re.compile(
-    r"\b(nom|prenom|name|e ?mail|courriel|telephone|phone|tel|mobile|ville|city|url|linkedin"
-    r"|github|site web|website|portfolio)\b"
+# Matched on folded labels (applai.text.fold): the identity fields Filling enters from the profile.
+FIRST_NAME = re.compile(r"\b(prenom|first name|given name)\b")
+LAST_NAME = re.compile(r"\b(nom de famille|last name|family name|surname)\b")
+EMAIL = re.compile(r"\b(e ?mail|courriel)\b")
+PHONE = re.compile(
+    r"\b(telephone|phone|tel)\b|\b(numero|number)\b.*\b(mobile|portable)\b"
+    r"|^(mobile|portable)$"
+)
+CITY = re.compile(r"\b(ville|city)\b")
+# What Drafting also leaves: any name, mobile or link, filled from the profile or left empty.
+_OTHER_IDENTITY = re.compile(
+    r"\b(nom|name|mobile|url|linkedin|github|site web|website|portfolio)\b"
 )
 # The address fields, likewise; anchored, so "Adresse de l'entreprise" is not one.
 STREET = re.compile(
@@ -51,10 +59,8 @@ type Fields = list[dict[str, Any]]  # a form's, as applications.form_fields keep
 
 
 def _is_identity(label: str) -> bool:
-    return bool(
-        _IDENTITY.search(label)
-        or any(p.search(label) for p in (STREET, POSTAL_CODE, COUNTRY, SITE))
-    )
+    shared = (FIRST_NAME, LAST_NAME, EMAIL, PHONE, CITY, STREET, POSTAL_CODE, COUNTRY, SITE)
+    return any(p.search(label) for p in (_OTHER_IDENTITY, *shared))
 
 
 def _whole(fields: Fields) -> tuple[list[int], int | None]:

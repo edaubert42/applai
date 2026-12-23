@@ -332,6 +332,87 @@ def test_drafting_leaves_every_link_field_to_the_links_of_the_profile(data_dir: 
     assert drafted_fields(company) == ([0, 1], None)
 
 
+# A label for each alternative of Filling's identity, name and link patterns, by what it gets.
+PROFILE_LABELS = {
+    "Jeanne": ("Prénom", "First name", "Given name"),
+    "Dupont": ("Nom de famille", "Last name", "Family name", "Surname"),
+    "Jeanne Dupont": (
+        "Nom complet",
+        "Votre nom complet",
+        "Your full name",
+        "Nom et prénom",
+        "Prénom et nom",
+        "Nom",
+        "Votre nom",
+        "Name",
+        "Your name",
+    ),
+    "jeanne.dupont@example.org": ("E-mail", "Email", "Courriel"),
+    "+33 6 00 00 00 00": (
+        "Téléphone",
+        "Phone",
+        "Tél.",
+        "Numéro de mobile",
+        "Numéro de portable",
+        "Contact number (mobile)",
+        "Contact number - portable",
+        "Mobile",
+        "Portable",
+    ),
+    "Lyon": ("Ville", "City"),
+    "1 rue de l'Exemple": (
+        "Adresse",
+        "Votre adresse postale",
+        "Address",
+        "Address line 1",
+        "Street",
+        "Street address",
+        "Street name",
+        "Street name and type",
+    ),
+    "69000": ("Code postal", "Postal code", "Zip code", "Zip", "Postcode"),
+    "France": ("Pays", "Your country", "Pays de résidence", "Country of residence"),
+    LINKEDIN: ("LinkedIn",),
+    GITHUB: (
+        "GitHub",
+        "Votre portfolio",
+        "Your portfolio URL",
+        "Personal portfolio link",
+        "Website or portfolio",
+        "Website",
+        "Personal website",
+        "Site web",
+        "Site internet",
+        "Site personnel",
+        "URL du site",
+        "Votre site",
+        "Other website",
+        "Autre site web",
+    ),
+}
+
+
+def test_drafting_leaves_every_identity_and_link_label_to_filling():
+    for label in (label for labels in PROFILE_LABELS.values() for label in labels):
+        fields = [form_field(label, "text"), form_field("Why us?", "textarea")]
+        assert drafted_fields(fields) == ([1], None), label
+
+
+def test_filling_fills_every_identity_and_link_label_from_the_profile(data_dir: Path):
+    links = _with_links(data_dir, linkedin=LINKEDIN, github=GITHUB, website=WEBSITE)
+    profile = links.model_copy(update={"identity": _with_address(data_dir).identity})
+
+    for value, labels in PROFILE_LABELS.items():
+        for label in labels:
+            assert _link_plan(profile, label) == {0: value}, label
+
+
+def test_a_companys_site_and_a_schools_name_are_not_filled_from_the_profile(data_dir: Path):
+    profile = _with_links(data_dir, linkedin=LINKEDIN, github=GITHUB, website=WEBSITE)
+
+    assert _link_plan(profile, "Site de l'entreprise", "Nom de l'école") == {}
+
+
 def test_a_github_field_left_blank_by_the_candidate_does_not_hold_the_link(data_dir: Path):
     profile = _with_links(data_dir, github=GITHUB, website=WEBSITE)
     fields = [form_field("GitHub", "text"), form_field("Site web", "text")]
