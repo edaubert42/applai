@@ -65,6 +65,8 @@ flowchart LR
 
 The watch finds offers without being asked. It reads the job alerts of an Outlook.com mailbox through Microsoft Graph, which it only reads, except to move a mail confirming an application to the candidate's folder of job updates, LinkedIn offers through the candidate's LinkedIn MCP server, the candidate's matches on Welcome to the Jungle, Google's job results (only from employers, ATS pages and trusted boards), and the Notion database of the workflow applAI replaces. Sites that refuse plain requests are read by the applAI extension in the candidate's own Chrome, with the session Chrome already has. An offer is identified by its official URL, so the same job found in two places is one offer. A company's Glassdoor rating is shown on its offers' cards.
 
+Once an application is sent, its Notion row follows it: refused, else an interview, else an exchange with the company, else sent. An interview and an exchange need `interview_status` and `exchange_status` in `notion.yaml`, and leave alone a row the candidate moved to another status.
+
 ### Triage
 
 A first screening is plain code: it sets aside what clearly does not fit the candidate's targets and lets through everything it is unsure about. Haiku then scores each remaining offer against the profile and gives its reasons and its doubts. The candidate reads a card per offer and decides with one key. Each decision is a label, and a declined offer keeps its reason.

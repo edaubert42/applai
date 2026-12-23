@@ -22,7 +22,7 @@ from applai.watch.notion import (
     applied_statuses,
     last_write_status,
     record_sent,
-    write_refusal_in_background,
+    write_progress_in_background,
 )
 
 
@@ -184,7 +184,7 @@ def test_a_refusal_write_overlapped_by_its_undo_leaves_notion_with_the_later_sta
             release.wait(10)
 
     notion.on_query = hold
-    refusal = threading.Thread(target=write_refusal_in_background, args=(engine, data_dir, app_id))
+    refusal = threading.Thread(target=write_progress_in_background, args=(engine, data_dir, app_id))
     refusal.start()
     assert held.wait(10)
     undo = threading.Thread(target=lambda: _undo(client, app_id))
