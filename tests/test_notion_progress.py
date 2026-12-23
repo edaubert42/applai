@@ -4,6 +4,7 @@ Notion row (#1392), against a fake Notion, Graph and model, on a real database."
 import threading
 import time
 from collections.abc import Callable, Iterator
+from functools import partial
 from pathlib import Path
 
 import pytest
@@ -50,26 +51,27 @@ def client(
         yield client
 
 
-@pytest.fixture(params=["mail", "button"])
-def record(
-    request: pytest.FixtureRequest,
-    data_dir: Path,
-    engine: Engine,
-    microsoft: FakeMicrosoft,
-    client: TestClient,
-) -> Record:
-    """Record a fact on an application, from a mail the watch reads or from its button."""
+@pytest.fixture
+def by_mail(data_dir: Path, engine: Engine, microsoft: FakeMicrosoft, client: TestClient) -> Record:
+    """Record a fact or a refusal on an application from a new mail, which the watch reads."""
 
-    def by_mail(app_id: int, fact: str) -> None:
-        count = len(microsoft.mails)
-        microsoft.mails.append(later_mail(PROPOSED, f"reply-{count}", minutes=count))
-        backend = FakeBackend([agent_answer(fact, [app_id])])
+    def read(app_id: int, kind: str) -> None:
+        count, text = len(microsoft.mails), REFUSAL if kind == "refusal" else PROPOSED
+        microsoft.mails.append(later_mail(text, f"reply-{count}", minutes=count))
+        backend = FakeBackend([agent_answer(kind, [app_id])])
         assert read_the_replies(engine, data_dir, microsoft, backend) == []
 
-    def by_button(app_id: int, fact: str) -> None:
-        assert client.post(f"/api/applications/{app_id}/{fact}").status_code == 204
+    return read
 
-    return by_mail if request.param == "mail" else by_button
+
+@pytest.fixture(params=["mail", "button"])
+def record(request: pytest.FixtureRequest, by_mail: Record, client: TestClient) -> Record:
+    """by_mail, or a click on the button."""
+    return by_mail if request.param == "mail" else partial(_click, client)
+
+
+def _click(client: TestClient, app_id: int, button: str) -> None:
+    assert client.post(f"/api/applications/{app_id}/{button}").status_code == 204
 
 
 def _configure(data_dir: Path, *facts: str) -> None:
@@ -196,7 +198,7 @@ def test_a_fact_without_its_key_is_passed_over_by_the_next_one_that_has_it(
     assert _status(notion) == EXCHANGE
 
     # A refusal and its undo write as before, the interview having no status of its own.
-    assert client.post(f"/api/applications/{app_id}/refusal").status_code == 204
+    _click(client, app_id, "refusal")
     assert _status(notion) == "Refus"
     _undo(client, app_id, "refusal")
     assert _status(notion) == EXCHANGE
@@ -239,7 +241,7 @@ def test_an_interview_overlapped_by_a_later_change_leaves_the_status_of_the_late
 ):
     app_id = _application(engine)
     if later == "exchange undo":
-        assert client.post(f"/api/applications/{app_id}/exchange").status_code == 204
+        _click(client, app_id, "exchange")
     held, release = _hold_the_first_query(notion)
     url = f"/api/applications/{app_id}"
 
@@ -288,25 +290,13 @@ def _wait_until(true: Callable[[], bool]) -> None:
 
 
 @EACH_FACT
-@pytest.mark.parametrize("refusal", ["by hand", "mail"])
 def test_a_refusal_after_a_fact_writes_refused_and_its_undo_writes_the_fact_back(
-    data_dir: Path,
-    engine: Engine,
-    client: TestClient,
-    microsoft: FakeMicrosoft,
-    notion: FakeNotion,
-    refusal: str,
-    fact: str,
+    engine: Engine, client: TestClient, notion: FakeNotion, record: Record, fact: str
 ):
     app_id = _application(engine)
-    assert client.post(f"/api/applications/{app_id}/{fact}").status_code == 204
+    _click(client, app_id, fact)
 
-    if refusal == "by hand":
-        assert client.post(f"/api/applications/{app_id}/refusal").status_code == 204
-    else:
-        microsoft.mails.append(reply_mail(REFUSAL))
-        backend = FakeBackend([agent_answer("refusal", [app_id])])
-        assert read_the_replies(engine, data_dir, microsoft, backend) == []
+    record(app_id, "refusal")
 
     assert _status(notion) == "Refus"
     _undo(client, app_id, "refusal")
@@ -317,12 +307,12 @@ def test_after_a_failed_undo_of_a_refusal_a_fact_leaves_the_row_and_the_error_st
     engine: Engine, client: TestClient, notion: FakeNotion
 ):
     app_id = _application(engine)
-    assert client.post(f"/api/applications/{app_id}/refusal").status_code == 204
+    _click(client, app_id, "refusal")
     notion.write_answer = (500, {"object": "error"})
     _undo(client, app_id, "refusal")
     notion.write_answer = None
 
-    assert client.post(f"/api/applications/{app_id}/interview").status_code == 204
+    _click(client, app_id, "interview")
 
     # « Refus » may be the candidate's own by now: only a refusal and its undo write over it.
     assert _status(notion) == "Refus" and _notion_service(client)[0] == "red"
@@ -331,24 +321,16 @@ def test_after_a_failed_undo_of_a_refusal_a_fact_leaves_the_row_and_the_error_st
 @EACH_FACT
 @pytest.mark.parametrize("row", ["to do", "none"])
 def test_a_fact_read_before_the_application_was_marked_sent_reaches_the_row_with_the_send(
-    data_dir: Path,
-    engine: Engine,
-    client: TestClient,
-    microsoft: FakeMicrosoft,
-    notion: FakeNotion,
-    fact: str,
-    row: str,
+    engine: Engine, client: TestClient, notion: FakeNotion, by_mail: Record, fact: str, row: str
 ):
     app_id = _application(engine, state="validated")
     _row_at(notion, "À préparer")
     if row == "none":
         notion.rows = []
-    microsoft.mails.append(reply_mail(PROPOSED))
-    backend = FakeBackend([agent_answer(fact, [app_id])])
-    assert read_the_replies(engine, data_dir, microsoft, backend) == []
+    by_mail(app_id, fact)
     assert _recorded(engine, app_id, fact) and notion.methods == []  # not sent: no status yet
 
-    assert client.post(f"/api/applications/{app_id}/sent").status_code == 204
+    _click(client, app_id, "sent")
 
     assert len(notion.rows) == 1 and _status(notion) == STATUS[fact]
 
@@ -363,7 +345,7 @@ def test_a_mail_read_again_once_the_application_is_sent_updates_the_row(
     microsoft.mails.append(reply_mail(PROPOSED))
     assert read_the_replies(engine, data_dir, microsoft, FakeBackend([])) == []
     app_id = _application(engine, state="validated")
-    assert client.post(f"/api/applications/{app_id}/sent").status_code == 204
+    _click(client, app_id, "sent")
     assert _status(notion) == SENT
     backend = FakeBackend([agent_answer("interview", [app_id])])
 

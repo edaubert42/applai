@@ -349,34 +349,39 @@ def write_sent_in_background(
 ) -> None:
     """Write a sent application to Notion in the background, with the status of where it stands
     now: an interview may be recorded before the send is. Never raises or rolls back."""
+    with notion.row_lock:
+        _write_sent(database, data_dir, application_id, base_url)
+
+
+def _write_sent(
+    database: Engine, data_dir: Path, application_id: int, base_url: str | None
+) -> None:
     try:
-        with notion.row_lock:
-            with Session(database) as session:
-                app = session.get(Application, application_id)
-                offer = session.get(Offer, app.offer_id) if app else None
-                if app is None or offer is None:
-                    return
-                sent_at = session.scalar(
-                    select(StateChange.changed_at)
-                    .where(StateChange.application_id == application_id)
-                    .where(StateChange.to_state == "sent")
-                    .order_by(StateChange.id.desc())
-                    .limit(1)
-                )
-                title, company, url = offer.title, offer.company, offer.url
-                logo = offer.logo or cached_logo(company, Path(data_dir) / LOGOS_DIR)
-                fields = merged_fields(app.fields_to_fill, app.filled_fields, app.fill_plan)
-                letter = any("cover_letter" in f.slots and holds(f, "cover_letter") for f in fields)
-                stands = notion.standing(app)
-            sent_on = (
-                sent_at.replace(tzinfo=UTC).astimezone().date()
-                if sent_at is not None
-                else datetime.now().astimezone().date()
+        with Session(database) as session:
+            app = session.get(Application, application_id)
+            offer = session.get(Offer, app.offer_id) if app else None
+            if app is None or offer is None:
+                return
+            sent_at = session.scalar(
+                select(StateChange.changed_at)
+                .where(StateChange.application_id == application_id, StateChange.to_state == "sent")
+                .order_by(StateChange.id.desc())
+                .limit(1)
             )
-            wrote = notion.write_sent(
-                data_dir, title, company, url, sent_on=sent_on, logo=logo, base_url=base_url,
-                cover_letter=letter, stands=stands,
-            )  # fmt: skip
+            title, company, url = offer.title, offer.company, offer.url
+            logo = offer.logo or cached_logo(company, Path(data_dir) / LOGOS_DIR)
+            fields = merged_fields(app.fields_to_fill, app.filled_fields, app.fill_plan)
+            letter = any("cover_letter" in f.slots and holds(f, "cover_letter") for f in fields)
+            stands = notion.standing(app)
+        sent_on = (
+            sent_at.replace(tzinfo=UTC).astimezone().date()
+            if sent_at is not None
+            else datetime.now().astimezone().date()
+        )
+        wrote = notion.write_sent(
+            data_dir, title, company, url, sent_on=sent_on, logo=logo, base_url=base_url,
+            cover_letter=letter, stands=stands,
+        )  # fmt: skip
     except Exception as err:
         notion.write_failed(data_dir, err)
         return

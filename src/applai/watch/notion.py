@@ -311,9 +311,13 @@ def standing(app: Application) -> tuple[str, ...]:
 
 
 def write_progress_in_background(
-    database: Engine, data_dir: Path, application_id: int, fact: Fact | None = None,
-    *, base_url: str | None = None,
-) -> None:  # fmt: skip
+    database: Engine,
+    data_dir: Path,
+    application_id: int,
+    fact: Fact | None = None,
+    *,
+    base_url: str | None = None,
+) -> None:
     """Give the application's Notion row the status of where it stands now (standing). fact is
     what was just recorded or undone, None for a refusal: without its key, or over a status that
     is none of applAI's own for a sent application, nothing is written. No matching row: nothing is
@@ -336,9 +340,14 @@ def write_progress_in_background(
 
 
 def _write_progress(
-    data_dir: Path, title: str, company: str, url: str, stands: tuple[str, ...],
-    fact: Fact | None, base_url: str | None,
-) -> bool:  # fmt: skip
+    data_dir: Path,
+    title: str,
+    company: str,
+    url: str,
+    stands: tuple[str, ...],
+    fact: Fact | None,
+    base_url: str | None,
+) -> bool:
     """Whether the row is right now; False, which clears no earlier error, when it is left alone."""
     token = os.environ.get(TOKEN_VARIABLE, "").strip()
     if not token or not (Path(data_dir) / CONFIG_FILE).is_file():

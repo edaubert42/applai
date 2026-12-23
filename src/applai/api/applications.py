@@ -105,9 +105,13 @@ def undo_refusal(
 
 
 def _date(  # noqa: PLR0913 - what _answered takes, and the fact
-    session: Session, request: Request, later: BackgroundTasks, application_id: int,
-    fact: notion.Fact, undo: bool,
-) -> None:  # fmt: skip
+    session: Session,
+    request: Request,
+    later: BackgroundTasks,
+    application_id: int,
+    fact: notion.Fact,
+    undo: bool,
+) -> None:
     """Date the fact, interview or exchange, of a sent application, or clear it (undo): no state
     moves; then Notion follows in the background."""
     column = f"{fact}_at"
