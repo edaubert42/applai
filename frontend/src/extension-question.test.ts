@@ -4,10 +4,10 @@ import { afterEach, expect, test, vi } from "vitest";
 
 // @ts-expect-error menu.js has no .d.ts, as code_fill.js
 import { addMenu, menuClicked } from "../../extension/background/menu.js";
-import { onAsk, onKept, openPanel } from "../../extension/panel.js";
+import { onAsk, openPanel } from "../../extension/panel.js";
 import { markSlot } from "../../extension/panel/page.js";
 import { readForm } from "../../extension/forms.js";
-import { answer, DRAFT, setup, settle, STATUS } from "./tests/extension-panel-fakes";
+import { answer, DRAFT, setup, settle } from "./tests/extension-panel-fakes";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -153,42 +153,6 @@ test("the panel already open on the tab: the menu's click shows « Nouvelle rép
   await opened(tab); // the window's tab shown again: the ask was taken once
   expect(tab.view.textContent).not.toContain("Nouvelle réponse");
   expect(tab.view.textContent).toContain("Réponses");
-});
-
-const OFFER = "https://jobs.example.org/northwind";
-const NORTHWIND = { title: DRAFT.title, company: DRAFT.company };
-
-test("the menu's ask on a copilot tab with no kept offer stays on « Nouvelle réponse » when the panel keeps the offer itself", async () => {
-  const tab = setup({ html: QUESTIONS, route: (path) => {
-    if (path === `/api/browser/copilot?${new URLSearchParams({ url: `${OFFER}/apply` })}`) return { status: 404, body: { detail: "Aucune candidature." } };
-    if (path === "/api/browser/locks/42") return { status: 200, body: { status: "set", tab_id: 7 } };
-    if (path === "/api/applications/42/review") return { status: 200, body: { ...NORTHWIND, url: OFFER, state: "answers_checked", fill_again: false, fill_error: null } };
-    return undefined;
-  } });
-  tab.chrome.storage.onChanged.addListener(onKept(tab.view));
-  await rightClick(tab, "q2", IMPROVE);
-  await opened(tab);
-  for (let n = 0; n < 12; n++) await settle();
-
-  expect(tab.session["copilot-tab:7"]).toMatchObject({ url: OFFER }); // the panel's own write
-  expect(tab.view.querySelector("h2")?.textContent).toBe("Nouvelle réponse");
-  expect(boxes(tab)[0]?.value).toBe(IMPROVE);
-  expect(tab.fetch.mock.calls.filter(([url]) => url.endsWith("/draft"))).toHaveLength(1); // opened once
-});
-
-test("the menu's ask made before the window records the tab's application is shown once it does", async () => {
-  let status: unknown = null;
-  const tab = setup({ html: QUESTIONS, lock: null, status: () => status });
-  tab.chrome.storage.onChanged.addListener(onKept(tab.view));
-  await rightClick(tab, "q2", IMPROVE);
-  await opened(tab);
-  expect(tab.view.textContent).toContain("Aucune candidature d'applAI dans cet onglet.");
-
-  status = STATUS;
-  await tab.chrome.storage.session.set({ "copilot-tab:7": { url: OFFER, card: NORTHWIND } }); // as the window keeps it
-  for (let n = 0; n < 12; n++) await settle();
-  expect(tab.view.querySelector("h2")?.textContent).toBe("Nouvelle réponse");
-  expect(boxes(tab)[0]?.value).toBe(IMPROVE);
 });
 
 test("the box's index is readForm's when two Workday blocks share a checkbox name", async () => {

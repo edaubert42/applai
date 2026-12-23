@@ -42,19 +42,13 @@ it("keeps the panel open and shows its message for an « Intéressé » the API 
   expect(post.mock.calls).toEqual([PANEL]);
 });
 
-it("opens and wakes nothing for « Plus tard »", async () => {
-  const { post } = await decide("card.later");
-
+it.each(["card.later", "card.notInterested"] as const)("opens and wakes nothing for « Plus tard » and « Pas intéressé »: %s", async (key) => {
+  const { post, order } = await decide(key);
+  if (key === "card.notInterested") {
+    fireEvent.click(screen.getByRole("button", { name: new RegExp(fr["reason.salary"]) }));
+    fireEvent.click(screen.getByRole("button", { name: fr["decline.save"] }));
+  }
   await waitFor(() => expect(screen.queryByRole("heading", { name: "Ingénieur logiciel" })).toBeNull());
-  expect(post).not.toHaveBeenCalled();
-});
-
-it("opens nothing for « Pas intéressé »", async () => {
-  const { post, order } = await decide("card.notInterested");
-
-  fireEvent.click(screen.getByRole("button", { name: new RegExp(fr["reason.salary"]) }));
-  fireEvent.click(screen.getByRole("button", { name: fr["decline.save"] }));
-
-  await waitFor(() => expect(order).toEqual(["request"]));
+  expect(order).toEqual(["request"]);
   expect(post).not.toHaveBeenCalled();
 });
