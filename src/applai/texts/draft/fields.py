@@ -28,6 +28,11 @@ STREET = re.compile(
 )
 POSTAL_CODE = re.compile(r"\b(code postal|postal code|zip code|zip|postcode)\b")
 COUNTRY = re.compile(r"^((votre|your) )?(pays|country)( de residence| of residence)?$")
+# The candidate's own site: neither a company's one nor "Site" alone, which may be a place.
+SITE = re.compile(
+    r"^(?!site$)(url du |votre |your |other |autre )?((personal )?website"
+    r"|site( web| internet)?( personnel)?)( url| link)?$"
+)
 _LETTER = re.compile(r"\b(cover letter|lettre de motivation|motivation letter)\b")
 CV_LABEL = re.compile(r"\b(cv|resume|curriculum)\b")  # a file field for the CV
 _PHOTO = re.compile(r"^((votre|your) )?(photo|picture)\b")  # a file field for the candidate's photo
@@ -47,7 +52,8 @@ type Fields = list[dict[str, Any]]  # a form's, as applications.form_fields keep
 
 def _is_identity(label: str) -> bool:
     return bool(
-        _IDENTITY.search(label) or any(p.search(label) for p in (STREET, POSTAL_CODE, COUNTRY))
+        _IDENTITY.search(label)
+        or any(p.search(label) for p in (STREET, POSTAL_CODE, COUNTRY, SITE))
     )
 
 

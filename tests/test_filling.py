@@ -321,6 +321,17 @@ def test_the_website_goes_in_the_site_and_portfolio_fields_when_github_has_its_o
     assert plan == {**dict.fromkeys(range(8), WEBSITE), 8: GITHUB, 9: LINKEDIN}
 
 
+def test_drafting_leaves_every_link_field_to_the_links_of_the_profile(data_dir: Path):
+    profile = _with_links(data_dir, linkedin=LINKEDIN, github=GITHUB, website=WEBSITE)
+
+    for label in (*SITES, *PORTFOLIOS, "Site internet", "Site personnel", "Votre site"):
+        fields = [form_field(label, "text"), form_field("Why us?", "textarea")]
+        assert drafted_fields(fields) == ([1], None), label
+        assert _link_plan(profile, label) == {0: GITHUB}, label
+    company = [form_field("Site de l'entreprise", "text"), form_field("Site", "text")]
+    assert drafted_fields(company) == ([0, 1], None)
+
+
 def test_a_github_field_left_blank_by_the_candidate_does_not_hold_the_link(data_dir: Path):
     profile = _with_links(data_dir, github=GITHUB, website=WEBSITE)
     fields = [form_field("GitHub", "text"), form_field("Site web", "text")]

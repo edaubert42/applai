@@ -50,6 +50,7 @@ from applai.texts.draft.base import asks_figure
 from applai.texts.draft.fields import (
     COUNTRY,
     POSTAL_CODE,
+    SITE,
     SOURCE_QUESTION,
     STREET,
     asks_both,
@@ -85,19 +86,12 @@ _FULL_NAME = re.compile(  # holds "prenom", yet asks both names: tried before _I
     r"^((votre|your) )?(nom complet|full name)$|^(nom et prenom|prenom et nom)$"
 )
 _NAME = re.compile(r"^((votre|your) )?(nom|name)$")
-# The links a field asks, matched in this order. The candidate's own site or portfolio: neither a
-# company's one nor "Site" alone, which may be a place.
+# The links a field asks, matched in this order; a portfolio is the candidate's own.
 _LINKS = (
     ("linkedin", re.compile(r"\blinkedin\b")),
     ("github", re.compile(r"\bgithub\b")),
     ("portfolio", re.compile(r"^(votre |your |personal )?(website or )?portfolio( url| link)?$")),
-    (
-        "website",
-        re.compile(
-            r"^(?!site$)(url du |votre |your |other |autre )?((personal )?website"
-            r"|site( web| internet)?( personnel)?)( url| link)?$"
-        ),
-    ),
+    ("website", SITE),
 )
 _CV = re.compile(r"\b(cv|resume|curriculum)\b")
 _SKILLS = re.compile(r"^((type to )?add )?skills$|^competences$|\bajouter des competences$")
