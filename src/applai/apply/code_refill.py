@@ -146,17 +146,19 @@ def _replacing(app: Application, action: dict[str, Any]) -> dict[str, Any]:
         app.copilot_saved = saved
     if app.code_read:
         return action
-    for old in app.fill_plan or []:
-        if old["field"] == at and old["kind"] == "fill":
-            texts += [*old.get("replaces", []), old["value"]]
-    return action | {"replaces": list(dict.fromkeys(texts))}
+    for planned in app.fill_plan or []:
+        if planned["field"] == at and planned["kind"] == "fill":
+            texts += [*planned.get("replaces", []), planned["value"]]
+    old = [text for text in dict.fromkeys(texts) if text.split() != action["value"].split()]
+    return action | {"replaces": old}
 
 
 def drop_replaced(app: Application, page: list[dict[str, Any]]) -> None:
     """Empty, in a page about to be saved, the texts a new one replaces: the candidate did not
     type them since. Another text there ends that: an old one read later was put back by them,
     and is kept (one put back before a save read the page in between is not told apart). A fill
-    stored ends it too (applai.form.fill_queue.form_filled). The caller holds the write lock."""
+    stored ends it too, in the fields it filled (applai.form.fill_queue.form_filled). The caller
+    holds the write lock."""
     plan = [dict(action) for action in app.fill_plan or []]
     for action in plan:
         entry = _entry(app, page, action["field"]) if "replaces" in action else None

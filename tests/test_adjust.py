@@ -239,9 +239,19 @@ def test_a_rewrite_on_a_form_code_does_not_fill_is_stored_accepted_and_hands_the
     assert after.filled_fields == before.filled_fields
 
 
-def _given_again(engine: Engine, tmp_path: Path, aid: int) -> dict[str, Any]:
-    """What the form_filler's run on a fill again is given for the answer's field."""
-    filler = Chrome(filled_result(), during=opens_its_tab(engine))
+def _given_again(
+    engine: Engine, tmp_path: Path, aid: int, outcome: str | None = "typed"
+) -> dict[str, Any]:
+    """What the form_filler's run on a fill again is given for the answer's field, then typed
+    there, or left for the outcome it reports (none: the field is not in its report), the old
+    text named with a refusal."""
+    result = filled_result()
+    if outcome is not None:
+        texts = {"typed": stored_answer(engine, aid, WHY[0]).text, "refused": WHY_TEXT}
+        left = None if outcome == "typed" else outcome
+        field = {"field": WHY[0], "value": texts.get(outcome), "file": None, "unfilled": left}
+        result.output["fields"] = [*result.output["fields"], field]
+    filler = Chrome(result, during=opens_its_tab(engine))
     runner = AgentRunner(filler)
     lock = runner.lock(form_filler.AGENT, application_id=aid)
     form_filler.fill_in_chrome(
@@ -344,6 +354,42 @@ def test_an_old_text_put_back_once_a_fill_again_typed_the_new_one_wins_at_the_ne
             given.append(_given_again(engine, tmp_path, aid)["value"])
 
     assert given == [NEW_WHY, NEW_WHY, WHY_TEXT]
+
+
+@pytest.mark.parametrize("outcome", ["not_found", "refused", None])
+def test_an_old_text_a_fill_again_left_in_the_page_never_wins_over_the_adjusted_one(
+    tmp_path: Path, engine: Engine, outcome: str | None
+):
+    backend = Chrome(*drafted_answers(), LookupError("review"), *redrafted(5, NEW_WHY))
+    given = list[str]()
+
+    with code_fill_client(tmp_path, backend) as client:
+        aid = _filled_by(engine, client)
+        assert rewrite_answer(client, aid, 5, PASSAGE, REMARK).status_code == 200
+        for shown in ([], [WHY_TEXT], [NEW_WHY, WHY_TEXT]):  # at last copied, then put back
+            _save(client, aid, *shown)
+            _ask_again(client, aid)
+            given.append(_given_again(engine, tmp_path, aid, outcome)["value"])
+
+    assert given == [NEW_WHY, NEW_WHY, WHY_TEXT]
+
+
+def test_a_text_put_back_after_adjusting_back_to_the_first_one_wins_at_the_next_fill(
+    tmp_path: Path, engine: Engine
+):
+    drafts = [*redrafted(5, NEW_WHY), *redrafted(5, WHY_TEXT)]
+    backend = Chrome(*drafted_answers(), LookupError("review"), *drafts)
+
+    with code_fill_client(tmp_path, backend) as client:
+        aid = _filled_by(engine, client)
+        for _ in range(2):  # the second one writes the first text again, which the page shows
+            assert rewrite_answer(client, aid, 5, PASSAGE, REMARK).status_code == 200
+            _save(client, aid, WHY_TEXT)
+        _save(client, aid, NEW_WHY)
+        _ask_again(client, aid)
+        action = _given_again(engine, tmp_path, aid)
+
+    assert action["value"] == NEW_WHY
 
 
 def test_a_rewrite_while_a_save_of_the_page_writes_is_kept(tmp_path: Path, engine: Engine):
