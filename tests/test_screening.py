@@ -223,6 +223,7 @@ def test_screen_triaged_follows_the_same_rule(engine: Engine, words_profile: Pro
                 None,
                 None,
                 None,
+                None,
             )
             for offer_id in (kept, other)
         ]

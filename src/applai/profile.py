@@ -165,6 +165,8 @@ class TriageRules(_Section):
     no_selling: bool = False
     # An offer Triage reads as a trainer job (trains true) is set aside.
     no_training: bool = False
+    # An offer Triage reads as a job whose core is not AI (ai_core false) is set aside.
+    ai_core_only: bool = False
     # An excluded word, to the phrases that, also in the title, keep it from setting an offer
     # aside for that word; matched as exclude_title_words are.
     title_word_exceptions: Annotated[

@@ -184,6 +184,7 @@
   "screened.rule.hands_on": "job without hands-on building",
   "screened.rule.selling": "job centred on selling",
   "screened.rule.training": "trainer job",
+  "screened.rule.ai_core": "AI is not the core of the job",
   "screened.rule.board": "posted only on untrusted sites",
   "screened.rule.unreadable": "page cannot be read",
   "screened.rule.duplicate": "same offer as another one",

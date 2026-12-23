@@ -36,7 +36,7 @@ CARD: dict[str, Any] = {
     "score": 81, "tags": TAGS, "about": "Pivoine, des pipelines.", "mission": ["SQL", "Python"],
     "pros": [{"text": "Data", "topic": "job"}], "cons": [], "fixed_term_months": None,
     "work_mode": None, "years_required": None, "contract": "cdi", "seniority": None,
-    "hands_on": None, "sells": None, "trains": None,
+    "hands_on": None, "sells": None, "trains": None, "ai_core": None,
 }  # fmt: skip
 # A card triaged before #779: « Non précisé » tags, pros as strings, no topic.
 OLD_CARD: dict[str, Any] = {
@@ -401,7 +401,7 @@ def test_an_offer_on_the_old_card_gets_the_new_card_from_its_stored_text(
     setup.retriage(NEW_CARD)
 
     offer, triage = setup.stored(offer_id)
-    assert (offer.state, triage.score, triage.card_version) == (state, 77, 4)
+    assert (offer.state, triage.score, triage.card_version) == (state, 77, 5)
     assert (triage.tags, triage.pros) == (TAGS, CARD["pros"])
     assert (offer.description, offer.page_failures) == (OLD_TEXT, 2)  # no text was read
     assert setup.fetched == []
@@ -424,7 +424,7 @@ def test_an_offer_on_the_card_before_sells_gets_it_and_a_selling_job_is_set_asid
 
     offer, triage = setup.stored(offer_id)
     assert (offer.state, offer.screened_rule, triage.score) == ("screened_out", "selling", 77)
-    assert triage.card_version == 4
+    assert triage.card_version == 5
 
 
 def test_an_offer_on_the_card_before_trains_gets_it_and_a_trainer_job_is_set_aside(setup: Setup):
@@ -443,7 +443,7 @@ def test_an_offer_on_the_card_before_trains_gets_it_and_a_trainer_job_is_set_asi
 
     offer, triage = setup.stored(offer_id)
     assert (offer.state, offer.screened_rule, triage.score) == ("screened_out", "training", 77)
-    assert triage.card_version == 4
+    assert triage.card_version == 5
 
 
 @pytest.mark.parametrize(

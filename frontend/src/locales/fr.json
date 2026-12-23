@@ -184,6 +184,7 @@
   "screened.rule.hands_on": "poste sans réalisation concrète",
   "screened.rule.selling": "poste centré sur la vente",
   "screened.rule.training": "poste de formateur",
+  "screened.rule.ai_core": "l’IA n’est pas au cœur du poste",
   "screened.rule.board": "annonce publiée uniquement sur des sites non fiables",
   "screened.rule.unreadable": "page illisible",
   "screened.rule.duplicate": "même offre qu’une autre",
