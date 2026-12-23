@@ -4,8 +4,6 @@ exchange with the company."""
 # The helpers the modules share keep their underscore, as in app.py before the split.
 # pyright: reportPrivateUsage=false
 
-from typing import Literal
-
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
 from sqlalchemy.orm import Session
 
@@ -106,15 +104,9 @@ def undo_refusal(
     _answered(session, request, later, application_id, undo=True)
 
 
-def _date(
-    session: Session,
-    request: Request,
-    application_id: int,
-    fact: Literal["interview", "exchange"],
-    undo: bool,
-) -> None:
-    """Date the interview or the exchange of a sent application, or clear it (undo): a fact, no
-    state moves."""
+def _date(session: Session, request: Request, application_id: int, fact: str, undo: bool) -> None:
+    """Date the fact, interview or exchange, of a sent application, or clear it (undo): no state
+    moves."""
     column = f"{fact}_at"
     with session.begin():
         application = _locked(session, application_id)

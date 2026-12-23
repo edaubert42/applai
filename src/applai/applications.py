@@ -2,10 +2,11 @@
 
 An application is in progress while its next move is an agent's, waiting while its next
 move is the candidate's (a gate), then sent, refused (the company said no) or dropped. A
-sent application with an interview recorded is in interviews instead of sent, else in exchanges
-with an exchange recorded. An offer the old workflow handles has no application: the Notion sync
-only reads it (ADR 0006). It is a row of its own, in progress, with its Notion status as written;
-no status is guessed to mean sent or dropped.
+sent application with an interview recorded is in interviews instead of sent, and one
+with an exchange with the company and no interview is in exchanges. An
+offer the old workflow handles has no application: the Notion sync only reads it (ADR 0006).
+It is a row of its own, in progress, with its Notion status as written; no status is guessed
+to mean sent or dropped.
 """
 
 from collections.abc import Mapping, Sequence

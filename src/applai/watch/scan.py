@@ -65,9 +65,16 @@ class Watch:
     sleep: Callable[[float], None] = time_module.sleep
 
 
-def read_mail(engine: Engine, data_dir: Path, watch: Watch, user_id: int, errors: list[str]) -> int:
-    """Read the job alerts and the replies; the new offers the alerts gave. A failure goes to
-    errors, and the scan goes on."""
+def read_mail(
+    engine: Engine,
+    data_dir: Path,
+    watch: Watch,
+    user_id: int,
+    errors: list[str],
+    stop: Callable[[], bool],
+) -> int:
+    """Read the job alerts, then the replies until stop; the new offers the alerts gave. A failure
+    goes to errors, and the scan goes on."""
     if not watch.ms_client_id:
         errors.append(
             f"Outlook is not set up: set {CLIENT_ID_VARIABLE}, then run applai mail login."
@@ -79,7 +86,7 @@ def read_mail(engine: Engine, data_dir: Path, watch: Watch, user_id: int, errors
         reading = read_alerts(engine, mailbox, user_id)
         offers = reading.offers
         errors.extend(f"A job alert was not read: {error}." for error in reading.errors)
-        unread = read_replies(engine, mailbox, watch.runner, data_dir, user_id)
+        unread = read_replies(engine, mailbox, watch.runner, data_dir, user_id, stop)
         errors.extend(f"A reply was not read, the next scan tries again: {e}." for e in unread)
     except MailAuthError:
         errors.append("Outlook connection expired: run applai mail login.")

@@ -3,11 +3,11 @@ company, read in the mailbox the watch reads alerts in (applai.watch.mail).
 
 Each mail received since the last reply read that is not a job alert is checked once: it goes to
 mails_read, kind reply, whatever it says. Code keeps only a mail whose sender, subject or text names
-the company of a validated or sent application (text.names_company); most mail stops there and
-reaches no model. The mail_reply agent reads a kept mail with the applications it names and answers
-refusal, acknowledgment, interview, exchange or other, which of them, whether it is sure, and the
-sentence that says so. It has no tool, and its schema lets it name only the applications it was
-given.
+the company of a validated or sent application (text.names_company), never one of GitHub's
+notifications, and « no-reply » names no company; most mail stops there and reaches no model. The
+mail_reply agent reads a kept mail with the applications it names and answers refusal, interview,
+acknowledgment, exchange or other, which of them, whether it is sure, and the sentence that says
+so. It has no tool, and its schema lets it name only the applications it was given.
 
 A sure refusal of one sent application moves it sent -> refused as the watch, with its quote and
 the mail's date, and Notion follows (watch.notion); the candidate undoes it as their own (#796). A
@@ -44,6 +44,9 @@ write updates a row only while it is still agent_read false: of two overlapping 
 does nothing. A reply checked again that still names no sent application is not fetched again
 until another application moves to sent.
 
+A stop asked during the reading ends it after the current mail: the others stay unread for the next
+run, as after a failure.
+
 A failed agent run, a folder the mailbox does not have, or a failed move leaves its mail unread and
 stops the reading there, so the next run, starting from the last reply read, reads it again and
 skips nothing after it. The write holds the database's write lock and reads mails_read and the
@@ -52,6 +55,8 @@ does neither.
 """
 
 import json
+import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -72,6 +77,8 @@ from applai.watch.mail import FIRST_READ, REPLY, Mailbox, Reply
 from applai.watch.notion import write_refusal_in_background
 
 EARLY_REPLY = timedelta(days=3)  # a reply this long before the send is read again for it
+_GAP = r"(?:[-_.]|\s+)?"  # one mark, or the spaces and line breaks of a mail's text
+_NO_REPLY = re.compile(rf"(?<![^\W_])(?:no|do{_GAP}not){_GAP}reply(?![^\W_])", re.IGNORECASE)
 REPLY_AGENT = "mail_reply"
 REPLY_MODEL = "claude-haiku-5-5"
 MAX_TEXT = 8000  # characters of a mail the agent reads: a refusal says so early
@@ -125,12 +132,6 @@ sure: true only when the mail plainly says what its kind says and plainly names 
 quote: the sentence of the mail that declines, acknowledges, invites or opens the exchange, copied
 word for word, short; empty for other.
 """
-# The column each kind of mail dates; a refusal moves the application instead.
-DATES = {
-    "acknowledgment": "acknowledged_at",
-    "interview": "interview_at",
-    "exchange": "exchange_at",
-}
 
 
 class _Answer(BaseModel):
@@ -152,12 +153,13 @@ class _Sent:
     sent_at: datetime | None
 
 
-def read_replies(
+def read_replies(  # noqa: PLR0913 - what a scan holds, as read_mail is given it
     engine: Engine, mailbox: Mailbox, runner: AgentRunner, data_dir: Path,
-    user_id: int = LOCAL_USER_ID,
+    user_id: int = LOCAL_USER_ID, stop: Callable[[], bool] = lambda: False,
 ) -> list[str]:  # fmt: skip
-    """Check the replies not read yet for refusals, acknowledgments, invitations to an interview
-    and exchanges; the errors, "sender: error", of those left unread for the next run."""
+    """Check the replies not read yet for refusals, acknowledgments, exchanges and invitations to
+    an interview; the errors, "sender: error", of those left unread for the next run. stop, once
+    true, leaves the rest for it too."""
     with Session(engine) as session:
         last = session.scalar(select(func.max(MailRead.received_at)).where(
             MailRead.user_id == user_id, MailRead.kind == REPLY
@@ -192,13 +194,17 @@ def read_replies(
                 return None, [f"{reply.sender}: Outlook did not move it to « {folder} » ({cause})"]
         return answer, []
 
-    for reply, named in _unread_by_agent(engine, mailbox, user_id, sent, now):
+    for reply, named in _unread_by_agent(engine, mailbox, user_id, sent, now, stop):
+        if stop():
+            return []
         answer, errors = read_one(reply, named)
         if errors:
             return errors
         for application_id in _record_unread(engine, user_id, reply, answer):
             write_refusal_in_background(engine, data_dir, application_id)
     for reply in mailbox.replies(since):
+        if stop():
+            return []
         if reply.message_id in read:
             continue
         named = [s for s in sent if _names(reply, s.company)]
@@ -212,9 +218,12 @@ def read_replies(
 
 
 def _names(reply: Reply, company: str) -> bool:
-    """Whether the reply's sender, subject or text names the company; a GitHub mail never does."""
-    words = f"{reply.sender} {reply.subject} {reply.text}"
-    return reply.sender != GITHUB and names_company(words, company)
+    """Whether the reply's sender, subject or text names the company; a GitHub mail never does, nor
+    does « no-reply »."""
+    if reply.sender == GITHUB:
+        return False
+    words = _NO_REPLY.sub(" ", f"{reply.sender} {reply.subject} {reply.text}")
+    return names_company(words, company)
 
 
 def _sent_applications(engine: Engine, user_id: int) -> list[_Sent]:
@@ -245,12 +254,14 @@ def _sent_applications(engine: Engine, user_id: int) -> list[_Sent]:
         return [_Sent(*row) for row in rows]
 
 
-def _unread_by_agent(
-    engine: Engine, mailbox: Mailbox, user_id: int, sent: list[_Sent], now: datetime
+def _unread_by_agent(  # noqa: PLR0913 - what read_replies holds
+    engine: Engine, mailbox: Mailbox, user_id: int, sent: list[_Sent], now: datetime,
+    stop: Callable[[], bool],
 ) -> list[tuple[Reply, list[_Sent]]]:  # fmt: skip
     """The replies read while no sent application named their company, which one marked sent
     since does: received at most EARLY_REPLY before it. Each comes with the applications it names.
-    Those checked at now and not named are not candidates again until another one is sent."""
+    Those checked at now and not named are not candidates again until another one is sent; a stop
+    gives none and leaves them all candidates."""
     marked = [s for s in sent if s.state == ApplicationState.SENT and s.sent_at is not None]
     with Session(engine) as session:
         rows = session.execute(select(MailRead.message_id, MailRead.received_at, MailRead.read_at)
@@ -268,6 +279,8 @@ def _unread_by_agent(
         return []
     unread: list[tuple[Reply, list[_Sent]]] = []
     for reply in mailbox.replies(min(candidates.values())):
+        if stop():
+            return []
         if reply.message_id not in candidates:
             continue
         named = [
@@ -380,7 +393,7 @@ def _apply(session: Session, user_id: int, reply: Reply, answer: _Answer | None)
         answer = answer.model_copy(update={"kind": "exchange", "sure": True})
     sure = _sure(answer)
     if answer.kind != "refusal":
-        date = DATES[answer.kind]
+        date = "acknowledged_at" if answer.kind == "acknowledgment" else f"{answer.kind}_at"
         application = session.get(Application, answer.applications[0]) if sure else None
         # A fact whatever its state now; a date already there stays.
         if (

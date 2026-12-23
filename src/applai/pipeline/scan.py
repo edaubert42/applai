@@ -5,13 +5,14 @@ Notion database (watch.notion), so « Déjà postulé » knows its offers; then 
 offer and reads its page (applai.offers.screening, applai.watch.details), reads the screened
 LinkedIn offers through the candidate's LinkedIn MCP server within its pacing
 (applai.watch.linkedin), and triages each offer as soon as it is read (applai.offers.triage), so a
-stopped scan keeps every triage it made; at the end it triages the described offers read before
-or by the extension. JobTeaser's pages are left to the applAI extension (applai.api.browser).
-Before that, it screens the waiting offers again when the profile changed, and reads each waiting
-offer's page once a day to set aside the closed ones (applai.offers.screening,
-applai.offers.closed). A failure is recorded in plain words and the scan goes on: one offer's
-never stops the others. Without the profile nothing is screened, so nothing is read or triaged
-unscreened.
+stopped scan keeps every triage it made; at the end it triages the described offers read before or
+by the extension, then gives the sent applications' Notion rows the logos they miss
+(applai.pipeline.row_logos). JobTeaser's pages are left to the applAI extension
+(applai.api.browser). Before that, it screens the waiting offers again when the profile changed,
+and reads each waiting offer's page once a day to set aside the closed ones
+(applai.offers.screening, applai.offers.closed). A failure is recorded in plain words and the scan
+goes on: one offer's never stops the others. Without the profile nothing is screened, so nothing is
+read or triaged unscreened.
 
 When it runs, at the slots of the day and by hand, is applai.pipeline.scanner.
 """
@@ -33,6 +34,7 @@ from applai.offers.extension_pages import read_in_tab
 from applai.offers.screening import rescreen_waiting, screen_offer, screen_read_title
 from applai.offers.triage import TriageError, triage_offer
 from applai.orchestrator import StaleStateError
+from applai.pipeline.row_logos import fill_logos
 from applai.pipeline.short_link import Landed, hand_over, watching_landing
 from applai.profile import Profile, ProfileError, load_profile
 from applai.watch.aside import CLOSED, set_aside
@@ -101,7 +103,7 @@ def run_scan(
     stopped = cancel.is_set if cancel is not None else _never_stop
     found = Found()
     report("mailbox")
-    found.new_offers = read_mail(engine, data_dir, watch, user_id, found.errors)
+    found.new_offers = read_mail(engine, data_dir, watch, user_id, found.errors, stopped)
     sync_for_scan(engine, data_dir)  # before any triage: « Déjà postulé » needs the old rows
     if stopped():
         return found
@@ -157,6 +159,7 @@ def run_scan(
             return found
         if offer_id not in tried:
             triage(offer_id)
+    found.errors += fill_logos(engine, data_dir, stopped)  # last: Glassdoor's come meanwhile
     return found
 
 
