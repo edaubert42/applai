@@ -58,7 +58,8 @@ export default function CorrectScreen({
         (loaded) => {
           if (!current) return;
           setFailed(false);
-          setDraft(loaded);
+          // A decision may be queued but not yet rendered, so the cleanup has not run.
+          setDraft((old) => (old === draft ? loaded : old));
         },
         () => current && setFailed(true),
       );

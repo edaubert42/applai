@@ -5,7 +5,9 @@ description always comes from the page: its main text when that holds the JSON-L
 and more (a posting often stops before the profile and the key facts), else the JSON-LD's. The
 rest comes from the JSON-LD: the work mode (remote only: schema.org has no hybrid), the years
 required (monthsOfExperience ÷ 12, rounded down) and the salary (baseSalary, else
-estimatedSalary). page_images(html) gives the page's icon links, then its og:images.
+estimatedSalary). The company is the JSON-LD's, else the name in the page's hiringOrganization
+microdata (SmartRecruiters), when it has only one. page_images(html) gives the page's icon links,
+then its og:images.
 """
 
 import json
@@ -41,6 +43,24 @@ _CLOSED_MARKERS = tuple(
     )  # LinkedIn's too
 )
 _SKIPPED = {"head", "script", "style", "noscript", "template", "svg", "nav", "header", "footer"}
+# The elements whose text is never a part of a name.
+_UNNAMED = {"script", "style", "svg", "template", "noscript"}
+# The elements with no end tag.
+_VOID = {
+    "area",
+    "base",
+    "br",
+    "col",
+    "embed",
+    "hr",
+    "img",
+    "input",
+    "link",
+    "meta",
+    "source",
+    "track",
+    "wbr",
+}
 _BLOCKS = {
     "br",
     "p",
@@ -86,11 +106,14 @@ def read_page(html: str) -> Details:
     page = _Page.of(html)
     posting = next((item for block in page.json_ld for item in _postings(_json(block))), None)
     title = page.og_title or " ".join(page.title.split()) or None
+    # Several hiring organizations are a list of offers, or another offer's: none is taken.
+    hiring = " ".join(page.hiring.split()) or None if page.organizations == 1 else None
     if posting is None:
         text = page.text()
         return Details(
             text,
             title=title,
+            company=hiring,
             page_logos=(*page.og_images, *page.icons),
             closed=_closed(text, None),
             sign_in=page.password,
@@ -101,7 +124,7 @@ def read_page(html: str) -> Details:
     return Details(
         _description(page.text(), _Page.of(str(posting.get("description") or "")).text()),
         title=_string(posting.get("title")) or title,
-        company=_string(json_at(organization, "name")) or _string(organization),
+        company=_string(json_at(organization, "name")) or _string(organization) or hiring,
         location="; ".join(filter(None, map(_place, _list(posting.get("jobLocation"))))) or None,
         address=next(filter(None, map(_address, _list(posting.get("jobLocation")))), None),
         contract=", ".join(_strings(posting.get("employmentType"))) or None,
@@ -156,8 +179,8 @@ def _description(page: str, posting: str) -> str:
 
 
 class _Page(HTMLParser):
-    """A page's JSON-LD blocks, its og:image and icon links, its title, og:title's first, and
-    its text, main's apart."""
+    """A page's JSON-LD blocks, its og:image and icon links, its title, og:title's first, its
+    hiringOrganization microdata's name, and its text, main's apart."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -167,6 +190,10 @@ class _Page(HTMLParser):
         self.og_title = ""
         self.title = ""  # the <title> tag's text
         self.password = False  # a password field outside the skipped tags: a sign-in page
+        self.hiring = ""  # the name in the hiringOrganization microdata
+        self.organizations = 0  # the hiringOrganization elements
+        # Each open element's tag, and whether its content is the "organization"'s or its "name".
+        self._open: list[tuple[str, str]] = []
         self._all: list[str] = []
         self._main: list[str] = []
         self._skipped = self._in_main = 0
@@ -203,8 +230,13 @@ class _Page(HTMLParser):
         self._skipped += tag in _SKIPPED
         self._in_main += tag == "main"
         self._break(tag)
+        self._microdata(tag, values)
 
     def handle_endtag(self, tag: str) -> None:
+        for index in range(len(self._open) - 1, -1, -1):
+            if self._open[index][0] == tag:  # it also ends the elements left open in it
+                del self._open[index:]
+                break
         self._in_json = self._in_json and tag != "script"
         self._in_title = self._in_title and tag != "title"
         self._skipped = max(0, self._skipped - (tag in _SKIPPED))
@@ -216,10 +248,31 @@ class _Page(HTMLParser):
             self.json_ld[-1] += data
         elif self._in_title:
             self.title += data
-        elif not self._skipped:
-            self._all.append(data)
-            if self._in_main:
-                self._main.append(data)
+        else:
+            if self._open and self._open[-1][1] == "name":
+                self.hiring += data
+            if not self._skipped:
+                self._all.append(data)
+                if self._in_main:
+                    self._main.append(data)
+
+    def _microdata(self, tag: str, values: dict[str, str]) -> None:
+        """Follow the hiringOrganization microdata. An itemprop="name" is a property of the
+        nearest item around it: one in an item nested there is not the organization's."""
+        within = self._open[-1][1] if self._open else ""
+        props = values.get("itemprop", "").split()
+        named = within == "organization" and "name" in props and not self.hiring.strip()
+        if named:
+            self.hiring = values.get("content", "")
+        if "hiringOrganization" in props:
+            within = "organization"
+            self.organizations += 1
+        elif "itemscope" in values or tag in _UNNAMED:
+            within = ""
+        elif named and "content" not in values:
+            within = "name"
+        if tag not in _VOID:
+            self._open.append((tag, within))
 
     def _break(self, tag: str) -> None:
         if tag in _BLOCKS:

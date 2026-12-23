@@ -265,7 +265,7 @@ def preview(
 
 
 def _read(page: PageRequest) -> Details:
-    """What the page says of its offer; with no company in it (no JSON-LD), the title and the
+    """What the page says of its offer; with no company in it (read_page), the title and the
     company the Offer reader read in it, when the window sends them."""
     read = read_page(page.html)
     if read.company or not page.company:
