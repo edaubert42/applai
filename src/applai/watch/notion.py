@@ -322,48 +322,34 @@ def write_progress_in_background(
     what was just recorded or undone, None for a refusal: without its key, or over a status that
     is none of applAI's own for a sent application, nothing is written. No matching row: nothing is
     written, no row is created. One write at a time, each reading the application as it starts, so
-    two changes that overlap leave the status of the later one. Never raises or rolls back."""
-    try:
-        with row_lock:
+    two changes that overlap leave the status of the later one. A row left alone clears no earlier
+    error. Never raises or rolls back."""
+    token = os.environ.get(TOKEN_VARIABLE, "").strip()
+    if not token or not (Path(data_dir) / CONFIG_FILE).is_file():
+        return
+    with row_lock:
+        try:
             with Session(database) as session:
                 app = session.get(Application, application_id)
                 offer = session.get(Offer, app.offer_id) if app else None
                 if app is None or offer is None or app.state not in SENT_STATES:
                     return
                 title, company, url, stands = offer.title, offer.company, offer.url, standing(app)
-            wrote = _write_progress(data_dir, title, company, url, stands, fact, base_url)
-    except Exception as err:
-        write_failed(data_dir, err)
-        return
-    if wrote:
-        set_write_status(data_dir, ok=True)
-
-
-def _write_progress(
-    data_dir: Path,
-    title: str,
-    company: str,
-    url: str,
-    stands: tuple[str, ...],
-    fact: Fact | None,
-    base_url: str | None,
-) -> bool:
-    """Whether the row is right now; False, which clears no earlier error, when it is left alone."""
-    token = os.environ.get(TOKEN_VARIABLE, "").strip()
-    if not token or not (Path(data_dir) / CONFIG_FILE).is_file():
-        return False
-    cfg = load_config(data_dir)
-    if fact is not None and getattr(cfg, f"{fact}_status") is None:
-        return False
-    n = cfg.properties
-    page = _find_existing(base_url, cfg, token, url, company, title)
-    if page is None:
-        return True
-    if fact and client.text(page, n.status) not in (cfg.sent_status, *cfg.fact_statuses):
-        return False
-    status = client.status_value(page, n.status, cfg.status_of(stands))
-    client.update_page(page, {"properties": {n.status: status}}, token, base_url)
-    return True
+            cfg = load_config(data_dir)
+            if fact is not None and getattr(cfg, f"{fact}_status") is None:
+                return
+            name = cfg.properties.status
+            page = _find_existing(base_url, cfg, token, url, company, title)
+            if page is not None:
+                own = (cfg.sent_status, *cfg.fact_statuses)
+                if fact is not None and client.text(page, name) not in own:
+                    return
+                status = client.status_value(page, name, cfg.status_of(stands))
+                client.update_page(page, {"properties": {name: status}}, token, base_url)
+        except Exception as err:
+            write_failed(data_dir, err)
+        else:
+            set_write_status(data_dir, ok=True)
 
 
 def _find_existing(
