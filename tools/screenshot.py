@@ -176,7 +176,7 @@ def screen_from_issue(body: str) -> str | None:
     if token in SCREENS:
         return token
     quoted = [q.strip().lower() for q in re.findall(r"`([^`]+)`", match.group(1))]
-    return next((name for name in quoted if name in SCREENS), token)
+    return next((name for name in quoted if name in SCREENS), None if token == "none" else token)
 
 
 def screen_from_files(files: Sequence[str]) -> str:

@@ -121,7 +121,7 @@ def test_no_other_mail_moves(tmp_path: Path, engine: Engine, microsoft: FakeMicr
         "doubtful refusal": (REFUSAL, agent_answer("refusal", [app_id], sure=False)),
         "refusal of two": (REFUSAL, agent_answer("refusal", [app_id, other])),
         "refusal of a validated application": (REFUSAL, agent_answer("refusal", [validated])),
-        "interview": (INTERVIEW + " Brindille", agent_answer("other", [])),
+        "interview": (INTERVIEW + " Brindille", agent_answer("interview", [app_id])),
         "doubtful acknowledgment": (ACKNOWLEDGMENT, acknowledgment_answer([app_id], sure=False)),
         "acknowledgment of two": (ACKNOWLEDGMENT, acknowledgment_answer([app_id, other])),
         "no company": ("Les soldes d'hiver commencent : -30 % sur tout le rayon.", None),

@@ -14,7 +14,7 @@ leads nowhere is not a network failure: it is recorded as the alert's error, lik
 the reader does not know, and the alert's other offers are kept.
 
 The other mails, replies, are read from their own last one by applai.watch.replies, which looks
-for refusals of sent applications in them.
+for refusals, acknowledgments and invitations to an interview in them.
 """
 
 import os

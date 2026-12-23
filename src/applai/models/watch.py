@@ -10,7 +10,8 @@ from applai.models.base import Base, utc_now
 
 class MailRead(Base):
     """A mail the watch has read, so it is never read again: a job alert, or any other mail, a
-    reply, checked for a refusal or an acknowledgment of an application (applai.watch.replies).
+    reply, checked for a refusal, an acknowledgment or an invitation to an interview
+    (applai.watch.replies).
 
     error says why an alert's offers could not be read; none means they were. agent_read says
     whether the mail_reply agent read a reply: false when no sent application named its company
