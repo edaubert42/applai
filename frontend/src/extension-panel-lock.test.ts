@@ -1,0 +1,389 @@
+// The side panel on a tab an agent reads, fills or filled (extension/panel/lock.js): why its send is
+// locked, « Débloquer l'envoi », and copilot's panel after it, beside a fictional Northwind tab.
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { afterEach, expect, test, vi } from "vitest";
+
+// @ts-expect-error send_lock.js has no .d.ts, as code_fill.js
+import { lockAnswer, syncLocks } from "../../extension/background/send_lock.js";
+import { onLocks, openPanel } from "../../extension/panel.js";
+import { attachables, DRAFT, FILE_PAGE, FILES, later, LETTER, names, type Reply, settle, setup, STATUS, TEAM, WHY } from "./tests/extension-panel-fakes";
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+const TAB = 7, OTHER = 8;
+const ENTRY = { applicationId: 42, reads: false, allowedHosts: ["jobs.example.org"] }; // an agent's tab, as the worker keeps it
+const LIFTED = { applicationId: 42, reads: false, lifted: true };
+const MINE = { ...ENTRY, reads: true, copilot: true }; // taken over
+const OFFER = "https://jobs.example.org/northwind/chargee-de-logistique";
+const REVIEW = {
+  application_id: 42, title: "Chargée de logistique", company: "Northwind", url: OFFER, form_url: `${OFFER}/apply`, state: "reviewed",
+  problems: [], review_error: null, send_authorized: false, send_error: null, fill_error: null, fill_again: false,
+};
+const AGENTS = { ...STATUS, state: "reviewed", language: null, photo: null, by_code: false, review: null, problems: [] }; // copilot's status of it
+const TAKEN = { ...AGENTS, state: "filled", language: "fr", photo: "auto", review: "done" };
+const SET = { status: "set", tab_id: TAB };
+const UNLOCK = "Débloquer l'envoi", UNLOCKED = "Envoi débloqué : clique toi-même sur le bouton d'envoi du site.";
+const OLD = "Cet onglet est un ancien remplissage : ferme-le. La candidature est dans un autre onglet.";
+const STOPPED = "Envoi bloqué : le remplissage s'est arrêté. Relance-le dans applAI.";
+const LATER = "Envoi bloqué : applAI remplira ce formulaire dans un autre onglet.";
+
+type Now = { entry?: unknown; review?: object; lock?: object; status?: object; takes?: Reply[]; sents?: Reply[]; down?: boolean } & Partial<Parameters<typeof setup>[0]>;
+
+// The tab and applAI as they are now: a test changes `now`, the panel reads it again.
+function agentTab({ entry = ENTRY, review = {}, lock = SET, status = {}, takes = [], sents = [], down = false, ...more }: Now = {}) {
+  const now = { review: { ...REVIEW, ...review }, lock, status: { ...AGENTS, ...status } as unknown, down };
+  const taken: unknown[] = [], sent: string[] = []; // the takeovers posted (path, body), the sends said by hand
+  const tab = setup({
+    lock: entry, status: () => (now.down ? "unreachable" : now.status), ...more,
+    route: (path, init) => {
+      if (now.down) return "unreachable";
+      if (path === "/api/applications/42/review") return { status: 200, body: now.review };
+      if (path === "/api/browser/locks/42") return { status: 200, body: now.lock };
+      if (path === "/api/browser/copilot/42/take-over") {
+        taken.push([path, JSON.parse(String(init?.body))]);
+        return takes.shift() ?? { status: 204, body: null };
+      }
+      if (path === "/api/browser/copilot/42/sent-by-hand") {
+        sent.push(path);
+        return sents.shift() ?? { status: 204, body: null };
+      }
+      return more.route?.(path, init);
+    },
+  });
+  tab.chrome.storage.onChanged.addListener(onLocks(tab.view));
+  return { ...tab, now, taken, sent };
+}
+const drawn = async () => { for (let n = 0; n < 12; n++) await settle(); };
+const opened = async (tab: ReturnType<typeof setup>) => { await openPanel(tab.view); await drawn(); };
+const line = (tab: ReturnType<typeof setup>) => tab.view.querySelector(".lock")?.textContent;
+const wakes = (tab: ReturnType<typeof setup>) => tab.woken().filter((m) => (m as { type: string }).type === "applai-wake");
+
+const AGAIN = { fill_again: true }, ELSEWHERE = { lock: { status: "set", tab_id: OTHER } }, LOST = { lock: { status: "failed", tab_id: null } };
+const lifted = (review: object, tab: number | null = TAB) => ({ entry: LIFTED, lock: { status: "lifted", tab_id: tab }, review: { state: "validated", ...review } });
+const working = (tab: number | null) => ({ lock: { status: "set", tab_id: tab, working: true } });
+
+test.each<[string, Now, string, ("unlock" | "link")?]>([
+  ["an agent reads", { review: { state: "created" }, ...working(TAB) }, "Envoi bloqué : applAI travaille dans cet onglet."],
+  ["an agent fills again, in its new tab", { review: AGAIN, ...working(TAB) }, "Envoi bloqué : applAI travaille dans cet onglet."],
+  ["the reading failed", { review: { state: "created" }, status: { state: "created", failed: "read" } }, "Envoi bloqué : la lecture du formulaire s'est arrêtée. Relance-la dans applAI.", "link"],
+  ["read, not filled yet", { review: { state: "drafted" }, lock: { status: "pending", tab_id: null } }, LATER],
+  ["read, being filled in another tab", { review: { state: "answers_checked" }, ...working(OTHER) }, LATER],
+  ["the fill failed before the form was filled", { review: { state: "answers_checked", fill_error: "fill_agent_failed" } }, STOPPED, "link"],
+  ["the first review runs", { review: { state: "filled", problems: null }, status: { state: "filled", review: "running" } }, "Envoi bloqué : relecture en cours."],
+  ["the review of a form filled again runs", { review: { problems: null } }, "Envoi bloqué : relecture en cours."],
+  ["a fill again is asked", { review: AGAIN }, "Envoi bloqué : applAI remplit de nouveau ce formulaire dans un autre onglet."],
+  ["a fill again failed", { review: { ...AGAIN, fill_error: "fill_agent_failed" } }, STOPPED, "link"],
+  ["read again in another tab", working(OTHER), "Envoi bloqué : applAI relit ce formulaire dans un autre onglet."],
+  ["read again, that tab not open yet", working(null), "Envoi bloqué : applAI relit ce formulaire dans un autre onglet."],
+  ["reviewed", {}, "Envoi bloqué jusqu'à ta vérification : relis la page, puis débloque.", "unlock"],
+  ["checked in applAI", { review: { state: "form_checked" } }, "Envoi bloqué jusqu'à ta vérification : relis la page, puis débloque.", "unlock"],
+  ["filled before Review ran on it", { review: { state: "filled", problems: null }, status: { state: "filled" } }, "Envoi bloqué jusqu'à ta vérification : relis la page, puis débloque.", "unlock"],
+  ["the review failed", { review: { state: "filled", problems: null, review_error: "timeout" }, status: { state: "filled", review: "failed" } }, "La relecture a échoué : relis la page toi-même, puis débloque.", "unlock"],
+  ["a later fill took another tab", ELSEWHERE, OLD],
+  ["its lock lost", { ...LOST, review: { fill_error: "fill_lock_failed" } }, "Envoi bloqué : applAI ne suit plus cet onglet. « Reprendre la candidature » dans applAI remplit le formulaire de nouveau.", "link"],
+  ["validated, no send asked", lifted({}), UNLOCKED],
+  ["validated, the lock not lifted yet", { ...lifted({}), entry: ENTRY }, "Déblocage…"],
+  ["validated in a later fill's tab", lifted({}, OTHER), OLD],
+  ["validated, applAI is to send it", lifted({ send_authorized: true }), "applAI envoie cette candidature : ne clique pas."],
+  ["a send authorized with no form URL (LinkedIn)", lifted({ send_authorized: true, form_url: null }), UNLOCKED],
+  ["sent by applAI, not confirmed", lifted({ send_error: "send_not_confirmed" }), "Elle est peut-être partie : vérifie la page et tes e-mails avant de cliquer."],
+  ...["no_tab", "captcha", "no_button", "not_sent"].map((why): [string, Now, string] =>
+    [`applAI could not send it: ${why}`, lifted({ send_error: `send_${why}` }), "applAI n'a pas pu l'envoyer : clique toi-même sur le bouton d'envoi du site."]),
+  ["a fill again asked once validated", { ...lifted(AGAIN), ...SET }, "applAI remplit de nouveau ce formulaire dans un autre onglet : n'envoie pas depuis celui-ci."],
+  ["a fill again failed once validated", lifted({ ...AGAIN, fill_error: "fill_agent_failed" }), "Cet onglet n'est plus à jour : n'envoie pas depuis celui-ci. Suis la candidature dans applAI.", "link"],
+  ["filled again since it was validated", { entry: LIFTED, ...ELSEWHERE }, OLD],
+  ["reopened since it was validated", { entry: LIFTED, ...LOST, review: { state: "drafted" } }, "Cet onglet n'est plus à jour : n'envoie pas depuis celui-ci. Suis la candidature dans applAI.", "link"],
+  ["sent", { review: { state: "sent" }, lock: { status: "lifted", tab_id: null, ended: true } }, "Candidature envoyée."],
+  ["refused by the company", { review: { state: "refused" }, lock: { status: "lifted", tab_id: null, ended: true } }, "L'entreprise a refusé cette candidature."],
+  ["dropped", { review: { state: "dropped" }, lock: { status: "lifted", tab_id: null, ended: true } }, "Candidature abandonnée."],
+])("%s", async (_, now, said, gives) => {
+  const tab = agentTab(now);
+  await opened(tab);
+
+  expect(line(tab)).toBe(said);
+  expect(tab.view.querySelector(".offer .company")?.textContent).toBe("Northwind");
+  expect(tab.buttons(UNLOCK)).toHaveLength(gives === "unlock" ? 1 : 0);
+  expect(tab.view.querySelector<HTMLAnchorElement>("a")?.href).toBe(gives === "link" ? "http://127.0.0.1:8000/" : undefined);
+  expect(tab.fetch.mock.calls.some(([url]) => url.endsWith("/api/browser/locks"))).toBe(false); // it hands out the agents' groups
+});
+
+test("a tab with no lock, or whose application applAI does not have: no application, no button", async () => {
+  for (const tab of [agentTab({ entry: null, status: { language: null } }), setup({ lock: ENTRY, status: null })]) {
+    await opened(tab);
+    expect(tab.view.textContent).toBe("Aucune candidature d'applAI dans cet onglet.");
+  }
+});
+
+test("the review's problems are listed, worded as the window's", async () => {
+  const problems = [{ severity: "blocking", field: "Ville", message: "required_empty" }, { severity: "warning", field: "Salaire", message: "unfilled" }];
+  const tab = agentTab({ review: { problems: [...problems].reverse() }, status: { problems } });
+  await opened(tab);
+
+  expect([...tab.view.querySelectorAll(".review li")].map((li) => [li.className, li.textContent])).toEqual([
+    ["blocking", "Ville : Champ obligatoire vide."], ["warning", "Salaire : Champ non rempli."]]);
+  expect(tab.buttons(UNLOCK)).toHaveLength(1);
+});
+
+// The worker and the page's lock.js, both real, around the tab: the site's button and the clicks it gets.
+function withWorker(tab: ReturnType<typeof agentTab>) {
+  const frame = document.body.appendChild(document.createElement("iframe"));
+  const site = frame.contentWindow as unknown as Window & typeof globalThis, clicks: string[] = [];
+  site.document.body.innerHTML = '<button type="button">Envoyer ma candidature</button>';
+  site.document.addEventListener("click", () => clicks.push("click"));
+  const world = {}; // the extension's own world in the page
+  const inPage = { runtime: { id: "applai", sendMessage: async (m: { type: string }) => (m.type === "applai-lock" ? lockAnswer(TAB, tab.chrome, tab.known) : undefined) } };
+  const source = readFileSync(resolve(__dirname, "../../extension/lock.js"), "utf8"); // a classic script, run as Chrome does
+  const lock = () => new Function("window", "document", "location", "chrome", "globalThis", "Node", "Event", source)(site, site.document, site.location, inPage, world, site.Node, site.Event);
+  const run = tab.chrome.scripting.executeScript.getMockImplementation()!;
+  tab.chrome.scripting.executeScript.mockImplementation(async (call) => ("files" in call ? (lock(), []) : run(call)));
+  lock();
+  return { clicks, send: () => site.document.querySelector("button")?.click(), sync: () => syncLocks(tab.fetch, tab.chrome, tab.known) as Promise<void> };
+}
+const listed = (send: object) => ({ status: 200, body: [{ application_id: 42, tab_id: TAB, set: true, allowed_hosts: ["jobs.example.org"], ...send }] });
+
+test("« Débloquer l'envoi »: one takeover of that tab, « Déblocage… » until its lock lets the send through; the site's click is cancelled before, not after", async () => {
+  let answer: (reply: { status: number; body: unknown }) => void = () => {};
+  let send = {};
+  const tab = agentTab({ takes: [new Promise((resolve) => { answer = resolve; })], route: (path) => (path === "/api/browser/locks" ? listed(send) : undefined) });
+  const { clicks, send: click, sync } = withWorker(tab);
+  await opened(tab);
+  click();
+  expect(clicks).toEqual([]);
+
+  const unlock = tab.buttons(UNLOCK)[0];
+  unlock?.click();
+  unlock?.click();
+  await drawn();
+  expect(tab.taken).toEqual([["/api/browser/copilot/42/take-over", { tab_id: TAB }]]);
+  expect([line(tab), tab.buttons(UNLOCK), wakes(tab)]).toEqual(["Déblocage…", [], []]);
+  await opened(tab); // the window's tab shown again meanwhile
+  expect([line(tab), tab.buttons(UNLOCK)]).toEqual(["Déblocage…", []]);
+
+  tab.now.status = TAKEN;
+  tab.now.review = { ...REVIEW, state: "filled" };
+  answer({ status: 204, body: null });
+  await drawn();
+  await opened(tab);
+  expect(line(tab)).toBe("Déblocage…"); // applAI took it over, the tab's lock did not follow yet
+  expect(wakes(tab).length).toBeGreaterThan(0);
+  const card = { title: "Chargée de logistique", company: "Northwind", tags: "Lyon · Hybride · CDI" };
+  expect(tab.session["copilot-tab:7"]).toEqual({ url: OFFER, card, title: card.title, company: card.company }); // as the window's click keeps it
+  click();
+  expect(clicks).toEqual([]);
+
+  send = { send: "candidate", copilot: true };
+  await sync(); // the worker, woken
+  await drawn();
+  expect(line(tab)).toBe(UNLOCKED);
+  expect([...tab.view.querySelectorAll("h2")].map((h2) => h2.textContent)).toEqual(["Réponses", "Lettre", "Fichiers"]);
+  expect([tab.view.firstElementChild?.className, tab.view.textContent?.includes("Clic droit")]).toEqual(["note lock", false]);
+  click();
+  expect(clicks).toEqual(["click"]);
+  expect([tab.taken.length, tab.clicked, tab.submitted]).toEqual([1, [], []]);
+});
+
+test("a refusal shows applAI's sentence and the button again, applAI stopped says so, the lock unchanged; a new click then works", async () => {
+  const tab = agentTab({ takes: [{ status: 409, body: { detail: "Un agent travaille sur cette candidature : réessaie quand il a fini." } }] });
+  await opened(tab);
+  tab.pick(UNLOCK);
+  await drawn();
+  expect(tab.view.textContent).toContain("Un agent travaille sur cette candidature");
+  expect(tab.buttons(UNLOCK)).toHaveLength(1);
+
+  tab.now.down = true;
+  tab.pick(UNLOCK);
+  await drawn();
+  expect(tab.view.textContent).toContain("applAI ne répond pas : rien n'est débloqué.");
+  expect(tab.view.textContent).not.toContain("Un agent travaille");
+  expect([tab.buttons(UNLOCK).length, tab.session, await tab.chrome.storage.local.get("send-locks"), wakes(tab)]).toEqual([1, {}, { "send-locks": { 7: ENTRY } }, []]);
+
+  [tab.now.down, tab.now.status, tab.now.review] = [false, TAKEN, { ...REVIEW, state: "filled" }];
+  tab.pick(UNLOCK);
+  await drawn();
+  expect([line(tab), tab.taken.length]).toEqual(["Déblocage…", 2]);
+});
+
+test("a takeover whose answer is lost: the panel sees it at its next read, wakes the worker and goes on", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout"] });
+  const tab = agentTab({ takes: ["unreachable"] });
+  await openPanel(tab.view);
+  tab.pick(UNLOCK);
+  await later(0);
+  expect(tab.view.textContent).toContain("rien n'est débloqué");
+  [tab.now.status, tab.now.review] = [TAKEN, { ...REVIEW, state: "filled" }];
+  await later(2000);
+  expect([line(tab), wakes(tab).length]).toEqual(["Déblocage…", 1]);
+  expect(tab.view.textContent).not.toContain("rien n'est débloqué");
+});
+
+test("the panel reads the tab every 2 s and draws what changed; applAI down keeps it as it was; once sent it stops", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout"] });
+  const tab = agentTab({ review: { problems: null } });
+  await openPanel(tab.view);
+  expect(line(tab)).toBe("Envoi bloqué : relecture en cours.");
+  tab.now.down = true;
+  await later(2000);
+  expect(line(tab)).toBe("Envoi bloqué : relecture en cours.");
+  [tab.now.down, tab.now.review] = [false, REVIEW];
+  await later(2000);
+  expect(tab.buttons(UNLOCK)).toHaveLength(1);
+  tab.now.review = { ...REVIEW, state: "sent" };
+  await later(2000);
+  expect(line(tab)).toBe("Candidature envoyée.");
+  const reads = tab.fetch.mock.calls.length;
+  await later(10_000);
+  expect(tab.fetch.mock.calls).toHaveLength(reads);
+});
+
+test("the panel open on a tab before its agent's lock draws the application once the lock is set; another tab's lock draws nothing", async () => {
+  const tab = agentTab({ entry: null });
+  await opened(tab);
+  const reads = tab.fetch.mock.calls.length;
+  await tab.relock(ENTRY, OTHER);
+  await drawn();
+  expect(tab.fetch.mock.calls).toHaveLength(reads);
+  await tab.relock(ENTRY);
+  await drawn();
+  expect([tab.view.querySelector(".offer .title")?.textContent, tab.buttons(UNLOCK).length]).toEqual(["Chargée de logistique", 1]);
+});
+
+test("two locked tabs: the panel shows, and unlocks, the active one's only", async () => {
+  const theirs = { ...REVIEW, application_id: 43, company: "Brightlake", url: "https://jobs.example.org/brightlake/1" };
+  const taken: string[] = [];
+  const tab = agentTab({ route: (path, init) => {
+    if (path === "/api/applications/43/review") return { status: 200, body: theirs };
+    if (path === "/api/browser/locks/43") return { status: 200, body: { status: "set", tab_id: OTHER } };
+    if (path === "/api/browser/copilot/43/take-over") taken.push(String(init?.body));
+    return path.startsWith("/api/browser/copilot/43") ? { status: 204, body: null } : undefined;
+  } });
+  await tab.relock({ ...ENTRY, applicationId: 43 }, OTHER);
+  await opened(tab);
+  expect(tab.view.querySelector(".company")?.textContent).toBe("Northwind");
+
+  tab.activate(OTHER);
+  await opened(tab);
+  expect(tab.view.querySelector(".company")?.textContent).toBe("Brightlake");
+  tab.pick(UNLOCK);
+  await drawn();
+  expect([taken, tab.taken]).toEqual([['{"tab_id":8}'], []]);
+});
+
+const mine = (more: Now = {}) => agentTab({ entry: MINE, status: TAKEN, review: { state: "filled" }, ...more });
+
+test("after the takeover, a send applAI did not see confirmed: « Je l'ai envoyée » in place of « clique », posted once; a failure says so", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout"] });
+  const tab = mine({ sents: [{ status: 409, body: { detail: "Cette candidature est abandonnée." } }, "unreachable"] });
+  await openPanel(tab.view);
+  expect(line(tab)).toBe(UNLOCKED);
+  tab.now.status = { ...TAKEN, send_unconfirmed: true };
+  await later(2000);
+  expect(tab.view.querySelector(".unconfirmed strong")?.textContent).toBe("Envoi non confirmé");
+  expect(line(tab)).toBeUndefined();
+
+  for (const said of ["Cette candidature est abandonnée.", "applAI ne répond pas"]) {
+    tab.pick("Je l'ai envoyée");
+    await later(0);
+    expect(tab.view.textContent).toContain(said);
+  }
+  const button = tab.buttons("Je l'ai envoyée")[0];
+  button?.click();
+  button?.click();
+  [tab.now.status, tab.now.review] = [{ ...TAKEN, state: "sent" }, { ...REVIEW, state: "sent" }];
+  await later(0);
+  expect([tab.sent.length, line(tab)]).toEqual([3, "Candidature envoyée."]);
+});
+
+test("after the takeover, a send confirmed shows « Candidature envoyée. »; an unchanged read leaves the box the candidate types in", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout"] });
+  const tab = mine();
+  await openPanel(tab.view);
+  tab.pick("Pourquoi Northwind ?");
+  await later(0);
+  const box = tab.view.querySelector("textarea");
+  box?.focus();
+  await later(4000);
+  expect(document.activeElement).toBe(box);
+  [tab.now.status, tab.now.review] = [{ ...TAKEN, state: "sent" }, { ...REVIEW, state: "sent" }];
+  await later(2000);
+  expect(line(tab)).toBe("Candidature envoyée.");
+});
+
+test("copilot's tab whose offer's URL was not kept is found by its lock; the line follows its lock", async () => {
+  const tab = agentTab({ entry: { ...MINE, reads: false }, review: { state: "filled" }, status: TAKEN });
+  const byForm = tab.fetch.getMockImplementation()!;
+  tab.fetch.mockImplementation(async (url, init) => (url.includes("northwind%2Fapply") ? new Response("{}", { status: 404 }) : byForm(url, init)));
+  await opened(tab);
+  expect([tab.view.querySelectorAll(".answers").length, line(tab)]).toEqual([2, undefined]);
+  await tab.relock(MINE);
+  await drawn();
+  expect(line(tab)).toBe(UNLOCKED);
+  await tab.relock(ENTRY); // no longer copilot's
+  tab.now.lock = { status: "set", tab_id: OTHER };
+  await drawn();
+  expect(line(tab)).toBe(OLD);
+});
+
+const NEW = { ...DRAFT, answers: DRAFT.answers.map((a) => (a.id === 0 ? { ...a, text: "Texte ajusté." } : a)) };
+test.each([
+  ["code does not fill", MINE, TAKEN, "copie-la dans la page.", 0],
+  ["code fills", undefined, { ...STATUS, by_code: true }, "applAI la met dans la page.", 1],
+  ["an agent is still to fill", undefined, { ...TAKEN, state: "drafted" }, "applAI la met dans la page.", 1],
+])("an answer adjusted, then a variant picked, in a tab %s: what the candidate has to do", async (_, entry, status, said, loops) => {
+  const tab = setup({ status, rewrites: [{ status: 200, body: NEW }], ...(entry ? { lock: entry } : {}) });
+  if (loops === 0) tab.field("why").value = "Ma propre phrase."; // nothing replaces it: nothing to confirm
+  await openPanel(tab.view);
+  tab.pick("Pourquoi Northwind ?");
+  await settle();
+  tab.pick("Plus court");
+  await drawn();
+  expect(tab.view.textContent).toContain(`Réponse ajustée : ${said}`);
+  expect(tab.woken()).toHaveLength(loops);
+
+  tab.pick("‹ Tout");
+  await drawn();
+  tab.pick("Une réussite en équipe ?");
+  await settle();
+  tab.pick("3 variantes");
+  await drawn();
+  tab.pick("Choisir");
+  await drawn();
+  expect(tab.view.textContent).toContain(`Variante choisie : ${said}`);
+  expect([tab.woken().length, tab.field("team").value]).toEqual([2 * loops, TEAM]);
+  expect(tab.field("why").value).toBe(loops ? WHY : "Ma propre phrase.");
+});
+
+test("a letter attached as a file, adjusted in a tab code does not fill: the page's is old until « Joindre ici » replaces it", async () => {
+  const shorter = { ...DRAFT, answers: DRAFT.answers.map((a) => (a.id === 2 ? { ...a, text: LETTER.replace("Cordialement.", "Bien à vous.") } : a)) };
+  const tab = mine({ html: FILE_PAGE("Lettre jointe"), status: { ...TAKEN, files: [FILES[1]] }, rewrites: [{ status: 200, body: shorter }], letters: ["ok"] });
+  const slot = attachables(tab)[0], old = new File(["old"], "Lettre Northwind.pdf");
+  Object.defineProperty(slot, "files", { value: [old], configurable: true, writable: true });
+  await opened(tab);
+  tab.pick("Lettre de motivation");
+  tab.pick("Plus court");
+  await drawn();
+
+  const REPLACE = "Lettre ajustée : remplace-la dans la page avec « Joindre ici ».";
+  expect(tab.view.textContent).toContain(REPLACE);
+  expect(tab.view.textContent).not.toContain("applAI la met dans la page");
+  tab.pick("‹ Tout");
+  await drawn();
+  expect(tab.view.querySelector(".file .kind")?.textContent).toBe("Lettre · ancienne version dans la page");
+  tab.pick("Lettre de motivation");
+  tab.pick("Joindre ici");
+  await drawn();
+  expect([slot?.files?.[0] === old, names(slot)]).toEqual([false, ["cover_letter.pdf"]]);
+  expect(tab.view.textContent).toContain("Joint.");
+  expect(tab.view.textContent).not.toContain(REPLACE);
+});
+
+test("« Nouvelle réponse » in a tab code does not fill: the panel says so before any post", async () => {
+  const tab = mine();
+  await openPanel(tab.view, { tabId: TAB, selection: "Pourquoi nous ?" });
+  await drawn();
+  expect(tab.view.textContent).toContain("applAI n'écrit pas dans cette page : écris ta réponse toi-même.");
+  expect([tab.buttons("Rédiger et remplir"), tab.questioned]).toEqual([[], []]);
+});

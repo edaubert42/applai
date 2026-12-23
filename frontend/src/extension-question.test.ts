@@ -125,7 +125,7 @@ test("a tab that is no copilot tab, a box the read does not list, a file field: 
   const none = setup({ html: QUESTIONS, status: null });
   await rightClick(none, "q2", IMPROVE);
   await opened(none);
-  expect(none.view.textContent).toContain("n'est pas un onglet copilot");
+  expect(none.view.textContent).toContain("Aucune candidature d'applAI dans cet onglet.");
 
   const rich = setup({ html: QUESTIONS });
   await rightClick(rich, "rich", IMPROVE);

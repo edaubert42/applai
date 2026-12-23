@@ -43,12 +43,15 @@ export const LOCK = { applicationId: 42, reads: false, copilot: true, allowedHos
 export type Reply = { status: number; body: unknown } | Promise<{ status: number; body: unknown }> | "unreachable";
 
 // A fictional copilot tab (7) and applAI: each rewrite takes the next reply.
-export function setup({ status = STATUS as unknown, draft = DRAFT as unknown, rewrites = [] as Reply[], asks = [] as Reply[], picks = [] as Reply[], titles = [] as Reply[], letters = [] as ("ok" | "gone" | "unreachable")[], questions = [] as Reply[], html = PAGE, lock = LOCK as unknown } = {}) {
+export function setup({ status = STATUS as unknown, draft = DRAFT as unknown, rewrites = [] as Reply[], asks = [] as Reply[], picks = [] as Reply[], titles = [] as Reply[], letters = [] as ("ok" | "gone" | "unreachable")[], questions = [] as Reply[], html = PAGE, lock = LOCK as unknown,
+  route = (() => undefined) as (path: string, init?: RequestInit) => Reply | undefined } = {}) { // route: applAI's other routes
   const page = document.implementation.createHTMLDocument("Northwind");
   page.body.innerHTML = html;
   const field = (id: string) => page.getElementById(id) as HTMLTextAreaElement;
   if (field("why")) [field("why").value, field("team").value, field("letter").value] = [WHY, TEAM, LETTER];
-  const known = { tabs: { 7: lock } }; // the worker's locks
+  const known = { tabs: null }; // the worker's locks in memory: none, so it reads the storage's
+  const local: Record<string, unknown> = { "send-locks": { 7: lock } }; // chrome.storage.local
+  let active = 7; // the window's tab
   const clicked: string[] = [], submitted: string[] = []; // what the page's own handlers saw
   page.addEventListener("click", (event) => clicked.push((event.target as HTMLElement).textContent ?? ""), true);
   page.addEventListener("submit", () => submitted.push("submit"), true);
@@ -57,7 +60,16 @@ export function setup({ status = STATUS as unknown, draft = DRAFT as unknown, re
   const statusReads: string[] = [], titled: unknown[] = []; // the title's and the intro's posts: (path, body)
   const questioned: unknown[] = []; // the questions' posts
   const session: Record<string, unknown> = {}; // chrome.storage.session, its listeners told of each set
-  const listeners: ((changes: Record<string, { newValue?: unknown }>, area: string) => void)[] = [];
+  const listeners: ((changes: Record<string, { oldValue?: unknown; newValue?: unknown }>, area: string) => void)[] = [];
+  const area = (name: string, kept: Record<string, unknown>) => ({
+    get: async (key: string) => (key in kept ? { [key]: kept[key] } : {}),
+    set: async (items: Record<string, unknown>) => {
+      const changes = Object.fromEntries(Object.entries(items).map(([key, newValue]) => [key, { oldValue: kept[key], newValue }]));
+      Object.assign(kept, items);
+      listeners.forEach((listen) => listen(changes, name));
+    },
+    remove: async (key: string) => { delete kept[key]; },
+  });
   const fetch = vi.fn(async (url: string, init?: RequestInit) => {
     const path = url.replace(APPLAI, "");
     if (path.startsWith("/api/applications/42/files/cover_letter") && letters.length) { // the preview's reads of the letter
@@ -95,6 +107,7 @@ export function setup({ status = STATUS as unknown, draft = DRAFT as unknown, re
       questioned.push(JSON.parse(String(init?.body)));
       reply = questions.shift() ?? { status: 200, body: DRAFT };
     }
+    reply = route(path, init) ?? reply;
     if (reply === "unreachable") throw new TypeError("Failed to fetch");
     const { status: code, body } = await reply;
     return new Response(code === 204 ? null : JSON.stringify(body), { status: code });
@@ -109,19 +122,12 @@ export function setup({ status = STATUS as unknown, draft = DRAFT as unknown, re
           : undefined),
     },
     tabs: {
-      query: async () => [{ id: 7, url: "https://jobs.example.org/northwind/apply" }],
+      query: async () => [{ id: active, url: "https://jobs.example.org/northwind/apply" }],
       get: async (id: number) => (id === 7 ? { id, url: "https://jobs.example.org/northwind/apply" } : Promise.reject(new Error("No tab"))),
     },
     storage: {
-      session: {
-        get: async (key: string) => (key in session ? { [key]: session[key] } : {}),
-        set: async (items: Record<string, unknown>) => {
-          Object.assign(session, items);
-          const changes = Object.fromEntries(Object.entries(items).map(([key, newValue]) => [key, { newValue }]));
-          listeners.forEach((listen) => listen(changes, "session"));
-        },
-        remove: async (key: string) => { delete session[key]; },
-      },
+      session: area("session", session),
+      local: area("local", local),
       onChanged: { addListener: (listen: (typeof listeners)[number]) => listeners.push(listen) },
     },
     contextMenus: { removeAll: vi.fn(async () => {}), create: vi.fn() },
@@ -152,7 +158,10 @@ export function setup({ status = STATUS as unknown, draft = DRAFT as unknown, re
     getSelection()?.addRange(range);
     document.dispatchEvent(new Event("selectionchange"));
   };
-  return { view, page, field, statusReads, clicked, submitted, posted, asked, chosen, titled, questioned, fetch, chrome, buttons, side, pick, remark, woken, select };
+  // The worker writes a tab's lock, the others kept; the window shows another tab.
+  const relock = (entry: unknown, id = 7) => chrome.storage.local.set({ "send-locks": { ...(local["send-locks"] as object), [id]: entry } });
+  const activate = (id: number) => { active = id; };
+  return { relock, activate, known, session, view, page, field, statusReads, clicked, submitted, posted, asked, chosen, titled, questioned, fetch, chrome, buttons, side, pick, remark, woken, select };
 }
 
 export const attachables = (tab: ReturnType<typeof setup>) => [...tab.page.querySelectorAll<HTMLInputElement>('input[type="file"]')];

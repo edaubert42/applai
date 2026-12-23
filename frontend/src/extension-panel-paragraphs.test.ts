@@ -37,7 +37,7 @@ function setup(rewrites: Reply[] = [], typed = LETTER) {
   const chrome = {
     runtime: { getManifest: () => ({ version: "0.4.52" }), sendMessage: vi.fn(async () => undefined) },
     tabs: { query: async () => [{ id: 7, url: "https://jobs.example.org/northwind/apply" }] },
-    storage: { session: { get: async () => ({}) } },
+    storage: { session: { get: async () => ({}) }, local: { get: async () => ({}) } },
     scripting: { executeScript: vi.fn(async ({ func, args }: { func: (...a: unknown[]) => unknown; args: unknown[] }) => [{ result: await func(page, ...args.slice(1)) }]) },
   };
   vi.stubGlobal("fetch", fetch);

@@ -7,7 +7,7 @@ import { applaiFetch, send } from "./connection.js";
 // answered from the tabs last listed: kept in chrome.storage.local, as Chrome stops an idle service
 // worker, and in memory, which covers a storage write that failed. A lifted tab stays there, marked
 // lifted and never locked again, until its application is sent or dropped: then it is closed.
-const LOCKS_KEY = "send-locks";
+export const LOCKS_KEY = "send-locks";
 const LOST_LOCKS_KEY = "send-locks-lost"; // locks from a previous Chrome session, awaiting /failure
 export const LOCK = "applai-lock"; // the type of lock.js's question
 export const lastLocks = { tabs: null }; // {tabId: {applicationId, reads, ...}}, none until listed

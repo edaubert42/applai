@@ -33,6 +33,7 @@ async function startWorker(held, heldSearch) {
     contextMenus: { removeAll: async () => {}, create() {}, onClicked: { addListener: (f) => { listeners.menu = f; } } },
     runtime: {
       id: "applai-extension",
+      getURL: (path) => `chrome-extension://applai-extension/${path}`,
       onMessage: { addListener: (f) => { listeners.message = f; } },
       onInstalled: { addListener: (f) => { listeners.installed = f; } },
       onStartup: { addListener: (f) => { listeners.startup = f; } },
@@ -84,6 +85,25 @@ test("a wake while a round runs starts nothing twice, and the next one runs once
     await worker.settle();
     assert.equal(locksAsked(worker), 2);
   } finally { worker.done(); }
+});
+
+test("a wake from the side panel asks for the locks at once, even while a round runs; from another page or a tab it starts nothing", async () => {
+  let release;
+  const worker = await startWorker(new Promise((resolve) => { release = resolve; }));
+  const panel = { id: "applai-extension", url: "chrome-extension://applai-extension/panel.html" };
+  try {
+    worker.listeners.message(WAKE, PAGE); // a round, held
+    await worker.settle();
+    worker.listeners.message(WAKE, panel);
+    await worker.settle();
+    assert.equal(locksAsked(worker), 2);
+
+    const others = [{ ...panel, tab: { id: 7 } }, { ...panel, id: "other" }, { ...panel, url: "chrome-extension://applai-extension/other.html" }];
+    for (const sender of others) worker.listeners.message(WAKE, sender);
+    worker.listeners.message({ type: "applai-reload" }, panel);
+    await worker.settle();
+    assert.deepEqual([locksAsked(worker), worker.reloads], [2, []]);
+  } finally { release(); worker.done(); }
 });
 
 test("a search that pauses for minutes holds neither the round nor the wake's syncLocks, and never runs twice", async () => {

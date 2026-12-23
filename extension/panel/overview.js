@@ -8,6 +8,7 @@ import { readForm } from "../forms.js";
 import { button, h, offerCard, tags } from "../popup.js";
 import { fieldOf, same, shownOf } from "./answers.js";
 import { markSlot } from "./page.js";
+import { writes } from "./question.js";
 
 let watching = null; // the one « focus » listener: a panel opened again takes the place of the last
 
@@ -57,7 +58,7 @@ export function overviewSection({ tabId, redraw, current, draft, pick, infos }) 
   const entry = () => {
     const row = button("Mes infos", infos, "answer");
     row.append(h("span", { class: "note" }, "E-mail, téléphone, liens, salaire… à copier"));
-    return [h("ul", { class: "entry" }, h("li", {}, row)), h("p", { class: "note" }, "Clic droit sur une case de la page : « rédiger la réponse »")];
+    return [h("ul", { class: "entry" }, h("li", {}, row)), writes(current()) && h("p", { class: "note" }, "Clic droit sur une case de la page : « rédiger la réponse »")];
   };
   return { nodes, entry, read, page: () => fields };
 }

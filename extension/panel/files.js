@@ -17,8 +17,9 @@ const ATTACHED = {
 // What it shows (applicationId, tabId, redraw: the panel's draw, current: the status read last,
 // page(): the page's fields as last read and reread() reads them again (overview.js), preview: links a
 // file's PDF, viewOf(slot): what opens its screen, none when it has none): nodes() are its section,
-// readSlots() reads the page's slots, join(slot) is a file's « Joindre ici » and how it went, for its
-// screen, attachNew(f) attaches the one rendered again.
+// readSlots() reads the page's slots, join(slot) is a file's « Joindre ici », how it went and whether
+// the page has an older one (stale), for its screen, attachNew(f) attaches the one rendered again,
+// renewed(slot) only marks it so.
 export function filesSection({ applicationId: id, tabId, redraw, current, page, reread, preview, viewOf }) {
   let picked = null, notes = {}, joining = null; // the slot picked, what each file says, the attach under way
   // The files rendered again that the page has not taken yet: what it holds is the old one. Kept in
@@ -104,7 +105,11 @@ export function filesSection({ applicationId: id, tabId, redraw, current, page, 
   };
   const own = (name) => {
     const f = current().files.find((one) => one.slot === name);
-    return { again: f && button("Joindre ici", () => attach(f)), note: notes[name] && h("p", { class: "note" }, notes[name]) };
+    return { again: f && button("Joindre ici", () => attach(f)), stale: renewed.has(name), note: notes[name] && h("p", { class: "note" }, notes[name]) };
   };
-  return { nodes, readSlots, attachNew, join: own };
+  const markNew = (slot) => { // a file the candidate attaches again, when they want to
+    delete notes[slot];
+    renew(slot, true);
+  };
+  return { nodes, readSlots, attachNew, join: own, renewed: markNew };
 }

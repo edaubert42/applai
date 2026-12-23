@@ -21,6 +21,9 @@ const CODES = {
   cv_missing: "CV manquant.",
   cv_title_not_tailored: "La ligne de titre du CV joint n'est pas adaptée à l'offre.",
   gender_marker: "Le texte porte la marque de genre de l'offre (H/F, (e)…).",
+  cv_not_this_application: "Le CV sélectionné n'est pas celui de cette candidature.",
+  unfilled: "Champ non rempli.",
+  site_entry_error: "Une entrée ouverte par le site est en erreur.",
 };
 const worded = (message) => {
   const [code, page] = message.split(":");
@@ -43,6 +46,12 @@ export function h(tag, attrs = {}, ...children) {
 
 export const button = (label, onclick, kind = "ghost") => h("button", { class: kind, type: "button", onclick }, label); // the side panel's
 export const head = (title, back, ...more) => h("div", { class: "head" }, button("‹ Tout", back, "back"), h("h2", {}, title), ...more); // the top of its screens but the overview
+
+// Review's problems, blocking ones first, as copilot's status sorts them.
+export const problemList = (problems) => h("ul", {}, problems.map((p) => h("li", { class: p.severity }, `${p.field} : ${worded(p.message)}`)));
+// A send click applAI saw no confirmation of; sent: « Je l'ai envoyée », false while it is posted.
+export const unconfirmed = (status, sent) => h("div", { class: "block warn unconfirmed" }, h("strong", {}, "Envoi non confirmé"), h("p", {}, "applAI n'a pas vu la confirmation de l'envoi."),
+  status.send_read_error && h("p", {}, "Tes corrections n'ont pas été lues."), h("div", { class: "actions" }, sent && button("Je l'ai envoyée", sent)));
 
 export async function call(path, body, method = body === undefined ? "GET" : "POST") {
   const headers = { "X-ApplAI-Extension": chrome.runtime.getManifest().version };
@@ -235,7 +244,7 @@ function progress(tab, card, first) {
     const { review, problems } = status, count = problems.length;
     const reviewed = review && !sent && !status.filling_again && h("div", { class: review === "failed" || count ? "block warn review" : "block review" },
       h("strong", {}, { running: "Relecture en cours", failed: "La relecture a échoué" }[review] ?? (count ? `Relecture : ${count} problème${count > 1 ? "s" : ""}` : "Relecture : rien à signaler")),
-      review === "done" && count > 0 && h("ul", {}, problems.map((p) => h("li", { class: p.severity }, `${p.field} : ${worded(p.message)}`))),
+      review === "done" && count > 0 && problemList(problems),
       review === "failed" && h("div", { class: "actions" }, button("Relancer la relecture", () => act(`/api/browser/copilot/${id()}/review`, undefined, "POST"))));
     show(
       offerCard({ ...card, tags: `${LANGUAGES[status.language]} · Photo ${PHOTOS[status.photo].toLowerCase()}` }),
@@ -250,7 +259,7 @@ function progress(tab, card, first) {
       status.missing?.length > 0 && !sent && h("div", { class: "block warn missing" }, h("strong", {}, "Absent de ce site"),
         h("ul", {}, status.missing.map((m) => h("li", {}, `${m.label} : aucun de ${m.tried.map((t) => `« ${t} »`).join(", ")} sur ce site`)))),
       typedNothing(status) && !sent && h("div", { class: "block" }, h("strong", {}, "Rien n'a été rempli"), h("p", {}, "applAI n'a trouvé aucun champ à remplir dans ce formulaire : remplis-le à la main.")),
-      status.send_unconfirmed && !sent && h("div", { class: "block warn unconfirmed" }, h("strong", {}, "Envoi non confirmé"), h("p", {}, "applAI n'a pas vu la confirmation de l'envoi."), status.send_read_error && h("p", {}, "Tes corrections n'ont pas été lues."), h("div", { class: "actions" }, button("Je l'ai envoyée", () => act(`/api/browser/copilot/${id()}/sent-by-hand`, undefined, "POST")))),
+      status.send_unconfirmed && !sent && unconfirmed(status, () => act(`/api/browser/copilot/${id()}/sent-by-hand`, undefined, "POST")),
       sent && h("p", { class: "sent" }, "Envoyée"),
       message && h("p", { class: "note" }, message),
       status.files.length > 0 && h("h2", {}, status.files.some((f) => f.attached) ? "Fichiers transmis" : "CV d'applAI"),
