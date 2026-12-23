@@ -153,4 +153,23 @@ describe("the Correct screen while the CV is adapted again", () => {
 
     expect(letter.getByText(fr["correct.status.accepted"])).toBeTruthy();
   });
+
+  it("drops a read that lands with a decision, before the screen is redrawn", async () => {
+    let decide: (answer: Answer) => void = () => {};
+    const { served } = await openRunning({
+      "POST /api/applications/1/draft/2": new Promise<Answer>((resolve) => (decide = resolve)),
+    });
+    let release: (draft: Draft) => void = () => {};
+    served.draft = new Promise<Draft>((resolve) => (release = resolve));
+    await later();
+
+    const letter = answerNamed("Lettre de motivation");
+    fireEvent.click(letter.getByRole("button", { name: fr["correct.accept"] }));
+    await act(async () => {
+      decide({ ...second, status: "accepted" });
+      release(running);
+    });
+
+    expect(letter.getByText(fr["correct.status.accepted"])).toBeTruthy();
+  });
 });
