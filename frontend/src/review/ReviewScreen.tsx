@@ -155,9 +155,11 @@ export default function ReviewScreen({ onScanEnded }: { onScanEnded: () => void 
     return () => observer.disconnect();
   }, [shown, declining]);
 
-  async function decide(card: Card, decision: Decision) {
+  /** opensPanel: « Intéressé » itself, whose click or key Chrome still takes to open the side panel. */
+  async function decide(card: Card, decision: Decision, opensPanel = false) {
     if (deciding.current) return;
     deciding.current = true;
+    if (opensPanel) window.postMessage({ type: "applai-panel" }, window.location.origin); // before any await
     setProblem(false);
     setFull(null);
     if (decision.decision === "interested" || decision.decision === "fast_apply") setAcceptingId(card.id);
@@ -221,7 +223,7 @@ export default function ReviewScreen({ onScanEnded }: { onScanEnded: () => void 
       else {
         const card = selected ?? inView();
         if (!card) return;
-        if (event.key === "ArrowRight") void decide(card, { decision: "interested" });
+        if (event.key === "ArrowRight") void decide(card, { decision: "interested" }, true);
         else if (event.key === "ArrowLeft") setDeclining(card.id);
         else return;
       }
@@ -253,7 +255,7 @@ export default function ReviewScreen({ onScanEnded }: { onScanEnded: () => void 
       <Decisions
         card={card}
         accepted={card.state === "accepted" || acceptingId === card.id}
-        onInterested={() => void decide(card, { decision: "interested" })}
+        onInterested={() => void decide(card, { decision: "interested" }, true)}
         onFastApply={() => void decide(card, { decision: "fast_apply" })}
         onNotInterested={() => setDeclining(card.id)}
         onLater={() => void decide(card, { decision: "later" })}

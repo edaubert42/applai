@@ -18,8 +18,10 @@ async function startWorker(held, heldSearch) {
   const listeners = {};
   const asked = [];
   const reloads = [];
+  const opened = []; // the side panel's openings
   const real = { chrome: globalThis.chrome, fetch: globalThis.fetch };
   globalThis.chrome = {
+    sidePanel: { open: async (options) => { opened.push(options); throw new Error("No user gesture"); } },
     alarms: { get: async () => ({}), create() {}, onAlarm: { addListener: (f) => { listeners.alarm = f; } } },
     tabs: {
       onUpdated: { addListener: (f) => { listeners.updated = f; } },
@@ -51,7 +53,7 @@ async function startWorker(held, heldSearch) {
   lastLocks.tabs = null;
   await import(`./background.js?worker=${started++}`);
   const done = () => { globalThis.chrome = real.chrome; globalThis.fetch = real.fetch; };
-  return { listeners, asked, reloads, done, settle: () => new Promise((resolve) => setTimeout(resolve, 20)) };
+  return { listeners, asked, reloads, opened, done, settle: () => new Promise((resolve) => setTimeout(resolve, 20)) };
 }
 
 const PAGE = { url: `${APPLAI}/` };
@@ -198,6 +200,38 @@ test("a wake while applAI is stopped locks nothing, and the next wake runs again
   } finally { worker.done(); }
 });
 
+const PANEL = { type: "applai-panel" };
+const TABBED = { id: "applai-extension", url: `${APPLAI}/review`, tab: { id: 4, windowId: 2 } };
+
+test("applAI's page opens the side panel in its tab's window at once, asking applAI nothing; Chrome refusing is silent", async () => {
+  const worker = await startWorker();
+  try {
+    worker.listeners.message(PANEL, TABBED);
+    assert.deepEqual(worker.opened, [{ windowId: 2 }]); // no await before: Chrome still takes the click
+    await worker.settle(); // a rejection left unhandled would fail the run
+
+    assert.deepEqual(worker.asked, []);
+  } finally { worker.done(); }
+});
+
+test("the side panel opens for applAI's own tab only, with a message that carries nothing", async () => {
+  const worker = await startWorker();
+  try {
+    const refused = [
+      [PANEL, { ...TABBED, url: "https://www.example.org/" }],
+      [PANEL, { ...TABBED, url: "http://127.0.0.1:9999/" }],
+      [PANEL, { ...TABBED, url: undefined }],
+      [PANEL, { ...TABBED, tab: undefined }],
+      [PANEL, { ...TABBED, id: "other" }],
+      [{ ...PANEL, windowId: 3 }, TABBED],
+    ];
+    for (const [message, sender] of refused) worker.listeners.message(message, sender);
+    await worker.settle();
+
+    assert.deepEqual([worker.opened, worker.asked, worker.reloads], [[], [], []]);
+  } finally { worker.done(); }
+});
+
 const RELOAD = { type: "applai-reload" };
 
 test("a reload from applAI's page reloads the extension, and fetches, fills and sends nothing", async () => {
@@ -293,6 +327,20 @@ test("the page relays only its own window's, own origin's reload, with no data",
     page.post("applai-reload");
 
     assert.deepEqual(page.relayed, []);
+  } finally { page.done(); }
+});
+
+test("the page's panel is relayed only from its own window, with no other key: another site's page cannot open it", async () => {
+  const page = await pageWith();
+  try {
+    page.post({ type: "applai-panel" }, { origin: "https://www.example.org" });
+    page.post({ type: "applai-panel" }, { from: {} }); // another window or frame
+    page.post({ type: "applai-panel", windowId: 2 });
+    page.post("applai-panel");
+    assert.deepEqual(page.relayed, []);
+
+    page.post({ type: "applai-panel" });
+    assert.deepEqual(page.relayed, [PANEL]);
   } finally { page.done(); }
 });
 

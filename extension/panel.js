@@ -12,18 +12,17 @@
 // status again while something is missing, and draws the sections one under the other. It sends nothing (ADR 0003).
 import { QUESTION } from "./background/menu.js";
 import { LOCKS_KEY, lockEntry } from "./background/send_lock.js";
-import { call, h, statusPath } from "./popup.js";
+import { APPLAI, call, h, statusPath } from "./popup.js";
 import { answersSection } from "./panel/answers.js";
 import { cvSection } from "./panel/cv.js";
 import { filesSection } from "./panel/files.js";
 import { infosSection } from "./panel/infos.js";
-import { ENDED, entryOf, lockSection, sendSection } from "./panel/lock.js";
+import { ENDED, entryOf, lockSection, NONE, sendSection } from "./panel/lock.js";
 import { overviewSection } from "./panel/overview.js";
 import { previewSection } from "./panel/preview.js";
 import { questionSection } from "./panel/question.js";
 
 const POLL_MS = 2000;
-const NONE = "Aucune candidature d'applAI dans cet onglet.";
 const pause = () => new Promise((resolve) => setTimeout(resolve, POLL_MS));
 
 // The active tab's copilot application, its answers and files; else, in a tab locked by an agent's,
@@ -49,6 +48,7 @@ export async function openPanel(view, given = null) {
   const say = (text) => show(h("p", { class: "note" }, text));
   try {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    if (tab?.url?.startsWith(`${APPLAI}/`)) return say("Ouvre l'onglet d'une candidature : ce panneau la suit.");
     const stored = (await chrome.storage.session.get(QUESTION))[QUESTION];
     const ask = given ?? (stored?.tabId === tab?.id ? stored : null);
     if (ask) await chrome.storage.session.remove(QUESTION);

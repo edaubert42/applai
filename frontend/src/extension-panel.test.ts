@@ -8,6 +8,16 @@ import {
   APPLAI, attachables, DRAFT, FILE_PAGE, FILES, joindre, later, LETTER, LOCK, names, SECOND, settle, setup, STATUS, TEAM, VARIANTS, WHY,
 } from "./tests/extension-panel-fakes";
 
+test("on applAI's own page the panel says to open an application's tab, and asks applAI nothing", async () => {
+  const tab = setup({ lock: null });
+  tab.chrome.tabs.query = async () => [{ id: 7, url: "http://127.0.0.1:8000/review" }];
+
+  await openPanel(tab.view);
+
+  expect(tab.view.textContent).toBe("Ouvre l'onglet d'une candidature : ce panneau la suit.");
+  expect(tab.fetch).not.toHaveBeenCalled();
+});
+
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();

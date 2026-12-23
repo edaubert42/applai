@@ -1,6 +1,8 @@
 // A fictional Northwind copilot tab beside the extension's side panel (extension/panel.js), for
 // its tests: fake tabs run its page functions on a page of their own, a fake applAI answers its
 // routes, a fake storage tells its listeners of each set.
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { vi } from "vitest";
 
 // @ts-expect-error code_fill.js has no .d.ts: the extension's modules are capped (tests/test_structure.py)
@@ -171,3 +173,16 @@ export const joindre = (tab: ReturnType<typeof setup>, n = 0) => [...tab.view.qu
 export const later = (ms: number) => vi.advanceTimersByTimeAsync(ms); // with fake timers: the panel's next read
 
 export const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+// The extension's window on the tab setup() stubbed, opened as Chrome opens popup.html.
+export async function openWindow() {
+  const html = readFileSync(resolve(__dirname, "../../../extension/popup.html"), "utf8");
+  document.body.innerHTML = new DOMParser().parseFromString(html, "text/html").body.innerHTML;
+  window.history.pushState({}, "", "/popup.html"); // popup.js opens only there
+  vi.resetModules();
+  // @ts-expect-error popup.js has no .d.ts, as code_fill.js
+  await import("../../../extension/popup.js");
+  window.history.pushState({}, "", "/");
+  for (let n = 0; n < 12; n++) await settle();
+  return document.getElementById("view") as HTMLElement;
+}
