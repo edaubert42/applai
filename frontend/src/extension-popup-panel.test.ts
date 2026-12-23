@@ -140,6 +140,25 @@ test.each([["after", false], ["while", true]])("an application recorded %s the p
   expect([tab.view.textContent?.includes("Aucune candidature"), posts(tab)]).toEqual([false, []]);
 });
 
+test("the read of the tab left, answered after the panel shows this one, does not stop it from opening on this tab's application", async () => {
+  let status: unknown = null, answer = () => {};
+  const held = new Promise<void>((resolve) => { answer = resolve; }), tab = setup({ lock: null, status: () => status }), fetch = tab.fetch.getMockImplementation()!;
+  tab.fetch.mockImplementationOnce(async (...args) => { const read = await fetch(...args); await held; return read; });
+  await tab.relock(LOCK, 8);
+  tab.chrome.storage.onChanged.addListener(onKept(tab.view));
+  tab.activate(8);
+  const left = openPanel(tab.view);
+  await drawn();
+  tab.activate(7);
+  await openPanel(tab.view);
+  answer();
+  await left;
+  status = SHOWN;
+  await tab.chrome.storage.session.set({ "copilot-tab:7": KEPT });
+  await drawn();
+  expect(tab.view.textContent).toContain("Pourquoi Northwind ?");
+});
+
 test("a copilot tab whose application is sent says so, never the offer's form", async () => {
   const tab = setup({
     lock: LOCK, status: { ...STATUS, state: "sent" },
