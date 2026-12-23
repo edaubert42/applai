@@ -70,6 +70,8 @@ def test_a_github_notification_never_reaches_the_agent_whatever_it_names(
         ("no-reply@example.org", "Les soldes d'hiver commencent."),
         ("No_Reply@example.org", "Les soldes d'hiver commencent."),
         ("shop@example.org", "This is an automatic mail: please do not reply."),
+        ("shop@example.org", "This is an automatic mail: please do\r\nnot  reply."),
+        ("shop@example.org", "Please do\N{NO-BREAK SPACE}not\N{NO-BREAK SPACE}reply."),
         ("do-not-reply@example.org", "Les soldes d'hiver commencent."),
     ],
 )
@@ -88,6 +90,7 @@ def test_no_reply_does_not_name_a_company_called_reply(
     [
         (REPLY, "reply-careers@example.org", "Nous avons bien reçu votre candidature."),
         (REPLY, "no-reply@example.org", "Votre candidature chez Réply est bien reçue."),
+        (REPLY, "no-reply@example.org", "A question? Say yes or no. Réply has your application."),
         ("Brindille", "no-reply@example.org", "Brindille a bien reçu votre candidature."),
         ("Brindille", "github@example.org", "Brindille a bien reçu votre candidature."),
     ],

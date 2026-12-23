@@ -67,7 +67,8 @@ from applai.watch.notion import write_refusal_in_background
 
 EARLY_REPLY = timedelta(days=3)  # a reply this long before the send is read again for it
 GITHUB = "notifications@github.com"  # a repository's mail, never a company's reply
-_NO_REPLY = re.compile(r"(?<![^\W_])(?:no|do[-_. ]?not)[-_. ]?reply(?![^\W_])", re.IGNORECASE)
+_GAP = r"(?:[-_.]|\s+)?"  # one mark, or the spaces and line breaks of a mail's text
+_NO_REPLY = re.compile(rf"(?<![^\W_])(?:no|do{_GAP}not){_GAP}reply(?![^\W_])", re.IGNORECASE)
 REPLY_AGENT = "mail_reply"
 REPLY_MODEL = "claude-haiku-5-5"
 MAX_TEXT = 8000  # characters of a mail the agent reads: a refusal says so early
