@@ -164,7 +164,7 @@ def _reply(
             page["icon"] = body["icon"]
         notion.rows.append(page)
         return 200, page
-    if method == "PATCH" and path.startswith("/v1/pages/"):
+    if method in ("GET", "PATCH") and path.startswith("/v1/pages/"):
         pid = path.removeprefix("/v1/pages/")
         for row in notion.rows:
             if row["id"] == pid:

@@ -48,6 +48,12 @@ def create_page(body: dict[str, Any], token: str, base_url: str | None = None) -
     _request("POST", f"{_root(base_url)}/v1/pages", token, body, "write")
 
 
+def has_icon(page: dict[str, Any], token: str, base_url: str | None = None) -> bool:
+    """Whether the page has an icon now, read again from Notion."""
+    pid = _valid_id(page.get("id"), "a page")
+    return bool(_request("GET", f"{_root(base_url)}/v1/pages/{pid}", token, None).get("icon"))
+
+
 def update_page(
     page: dict[str, Any], body: dict[str, Any], token: str, base_url: str | None = None
 ) -> None:

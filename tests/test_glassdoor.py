@@ -494,3 +494,35 @@ def test_two_logos_posted_at_once_for_a_company_keep_one_never_both(
     [kept] = list((data_dir / "logos").iterdir())
     assert kept.read_bytes() == PNG
     assert _logos(running) == {"Acme Robotics": kept.name}
+
+
+def _by_hand(client: TestClient, company: str) -> None:
+    """Add an offer by hand, its text pasted: accepted at once, it waits for no decision."""
+    pasted = {"title": "Data engineer", "company": company, "text": "Une offre, sans adresse."}
+    url = f"https://www.linkedin.com/jobs/view/{company.replace(' ', '-').lower()}"
+    answer = client.post("/api/by-hand", json={"url": url, **pasted})
+    assert answer.status_code == 201, answer.text
+
+
+def test_a_by_hand_offer_with_no_logo_gets_its_companys_card_and_is_asked_for_once(
+    running: TestClient, data_dir: Path
+):
+    _by_hand(running, "Acme Robotics")
+
+    assert _ask(running)["company"] == "Acme Robotics"
+    assert _read(running, "Acme Robotics", LOGO_PAGE)["logo"] is not None
+    assert _companies(running) == ["Held Company"]  # read already, its logo not posted yet
+    assert _logo(running, "Acme Robotics") == 204
+
+    [row] = running.get("/api/applications").json()["in_progress"]
+    assert (row["company"], row["logo"]) == ("Acme Robotics", "acme-robotics.png")
+
+
+def test_a_by_hand_offer_whose_company_has_a_logo_asks_for_nothing(
+    running: TestClient, data_dir: Path
+):
+    (data_dir / "logos").mkdir()
+    (data_dir / "logos" / "acme-robotics.jpg").write_bytes(b"the company's logo")
+    _by_hand(running, "Acme Robotics")
+
+    assert _companies(running) == ["Held Company"]

@@ -58,6 +58,7 @@ _LOGO_TYPES = {suffix: kind for kind, suffix in reversed(IMAGE_TYPES.items())} |
     ".ico": "image/vnd.microsoft.icon"  # Notion refuses image/x-icon
 }
 _SYNC_FAILED = "Notion n'a pas pu être lu. Nouvel essai au prochain scan."
+LOGOS_NOT_WRITTEN = "notion_logos_not_written"  # recorded on the scan (applai.pipeline.row_logos)
 _AMBIGUOUS_MATCH = "several Notion rows match this offer"
 
 
@@ -325,23 +326,28 @@ def _write_answer(
 def _find_existing(
     base_url: str | None, cfg: NotionConfig, token: str, url: str, company: str, title: str
 ) -> dict[str, Any] | None:
-    n = cfg.properties
     pages = client.query(cfg.database_id, token, base_url)
-    matches = [p for p in pages if (row_url := client.text(p, n.url)) and same_offer(row_url, url)]
-    if not matches:
-        matches = [
-            p
-            for p in pages
-            if same_company_and_role(
-                client.text(p, n.company), client.text(p, n.title), company, title
-            )
-        ]
+    matches = rows_of(pages, cfg.properties, url, company, title)
     if len(matches) > 1:
         raise NotionError(_AMBIGUOUS_MATCH)
     return matches[0] if matches else None
 
 
-def _logo_file(data_dir: Path, logo: str | None) -> tuple[Path, str] | None:
+def rows_of(
+    pages: list[dict[str, Any]], n: Properties, url: str, company: str, title: str
+) -> list[dict[str, Any]]:
+    """The offer's rows among pages: by URL, else by company and role."""
+    return [
+        p for p in pages if (row_url := client.text(p, n.url)) and same_offer(row_url, url)
+    ] or [
+        p
+        for p in pages
+        if same_company_and_role(client.text(p, n.company), client.text(p, n.title), company, title)
+    ]
+
+
+def logo_file(data_dir: Path, logo: str | None) -> tuple[Path, str] | None:
+    """The file of a logo in logos/, and the type Notion takes it as."""
     if not logo:
         return None
     logos = (Path(data_dir) / LOGOS_DIR).resolve()
@@ -357,7 +363,7 @@ def _logo_file(data_dir: Path, logo: str | None) -> tuple[Path, str] | None:
 def _try_upload_logo(
     base_url: str | None, token: str, data_dir: Path, logo: str | None
 ) -> tuple[dict[str, Any] | None, str | None]:
-    file_info = _logo_file(data_dir, logo)
+    file_info = logo_file(data_dir, logo)
     if file_info is None:
         return None, None
     try:
