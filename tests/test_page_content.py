@@ -141,6 +141,64 @@ def test_a_page_gives_its_title_from_the_posting_else_og_title_else_its_title_ta
     assert "H/F" not in details.description  # the title tag is not the offer's text
 
 
+_ORGANIZATION = (
+    '<div itemprop="hiringOrganization" itemscope itemtype="http://schema.org/Organization">'
+    "{}</div>"
+)
+# Names that are not the hiring organization's: the job's, a breadcrumb's, another organization's.
+_OTHER_NAMES = (
+    '<h1 itemprop="name">Data engineer</h1>'
+    '<ol itemscope><li itemprop="itemListElement" itemscope><span itemprop="name">Emplois</span>'
+    "</li></ol>"
+    '<div itemprop="publisher" itemscope><span itemprop="name">Pivoine</span><br></div>'
+)
+_NESTED_NAME = '<div itemprop="address" itemscope><span itemprop="name">Siège</span></div>'
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        '<meta itemprop="name" content="Northwind">',
+        '<meta itemprop="name" content="Northwind" />',
+        '<span itemprop="name">\n  <b>Northwind</b><style>b {color: red}</style>\n</span>',
+        f'<img src="/logo.png">{_NESTED_NAME}<h2 itemprop="name">Northwind</h2>',
+    ],
+)
+def test_a_page_without_a_posting_gives_the_company_of_its_hiring_organization_microdata(name: str):
+    page = f"{_OTHER_NAMES}{_ORGANIZATION.format(name)}{_OTHER_NAMES}<p>Missions</p>"
+
+    assert read_page(page).company == "Northwind"
+
+
+def test_a_posting_company_is_kept_over_the_microdata():
+    organization = _ORGANIZATION.format('<span itemprop="name">Northwind</span>')
+
+    assert read_page(POSTING_PAGE + organization).company == "Pivoine Analytics"
+
+
+def test_a_posting_without_a_company_takes_the_microdata_one():
+    posting = {key: value for key, value in POSTING.items() if key != "hiringOrganization"}
+    page = f'<script type="application/ld+json">{json.dumps(posting)}</script>'
+    organization = _ORGANIZATION.format('<span itemprop="name">Northwind</span>')
+
+    assert read_page(page + organization).company == "Northwind"
+
+
+@pytest.mark.parametrize(
+    "organization",
+    [
+        "",
+        _ORGANIZATION.format(""),
+        _ORGANIZATION.format(_NESTED_NAME),
+        _ORGANIZATION.format('<span itemprop="name"> </span>'),
+    ],
+)
+def test_a_name_that_is_not_the_hiring_organizations_is_never_the_company(organization: str):
+    page = f"{_OTHER_NAMES}{organization}{_OTHER_NAMES}"
+
+    assert read_page(page).company is None
+
+
 def test_a_page_gives_its_icon_links_then_its_og_images_as_written():
     html = (
         '<head><meta property="og:image" content="/og.png">'

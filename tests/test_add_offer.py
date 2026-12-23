@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 from applai.agents import AgentResult, AgentRunner, FakeBackend, Usage
 from applai.app import create_app
 from applai.database import open_database
-from applai.models import Scan
+from applai.models import Application, Offer, Scan
 from applai.offers.triage import TRIAGE_MODEL
 from applai.watch.scan import Watch
 
@@ -63,9 +63,14 @@ def data_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 @pytest.fixture
-def app(data_dir: Path) -> FastAPI:
+def page() -> str:
+    return PAGE
+
+
+@pytest.fixture
+def app(data_dir: Path, page: str) -> FastAPI:
     def serve(request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(200, text=PAGE, headers={"Content-Type": "text/html"})
+        return httpx2.Response(200, text=page, headers={"Content-Type": "text/html"})
 
     usage = Usage(model=TRIAGE_MODEL, input_tokens=900, output_tokens=300)
     runner = AgentRunner(FakeBackend([AgentResult(output=CARD, usage=usage)]))
@@ -96,6 +101,36 @@ def test_the_same_url_posted_twice_is_one_offer_and_the_second_answer_names_it(
     assert second.status_code == 200
     assert second.json()["id"] == first.json()["id"] == offer.id
     assert second.json()["added"] is False
+
+
+MICRODATA_PAGE = (
+    '<meta property="og:title" content="Data engineer">'
+    '<div itemprop="hiringOrganization" itemscope><meta itemprop="name" content="Northwind"></div>'
+    "<main><p>Python et SQL.</p></main>"
+)
+
+
+@pytest.mark.parametrize("page", [MICRODATA_PAGE])
+def test_an_offer_whose_microdata_names_a_company_applied_to_is_already_applied(
+    data_dir: Path, app: FastAPI
+):
+    engine = open_database(data_dir)
+    with Session(engine) as session, session.begin():
+        earlier = Offer(user_id=1, url="https://jobs.example.org/old", title="Data engineer",
+                        company="Northwind", origin="applai", state="accepted")  # fmt: skip
+        session.add(earlier)
+        session.flush()
+        session.add(Application(user_id=1, offer_id=earlier.id, state="sent"))
+    engine.dispose()
+
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        added = client.post("/api/offers", json={"url": URL}).json()
+        client.post("/api/scan")
+        app.state.scanner.wait()
+
+    [offer] = [offer for offer in stored_offers(data_dir) if offer.id == added["id"]]
+    assert offer.company == "Northwind"
+    assert (offer.state, offer.screened_rule) == ("screened_out", "already_applied")
 
 
 @pytest.mark.parametrize(
