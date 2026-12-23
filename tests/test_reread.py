@@ -77,6 +77,7 @@ class Env:
                 "hands_on": None,
                 "sells": None,
                 "trains": None,
+                "ai_core": None,
             }
             | self.read
         )  # none left: it fails

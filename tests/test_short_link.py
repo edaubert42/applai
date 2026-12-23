@@ -53,6 +53,7 @@ CARD = {
     "hands_on": None,
     "sells": None,
     "trains": None,
+    "ai_core": None,
 }
 
 

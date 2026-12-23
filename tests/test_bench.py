@@ -41,6 +41,7 @@ CARD: dict[str, Any] = {
     "hands_on": None,
     "sells": None,
     "trains": None,
+    "ai_core": None,
 }
 
 type Run = int | str  # a score, or FAILED
