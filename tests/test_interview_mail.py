@@ -154,23 +154,33 @@ def test_an_invitation_after_the_candidates_own_click_keeps_the_clicks_date(
 @pytest.mark.parametrize(
     ("text", "named"),
     [
-        ("Bonjour, je confirme ma venue à l'entretien chez Brindille. Jeanne Dupont",
-         "a mail the candidate wrote"),
+        (
+            "Bonjour, je confirme ma venue à l'entretien chez Brindille. Jeanne Dupont",
+            "a mail the candidate wrote",
+        ),
         ("Réponse automatique : absent de Brindille jusqu'à lundi.", "an out-of-office reply"),
         ("Brindille vous invite à son webinaire carrières sur Teams.", "a webinar or a job fair"),
         ("Brindille vous invite à passer un test technique en ligne.", "a test"),
         ("Brindille : merci de nous envoyer vos diplômes.", "a request for documents"),
-        ("Brindille : nous reviendrons vers vous pour un éventuel entretien.",
-         "« nous reviendrons vers vous pour un éventuel entretien »"),
-        ("Brindille : je vous propose un premier échange, quels sont vos créneaux ?",
-         "« je vous propose un premier échange, quels sont vos créneaux ? »"),
+        (
+            "Brindille : nous reviendrons vers vous pour un éventuel entretien.",
+            "« nous reviendrons vers vous pour un éventuel entretien »",
+        ),
+        (
+            "Brindille : je vous propose un premier échange, quels sont vos créneaux ?",
+            "« je vous propose un premier échange, quels sont vos créneaux ? »",
+        ),
         ("Brindille : l'entretien de jeudi est annulé.", "a cancelled interview"),
     ],
-)  # fmt: skip
+)
 def test_a_near_miss_answered_other_records_nothing_and_the_prompt_names_it(
-    tmp_path: Path, engine: Engine, microsoft: FakeMicrosoft, client: TestClient,
-    text: str, named: str,
-):  # fmt: skip
+    tmp_path: Path,
+    engine: Engine,
+    microsoft: FakeMicrosoft,
+    client: TestClient,
+    text: str,
+    named: str,
+):
     app_id = sent_application(engine, "Brindille", "Data Engineer")
     microsoft.mails.append(reply_mail(text))
     backend = FakeBackend([agent_answer("other", [app_id])])
@@ -219,9 +229,13 @@ def test_a_sure_refusal_read_later_refuses_the_application_and_keeps_its_intervi
 
 @pytest.mark.parametrize(("days", "read"), [(2, True), (4, False)])
 def test_an_invitation_received_at_most_3_days_before_the_send_is_read_again_and_recorded(
-    tmp_path: Path, engine: Engine, microsoft: FakeMicrosoft, client: TestClient,
-    days: int, read: bool,
-):  # fmt: skip
+    tmp_path: Path,
+    engine: Engine,
+    microsoft: FakeMicrosoft,
+    client: TestClient,
+    days: int,
+    read: bool,
+):
     mail = reply_mail(PROPOSED)
     mail.received = NOW - timedelta(days=days)
     microsoft.mails.append(mail)
@@ -259,8 +273,15 @@ def test_a_failed_agent_run_leaves_the_mail_unread_shows_and_the_next_run_record
     shown = [e for e in found.errors if e.startswith("A reply ")]
     assert len(shown) == 1 and "mail_reply" in shown[0]
     with Session(engine) as session, session.begin():
-        session.add(Scan(user_id=1, by_hand=False, started_at=NOW.replace(tzinfo=None),
-                         finished_at=NOW.replace(tzinfo=None), errors=found.errors))  # fmt: skip
+        session.add(
+            Scan(
+                user_id=1,
+                by_hand=False,
+                started_at=NOW.replace(tzinfo=None),
+                finished_at=NOW.replace(tzinfo=None),
+                errors=found.errors,
+            )
+        )
     mailbox = client.get("/api/services").json()["mailbox"][0]
     assert mailbox["state"] == "red" and shown[0] in mailbox["last_error"]
 
