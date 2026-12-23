@@ -341,8 +341,7 @@ def write_progress_in_background(
             name = cfg.properties.status
             page = _find_existing(base_url, cfg, token, url, company, title)
             if page is not None:
-                own = (cfg.sent_status, *cfg.fact_statuses)
-                if fact is not None and client.text(page, name) not in own:
+                if fact and client.text(page, name) not in (cfg.sent_status, *cfg.fact_statuses):
                     return
                 status = client.status_value(page, name, cfg.status_of(stands))
                 client.update_page(page, {"properties": {name: status}}, token, base_url)

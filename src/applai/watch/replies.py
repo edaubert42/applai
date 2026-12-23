@@ -356,8 +356,7 @@ def _sure(answer: _Answer) -> bool:
     return answer.sure and len(answer.applications) == 1
 
 
-# An application Notion follows, and the fact dated on it; None when it moved to refused.
-_Changed = tuple[int, Fact | None]
+_Changed = tuple[int, Fact | None]  # an application and the fact dated on it, None when refused
 
 
 def _record(engine: Engine, user_id: int, reply: Reply, answer: _Answer | None) -> list[_Changed]:

@@ -131,7 +131,7 @@ def _date(  # noqa: PLR0913 - what _answered takes, and the fact
 def record_interview(
     application_id: int, session: _Session, request: Request, later: BackgroundTasks
 ) -> None:
-    """Record that the company invited the candidate to an interview, and Notion follows."""
+    """Record that the company invited the candidate to an interview."""
     _date(session, request, later, application_id, "interview", undo=False)
 
 
@@ -139,7 +139,7 @@ def record_interview(
 def undo_interview(
     application_id: int, session: _Session, request: Request, later: BackgroundTasks
 ) -> None:
-    """Undo a recorded interview, and Notion follows."""
+    """Undo a recorded interview."""
     _date(session, request, later, application_id, "interview", undo=True)
 
 
@@ -147,8 +147,7 @@ def undo_interview(
 def record_exchange(
     application_id: int, session: _Session, request: Request, later: BackgroundTasks
 ) -> None:
-    """Record that the company is in touch with the candidate, a call or a message included, and
-    Notion follows."""
+    """Record that the company is in touch with the candidate, a call or a message included."""
     _date(session, request, later, application_id, "exchange", undo=False)
 
 
@@ -156,5 +155,5 @@ def record_exchange(
 def undo_exchange(
     application_id: int, session: _Session, request: Request, later: BackgroundTasks
 ) -> None:
-    """Undo a recorded exchange, and Notion follows."""
+    """Undo a recorded exchange."""
     _date(session, request, later, application_id, "exchange", undo=True)
