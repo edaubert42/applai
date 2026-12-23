@@ -1,12 +1,12 @@
-"""Refusals and acknowledgments of applications, and invitations to an interview, read in the
-mailbox the watch reads alerts in (applai.watch.mail).
+"""Refusals and acknowledgments of applications, invitations to an interview and exchanges with the
+company, read in the mailbox the watch reads alerts in (applai.watch.mail).
 
 Each mail received since the last reply read that is not a job alert is checked once: it goes to
 mails_read, kind reply, whatever it says. Code keeps only a mail whose sender, subject or text names
 the company of a validated or sent application (text.names_company), never one of GitHub's
 notifications, and « no-reply » names no company; most mail stops there and reaches no model. The
-mail_reply agent reads a kept mail with the applications it names and answers refusal,
-acknowledgment, interview or other, which of them, whether it is sure, and the sentence that says
+mail_reply agent reads a kept mail with the applications it names and answers refusal, interview,
+acknowledgment, exchange or other, which of them, whether it is sure, and the sentence that says
 so. It has no tool, and its schema lets it name only the applications it was given.
 
 A sure refusal of one sent application moves it sent -> refused as the watch, with its quote and
@@ -25,6 +25,11 @@ mail that says an interview is proposed, set or moved, records the mail's date i
 same way (#1390): it moves no state, and a date already there, the candidate's click or an earlier
 invitation, stays. The candidate's undo clears it; the mail is recorded read, so only a new
 invitation dates it again. The mail stays in the inbox.
+
+A sure exchange about one application, any other mail a person at the company writes about it,
+records the mail's date in exchange_at the same way (#1391). So does a doubtful invitation naming
+one application, which records no interview: an exchange is all it surely is. A doubtful exchange,
+or either kind naming several applications, records nothing.
 
 A sure acknowledgment of one application, and a sure refusal of one sent application, also go to
 the candidate's Outlook folder of job updates, updates_folder in settings.yaml, before the mail is
@@ -110,17 +115,27 @@ interview. Never answer "interview" for:
   vous propose un premier échange, quels sont vos créneaux ? »;
 - a cancelled interview, unless the mail moves it to another date.
 
+Answer kind "exchange" when a person at the company writes to the candidate about the application
+and the mail is not a refusal, an acknowledgment or an interview: « je vous propose un premier
+échange, quels sont vos créneaux ? », a question, a request for documents. A mail that only
+confirms receipt is an acknowledgment, even signed by a person. Never answer "exchange" for:
+- a mail the candidate wrote, even to answer the company;
+- an out-of-office reply;
+- a mail the hiring platform sends without a person's message;
+- a newsletter;
+- a job alert.
+
 Answer kind "other" for any other mail.
 
 applications: the ids, among those given, of the applications the mail is about; empty for other.
 sure: true only when the mail plainly says what its kind says and plainly names which application.
-quote: the sentence of the mail that declines, acknowledges or invites, copied word for word,
-short; empty for other.
+quote: the sentence of the mail that declines, acknowledges, invites or opens the exchange, copied
+word for word, short; empty for other.
 """
 
 
 class _Answer(BaseModel):
-    kind: Literal["refusal", "acknowledgment", "interview", "other"]
+    kind: Literal["refusal", "acknowledgment", "interview", "exchange", "other"]
     applications: list[int]
     sure: bool
     quote: str
@@ -142,8 +157,8 @@ def read_replies(  # noqa: PLR0913 - what a scan holds, as read_mail is given it
     engine: Engine, mailbox: Mailbox, runner: AgentRunner, data_dir: Path,
     user_id: int = LOCAL_USER_ID, stop: Callable[[], bool] = lambda: False,
 ) -> list[str]:  # fmt: skip
-    """Check the replies not read yet for refusals, acknowledgments and invitations to an
-    interview; the errors, "sender: error", of those left unread for the next run. stop, once
+    """Check the replies not read yet for refusals, acknowledgments, exchanges and invitations to
+    an interview; the errors, "sender: error", of those left unread for the next run. stop, once
     true, leaves the rest for it too."""
     with Session(engine) as session:
         last = session.scalar(select(func.max(MailRead.received_at)).where(
@@ -315,7 +330,7 @@ def _schema(ids: list[int]) -> dict[str, Any]:
         "additionalProperties": False,
         "required": ["kind", "applications", "sure", "quote"],
         "properties": {
-            "kind": {"enum": ["refusal", "acknowledgment", "interview", "other"]},
+            "kind": {"enum": ["refusal", "acknowledgment", "interview", "exchange", "other"]},
             "applications": {"type": "array", "items": {"enum": ids}, "uniqueItems": True},
             "sure": {"type": "boolean"},
             "quote": {"type": "string", "maxLength": 500},
@@ -374,9 +389,11 @@ def _apply(session: Session, user_id: int, reply: Reply, answer: _Answer | None)
     """What the answer says of the reply, in the session's transaction."""
     if answer is None or answer.kind == "other":
         return []
+    if answer.kind == "interview" and not answer.sure:  # surely an exchange at least
+        answer = answer.model_copy(update={"kind": "exchange", "sure": True})
     sure = _sure(answer)
     if answer.kind != "refusal":
-        date = "acknowledged_at" if answer.kind == "acknowledgment" else "interview_at"
+        date = "acknowledged_at" if answer.kind == "acknowledgment" else f"{answer.kind}_at"
         application = session.get(Application, answer.applications[0]) if sure else None
         # A fact whatever its state now; a date already there stays.
         if (

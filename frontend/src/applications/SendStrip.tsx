@@ -2,7 +2,7 @@ import type { Applications, Row } from "../api";
 import { matches, type ContractChoice } from "../shared/ContractFilter";
 import { useDemo } from "../shared/lib/demo";
 import { useSettings, useStored } from "../shared/lib/settings";
-import SendColumns, { outcome } from "./SendColumns";
+import SendColumns, { outcome, type Counted } from "./SendColumns";
 
 type Period = "week" | "month" | "all";
 const PERIODS: readonly Period[] = ["week", "month", "all"];
@@ -10,7 +10,8 @@ const DAYS = { week: 7, month: 30 };
 
 /**
  * How the search goes: the sends of a period, the share of each answer and the columns, from the board
- * loaded. A send counts once, at the furthest point it reached: an interview, else a refusal, else none.
+ * loaded. A send counts once, at the furthest point it reached: an interview, else a refusal, else
+ * an exchange with the company, else none.
  */
 export default function SendStrip({ groups, contract }: { groups: Applications; contract: ContractChoice }) {
   const { t, language } = useSettings();
@@ -18,7 +19,7 @@ export default function SendStrip({ groups, contract }: { groups: Applications; 
   // "" is no choice yet: the demo's answer may come after the first render.
   const [choice, setChoice] = useStored<Period | "">("applai.period", ["", ...PERIODS], "");
   const period = choice || (demo ? "all" : "week"); // the demo's past sends are months old
-  const sends = [...groups.interviews, ...groups.sent, ...groups.refused].filter(
+  const sends = [...groups.interviews, ...groups.exchanges, ...groups.sent, ...groups.refused].filter(
     (row): row is Row & { sent_at: string } => row.sent_at !== null,
   );
   if (sends.length === 0) return null;
@@ -33,6 +34,7 @@ export default function SendStrip({ groups, contract }: { groups: Applications; 
   const counted = matching.filter((row) => new Date(row.sent_at) >= from);
   const interviews = counted.filter((row) => outcome(row) === "interview").length;
   const refusals = counted.filter((row) => outcome(row) === "refusal").length;
+  const responses = counted.filter((row) => outcome(row) !== "unanswered").length;
   // A refusal's date is its mail's, else the move's. Its send is in no figure when older than the period.
   const older = matching.filter(
     (row) =>
@@ -45,11 +47,11 @@ export default function SendStrip({ groups, contract }: { groups: Applications; 
     counted.length === 0
       ? "–"
       : new Intl.NumberFormat(language, { style: "percent", maximumFractionDigits: decimals }).format(n / counted.length);
-  const count = (key: "sends" | "responses" | "refusals" | "interviews" | "older", n: number) =>
+  const count = (key: Counted, n: number) =>
     t(`applications.strip.${key}.${new Intl.PluralRules(language).select(n) === "one" ? "one" : "other"}`, { n });
   const figures = [
     ["sent", counted.length, t("applications.strip.since", { day: from.toLocaleDateString(language, { day: "numeric", month: "short" }) })],
-    ["return_rate", rate(refusals + interviews), count("responses", refusals + interviews)],
+    ["return_rate", rate(responses), count("responses", responses)],
     ["refusal_rate", rate(refusals), count("refusals", refusals)],
     ["interview_rate", rate(interviews, 1), count("interviews", interviews)],
   ] as const;

@@ -17,7 +17,7 @@ Everything applAI prepares for one candidate on one offer, from the moment the o
 _Avoid_: Submission, dossier, file
 
 **Response rate** (« Taux de retour »):
-The share of the applications sent over a period that got a response, a refusal or an interview. Each send counts once, at the furthest point it reached: an interview (even refused later), else a refusal, else no response. An acknowledgment of receipt is not a response.
+The share of the applications sent over a period that got a response: an exchange with the company (« Échange », a person there is in touch with the candidate, without an interview), a refusal or an interview. Each send counts once, at the furthest point it reached: an interview (even refused later), else a refusal, else an exchange, else no response. An acknowledgment of receipt is not a response.
 _Avoid_: Reply rate, conversion rate, success rate
 
 **ATS**:

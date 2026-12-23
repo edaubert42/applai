@@ -1,4 +1,5 @@
-"""The routes of the Applications dashboard: the board, a trace, a refusal, an interview."""
+"""The routes of the Applications dashboard: the board, a trace, a refusal, an interview, an
+exchange with the company."""
 
 # The helpers the modules share keep their underscore, as in app.py before the split.
 # pyright: reportPrivateUsage=false
@@ -26,8 +27,8 @@ router = APIRouter(prefix="/api")
 
 @router.get("/applications")
 def applications(session: _Session, request: Request) -> Board:
-    """The candidate's applications: in progress, waiting, interviews, sent, refused, dropped,
-    archived."""
+    """The candidate's applications: in progress, waiting, interviews, exchanges, sent,
+    refused, dropped, archived."""
     watch: Watch | None = request.app.state.watch
     running = watch.runner.running() if watch else {}
     blocked = supervisor.blocked(session, LOCAL_USER_ID)
@@ -36,7 +37,7 @@ def applications(session: _Session, request: Request) -> Board:
     tabs = open_tabs(request)
     found = board(session, LOCAL_USER_ID, tabs, running, blocked, waits, statuses)
     rows = [*found.in_progress, *found.waiting, *found.sent, *found.refused, *found.dropped]
-    rows += [*found.interviews, *found.archived]
+    rows += [*found.interviews, *found.exchanges, *found.archived]
     rated = glassdoor.ratings(session, LOCAL_USER_ID, [row.company for row in rows])
     for row in rows:
         row.glassdoor = rated.get(row.company)
@@ -103,25 +104,39 @@ def undo_refusal(
     _answered(session, request, later, application_id, undo=True)
 
 
-def _interview(session: Session, request: Request, application_id: int, undo: bool) -> None:
-    """Date the interview of a sent application, or clear it (undo): a fact, no state moves."""
+def _date(session: Session, request: Request, application_id: int, fact: str, undo: bool) -> None:
+    """Date the fact, interview or exchange, of a sent application, or clear it (undo): no state
+    moves."""
+    column = f"{fact}_at"
     with session.begin():
         application = _locked(session, application_id)
         if application.state != ApplicationState.SENT:
             raise HTTPException(409, f"Application {application_id} is {application.state}.")
-        if (application.interview_at is None) == undo:
-            found = "no interview" if undo else "an interview already"
+        if (getattr(application, column) is None) == undo:
+            found = f"no {fact}" if undo else f"an {fact} already"
             raise HTTPException(409, f"Application {application_id} has {found} recorded.")
-        application.interview_at = None if undo else utc(request.app.state.clock())
+        setattr(application, column, None if undo else utc(request.app.state.clock()))
 
 
 @router.post("/applications/{application_id}/interview", status_code=204)
 def record_interview(application_id: int, session: _Session, request: Request) -> None:
     """Record that the company invited the candidate to an interview."""
-    _interview(session, request, application_id, undo=False)
+    _date(session, request, application_id, "interview", undo=False)
 
 
 @router.delete("/applications/{application_id}/interview", status_code=204)
 def undo_interview(application_id: int, session: _Session, request: Request) -> None:
     """Undo a recorded interview."""
-    _interview(session, request, application_id, undo=True)
+    _date(session, request, application_id, "interview", undo=True)
+
+
+@router.post("/applications/{application_id}/exchange", status_code=204)
+def record_exchange(application_id: int, session: _Session, request: Request) -> None:
+    """Record that the company is in touch with the candidate, a call or a message included."""
+    _date(session, request, application_id, "exchange", undo=False)
+
+
+@router.delete("/applications/{application_id}/exchange", status_code=204)
+def undo_exchange(application_id: int, session: _Session, request: Request) -> None:
+    """Undo a recorded exchange."""
+    _date(session, request, application_id, "exchange", undo=True)
