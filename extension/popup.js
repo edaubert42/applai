@@ -4,7 +4,7 @@
 // module's helpers) as an application starts and on « Ouvrir le panneau »; on an agent's tab it says
 // what the panel says of its send. It only reads and starts: it sends nothing (ADR 0003).
 import { readHtml } from "./forms.js";
-import { ENDED, entryOf, lockSection, NONE } from "./panel/lock.js";
+import { entryOf, lockSection, NONE } from "./panel/lock.js";
 
 export const APPLAI = "http://127.0.0.1:8000"; // applai serve's address
 const POLL_MS = 2000;
@@ -93,7 +93,7 @@ async function open() {
   if (kept && (!entry || entry.copilot)) {
     const status = await call(statusPath(kept.url, kept.card));
     lamp(true);
-    if (status.ok && !(status.data.state in ENDED)) return progress({ ...tab, url: kept.url, title: kept.title, company: kept.company }, kept.card, status.data);
+    if (status.ok && !["sent", "dropped"].includes(status.data.state)) return progress({ ...tab, url: kept.url, title: kept.title, company: kept.company }, kept.card, status.data);
     await chrome.storage.session.remove(key);
   }
   if (entry) return locked(tab);
