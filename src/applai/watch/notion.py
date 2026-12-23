@@ -6,7 +6,10 @@ only. It creates no application and changes no state: it never calls move(), so 
 the candidate's (ADR 0003). An offer applAI found itself keeps its origin; only its title and
 company follow Notion, its logo its company. record_sent() writes a sent application to Notion,
 updating the matching offer row (by URL, or by company and role) or creating one;
-write_refusal_in_background() sets its status to a refusal's, or to sent_status.
+write_progress_in_background() then keeps its status at where the application stands: refused, else
+interview, else exchange, else sent. A refusal and its undo write over any status. An interview, an
+exchange and their undo write only over sent_status, interview_status or exchange_status: a row the
+candidate moved elsewhere is left alone. A send's write keeps the last two, as refused_status.
 
 notion.yaml, in the data directory:
 
@@ -20,6 +23,8 @@ notion.yaml, in the data directory:
       cover_letter: <a checkbox property>  # optional: checked when a letter went with the form
     sent_status: Candidature envoyée  # optional
     refused_status: Refus  # optional: a refused application's, never overwritten by sent_status
+    interview_status: Entretien  # optional, no default: without it an interview writes nothing
+    exchange_status: Échange avec la société  # optional, no default: the same for an exchange
     keep_statuses: [Refusée, Entretien]  # optional: statuses never overwritten by sent_status
     archived_statuses: [Abandonnée]  # optional: the scan reads no offer with one of these
 
@@ -32,7 +37,7 @@ import threading
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from pathlib import Path
-from typing import Annotated, Any, cast
+from typing import Annotated, Any, Literal, cast
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -60,6 +65,7 @@ _LOGO_TYPES = {suffix: kind for kind, suffix in reversed(IMAGE_TYPES.items())} |
 _SYNC_FAILED = "Notion n'a pas pu être lu. Nouvel essai au prochain scan."
 LOGOS_NOT_WRITTEN = "notion_logos_not_written"  # recorded on the scan (applai.pipeline.row_logos)
 _AMBIGUOUS_MATCH = "several Notion rows match this offer"
+Fact = Literal["interview", "exchange"]  # dated on a sent application, its state unmoved
 
 
 class _Config(BaseModel):
@@ -81,8 +87,19 @@ class NotionConfig(_Config):
     properties: Properties
     sent_status: Annotated[str, Field(min_length=1)] = SENT_STATUS
     refused_status: Annotated[str, Field(min_length=1)] = REFUSED_STATUS
+    interview_status: Annotated[str, Field(min_length=1)] | None = None
+    exchange_status: Annotated[str, Field(min_length=1)] | None = None
     keep_statuses: tuple[Annotated[str, Field(min_length=1)], ...] = ()
     archived_statuses: tuple[Annotated[str, Field(min_length=1)], ...] = ()
+
+    @property
+    def fact_statuses(self) -> tuple[str, ...]:
+        """The statuses of an interview and an exchange, those configured."""
+        return tuple(s for s in (self.interview_status, self.exchange_status) if s)
+
+    def status_of(self, standing: tuple[str, ...]) -> str:
+        """The status of the first key of standing() that has one; sent_status always does."""
+        return next(status for key in standing if (status := getattr(self, key)))
 
 
 @dataclass(frozen=True)
@@ -102,7 +119,8 @@ class WriteStatus:
 
 _write_lock = threading.Lock()
 _write_status: dict[Path, WriteStatus] = {}
-_refusal_lock = threading.Lock()  # a refusal's write and its undo's run one after the other
+# Held by each write of an application, its send's included, from reading it to Notion's answer.
+row_lock = threading.Lock()
 
 
 def last_write_status(data_dir: Path) -> WriteStatus:
@@ -208,7 +226,8 @@ def load_config(data_dir: Path | str | None = None) -> NotionConfig:
 
 
 def applied_statuses(data_dir: Path | str) -> tuple[str, ...]:
-    """The Notion statuses that say the candidate applied: sent, refused and keep statuses.
+    """The Notion statuses that say the candidate applied: sent, refused, interview, exchange and
+    keep statuses.
 
     Without a readable notion.yaml, the default sent_status: the sync reports the file's error
     where the candidate sees it, and the list that asks must still show."""
@@ -216,7 +235,7 @@ def applied_statuses(data_dir: Path | str) -> tuple[str, ...]:
         cfg = load_config(data_dir)
     except NotionError:
         return (SENT_STATUS, REFUSED_STATUS)
-    return (cfg.sent_status, cfg.refused_status, *cfg.keep_statuses)
+    return (cfg.sent_status, cfg.refused_status, *cfg.fact_statuses, *cfg.keep_statuses)
 
 
 def _missing_token() -> str:
@@ -283,23 +302,32 @@ def write_failed(data_dir: Path, err: Exception) -> None:
     set_write_status(data_dir, ok=False, error=msg)
 
 
-def write_refusal_in_background(
-    database: Engine, data_dir: Path, application_id: int, *, base_url: str | None = None
-) -> None:
-    """Give the application's Notion row the status its state has now: refused_status when
-    refused, sent_status when sent (the undo). No matching row: nothing is written, no row is
-    created. One write at a time, each reading the state as it starts, so a refusal and its undo
-    leave the status of the later one. Never raises or rolls back."""
+def standing(app: Application) -> tuple[str, ...]:
+    """The keys of notion.yaml that say where a sent application stands, the furthest first."""
+    if app.state == ApplicationState.REFUSED:
+        return ("refused_status",)
+    dated = (("interview_status", app.interview_at), ("exchange_status", app.exchange_at))
+    return (*(key for key, at in dated if at is not None), "sent_status")
+
+
+def write_progress_in_background(
+    database: Engine, data_dir: Path, application_id: int, fact: Fact | None = None,
+    *, base_url: str | None = None,
+) -> None:  # fmt: skip
+    """Give the application's Notion row the status of where it stands now (standing). fact is
+    what was just recorded or undone, None for a refusal: without its key, or over a status that
+    is none of applAI's own for a sent application, nothing is written. No matching row: nothing is
+    written, no row is created. One write at a time, each reading the application as it starts, so
+    two changes that overlap leave the status of the later one. Never raises or rolls back."""
     try:
-        with _refusal_lock:
+        with row_lock:
             with Session(database) as session:
                 app = session.get(Application, application_id)
                 offer = session.get(Offer, app.offer_id) if app else None
                 if app is None or offer is None or app.state not in SENT_STATES:
                     return
-                refused = app.state == ApplicationState.REFUSED
-                title, company, url = offer.title, offer.company, offer.url
-            wrote = _write_answer(data_dir, title, company, url, refused, base_url)
+                title, company, url, stands = offer.title, offer.company, offer.url, standing(app)
+            wrote = _write_progress(data_dir, title, company, url, stands, fact, base_url)
     except Exception as err:
         write_failed(data_dir, err)
         return
@@ -307,19 +335,25 @@ def write_refusal_in_background(
         set_write_status(data_dir, ok=True)
 
 
-def _write_answer(
-    data_dir: Path, title: str, company: str, url: str, refused: bool, base_url: str | None
-) -> bool:
+def _write_progress(
+    data_dir: Path, title: str, company: str, url: str, stands: tuple[str, ...],
+    fact: Fact | None, base_url: str | None,
+) -> bool:  # fmt: skip
+    """Whether the row is right now; False, which clears no earlier error, when it is left alone."""
     token = os.environ.get(TOKEN_VARIABLE, "").strip()
     if not token or not (Path(data_dir) / CONFIG_FILE).is_file():
         return False
     cfg = load_config(data_dir)
+    if fact is not None and getattr(cfg, f"{fact}_status") is None:
+        return False
     n = cfg.properties
     page = _find_existing(base_url, cfg, token, url, company, title)
-    if page is not None:
-        status = cfg.refused_status if refused else cfg.sent_status
-        body = {"properties": {n.status: client.status_value(page, n.status, status)}}
-        client.update_page(page, body, token, base_url)
+    if page is None:
+        return True
+    if fact and client.text(page, n.status) not in (cfg.sent_status, *cfg.fact_statuses):
+        return False
+    status = client.status_value(page, n.status, cfg.status_of(stands))
+    client.update_page(page, {"properties": {n.status: status}}, token, base_url)
     return True
 
 
@@ -382,6 +416,7 @@ def write_sent(
     logo: str | None = None,
     base_url: str | None = None,
     cover_letter: bool = False,
+    stands: tuple[str, ...] = ("sent_status",),
 ) -> bool:
     token = os.environ.get(TOKEN_VARIABLE, "").strip()
     if not token or not (Path(data_dir) / CONFIG_FILE).is_file():
@@ -393,8 +428,8 @@ def write_sent(
     if page is not None:
         props: dict[str, Any] = {}
         current_status = client.text(page, n.status)
-        if current_status not in (*cfg.keep_statuses, cfg.refused_status):
-            props[n.status] = client.status_value(page, n.status, cfg.sent_status)
+        if current_status not in (*cfg.keep_statuses, cfg.refused_status, *cfg.fact_statuses):
+            props[n.status] = client.status_value(page, n.status, cfg.status_of(stands))
         if n.sent_date and not client.has_date(page, n.sent_date):
             props[n.sent_date] = {"date": {"start": day}}
         icon, logo_error = (
@@ -418,7 +453,7 @@ def write_sent(
         n.title: client.property_value(db, n.title, without_gender_marker(title), "title"),
         n.company: client.property_value(db, n.company, company, "rich_text"),
         n.url: client.property_value(db, n.url, url, "url"),
-        n.status: client.status_value(db, n.status, cfg.sent_status),
+        n.status: client.status_value(db, n.status, cfg.status_of(stands)),
     }
     if n.sent_date:
         props[n.sent_date] = {"date": {"start": day}}
