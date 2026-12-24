@@ -231,13 +231,49 @@ def _add(root: Path, url: str) -> int:
     return offer_id
 
 
-@pytest.mark.parametrize("url", [GREENHOUSE, ATS["workable"][0]])
-def test_a_url_added_by_hand_is_described_by_the_api(tmp_path: Path, url: str):
-    api, answer = (API, ANSWER) if url == GREENHOUSE else ATS["workable"][1:]
-    net = Network({api: (200, json.dumps(answer))})
-    net.pages[url] = (500, "")
+NAMED = '<div itemprop="hiringOrganization"><b itemprop="name">Pivoine Analytics</b></div>'
+
+
+def _come_in(client: TestClient, root: Path, way: str) -> None:
+    """The offer comes in this way, from a page without the ad."""
+    if way == "by-hand":
+        sent = client.post("/api/by-hand", json={"url": GREENHOUSE})
+    elif way == "copilot":
+        choices = {"tab_id": 1, "language": "fr", "photo": "auto"}
+        click = {"url": GREENHOUSE, "html": NAMED, **choices}
+        sent = client.post("/api/browser/copilot", json=click, headers=EXTENSION)
+    elif way == "google":
+        google = "https://www.google.com/search?q=Data+engineer&udm=8&htidocid=abc123"
+        link = f'<a href="{GREENHOUSE}">Postuler sur Greenhouse</a>'
+        card = f"<ul><li><h2>Data engineer</h2><div>Pivoine Analytics</div>{link}</li></ul>"
+        path = f"/api/browser/pages/{_add(root, google)}"
+        sent = client.post(path, json={"html": card}, headers=EXTENSION)
+    else:  # the extension's own page
+        path = f"/api/browser/pages/{_add(root, ATS['workable'][0])}"
+        sent = client.post(path, json={"html": NAMED}, headers=EXTENSION)
+    assert sent.is_success
+
+
+@pytest.mark.parametrize("up", [True, False])
+@pytest.mark.parametrize("way", ["by-hand", "google", "extension", "copilot"])
+def test_each_way_in_asks_the_api_and_says_why_it_failed(tmp_path: Path, way: str, up: bool):
+    net = Network({GREENHOUSE: (200, NAMED)})
+    if up:
+        net.pages |= {API: (200, json.dumps(ANSWER))}
+        net.pages[ATS["workable"][1]] = (200, json.dumps(ATS["workable"][2]))
 
     with _app(tmp_path, net) as client:
+        _come_in(client, tmp_path, way)
+
+    offer = _stored(tmp_path)
+    assert (AD.strip() in (offer.description or "")) == up
+    assert offer.detail_error == (None if up else "the offer's API answered HTTP 404")
+
+
+def test_a_url_added_by_hand_that_the_extension_reads_is_described_by_the_api(tmp_path: Path):
+    url, api, answer = ATS["workable"]
+
+    with _app(tmp_path, Network({api: (200, json.dumps(answer))})) as client:
         assert client.post("/api/by-hand", json={"url": url}).status_code == 201
 
     assert AD.strip() in (_stored(tmp_path).description or "")
@@ -267,31 +303,10 @@ def test_a_page_the_extension_sends_is_described_by_the_api_before_its_alert(
     assert (offer.detail_error, offer.page_failures) == (None, 0)
 
 
-@pytest.mark.parametrize(("company", "status"), [("Pivoine Analytics", 202), (None, 404)])
-def test_the_copilots_click_asks_the_api_and_still_refuses_a_page_naming_no_company(
-    tmp_path: Path, company: str | None, status: int
-):
-    net = Network({API: (200, json.dumps(ANSWER))})
-    page = f'<div itemprop="hiringOrganization"><b itemprop="name">{company}</b></div>'
-    choices = {"tab_id": 1, "language": "fr", "photo": "auto"}
-    click = {"url": GREENHOUSE, "html": page if company else FORM, **choices}
+def test_the_copilots_click_still_refuses_a_page_naming_no_company(tmp_path: Path):
+    click = {"url": GREENHOUSE, "html": FORM, "tab_id": 1, "language": "fr", "photo": "auto"}
 
-    with _app(tmp_path, net) as client:
+    with _app(tmp_path, Network({API: (200, json.dumps(ANSWER))})) as client:
         answered = client.post("/api/browser/copilot", json=click, headers=EXTENSION)
 
-    assert answered.status_code == status
-    if company:
-        assert AD.strip() in (_stored(tmp_path).description or "")
-
-
-def test_a_google_offers_link_is_described_by_the_api(tmp_path: Path):
-    google = "https://www.google.com/search?q=Data+engineer&udm=8&htidocid=abc123"
-    link = f'<a href="{GREENHOUSE}">Postuler sur Greenhouse</a>'
-    card = f"<ul><li><h2>Data engineer</h2><div>Pivoine Analytics</div>{link}</li></ul>"
-    net = Network({GREENHOUSE: (200, FORM), API: (200, json.dumps(ANSWER))})
-
-    with _app(tmp_path, net) as client:
-        path = f"/api/browser/pages/{_add(tmp_path, google)}"
-        assert client.post(path, json={"html": card}, headers=EXTENSION).status_code == 204
-
-    assert AD.strip() in (_stored(tmp_path).description or "")
+    assert answered.status_code == 404
