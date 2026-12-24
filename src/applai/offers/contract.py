@@ -27,13 +27,17 @@ _TITLE_WORDS = _CONTRACTS | {
     **dict.fromkeys(_INTERNS.split(), "internship"),
     **dict.fromkeys([*_APPRENTICES.split(), "work study"], "apprenticeship"),
 }
+# These mean something else too (« Series B stage », « apprentissage fédéré »): a title's only words
+# for a contract, they do not win over the source's.
+_UNSURE = {"stage", "stages", "apprentissage", "trainee", "trainees"}
+_SURE_WORDS = {word: named for word, named in _TITLE_WORDS.items() if word not in _UNSURE}
 # Folded phrases whose words name no contract.
 _NO_CONTRACT = re.compile(
     r"\b(?:(?:early|late|mid|growth|seed|multi) stage|(?:graduate|management) trainee"
     r"|apprentissage (?:automatique|profond|supervise|par renforcement|statistique))\b"
 )
 # Workday's abbreviation for stage opens a title: « STG » then a hyphen or an en dash.
-_STG_TITLE = re.compile(r"\s*STG\s*[-\N{EN DASH}]\s", re.IGNORECASE)
+_STG_TITLE = re.compile(r"^\s*STG\s*[-\N{EN DASH}]\s", re.IGNORECASE)
 
 
 def _named_in(text: str, words: Mapping[str, str]) -> list[str]:
@@ -47,14 +51,13 @@ def _named_in(text: str, words: Mapping[str, str]) -> list[str]:
 
 
 def contracts_named(title: str, contract: str | None, description: str | None) -> Iterator[str]:
-    """The traineeship the title names when it names only that (a board can call an « Intern »'s
+    """The traineeship the title surely names, and only that (a board can call an « Intern »'s
     contract « CDI »; « STG - » is an internship), then the contract the offer's own text names
     when it names only one (a board's « Full-time job / Internship / Apprenticeship » names none),
     then the title's first, then the one its description names when it names only one."""
+    title = _STG_TITLE.sub("internship ", title)
     titled = _named_in(title, _TITLE_WORDS)
-    if not titled and _STG_TITLE.match(title):
-        titled = ["internship"]
-    if len(titled) == 1 and titled[0] in TRAINEESHIPS:
+    if titled == _named_in(title, _SURE_WORDS) and len(titled) == 1 and titled[0] in TRAINEESHIPS:
         yield titled[0]
     own = _named_in(contract or "", _TITLE_WORDS)
     if len(own) == 1:

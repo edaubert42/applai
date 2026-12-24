@@ -239,6 +239,15 @@ def test_the_offer_language_is_counted_from_common_words(
         ("Ingénieur apprentissage automatique", "CDI", "permanent"),
         ("STAGE - Data engineer, apprentissage automatique", None, "internship"),
         ("Graduate trainee, data", "CDI", "permanent"),
+        # words with another meaning do not win over the source's contract
+        ("Data engineer - Series B stage", "CDI", "permanent"),
+        ("Data engineer, clinical-stage biotech", "CDI", "permanent"),
+        ("Data engineer, later-stage startup", "CDI", "permanent"),
+        ("Data engineer, early stages", "CDI", "permanent"),
+        ("Ingénieur en apprentissage fédéré", "CDI", "permanent"),
+        ("Ingénieur apprentissage auto-supervisé", "CDI", "permanent"),
+        ("Data trainee", "CDI", "permanent"),
+        ("Stage data engineer", "FULL_TIME", "internship"),
     ],
 )
 def test_the_offer_contract_is_mapped_to_the_profile_words(
