@@ -143,7 +143,10 @@ def test_a_link_read_again_says_why_its_atss_api_failed(env: Env, client: TestCl
     _read_again(client, offer_id, PAGE.format(link))
 
     offer = env.stored(offer_id)[0]
-    assert (offer.description, offer.detail_error) == (NEW_TEXT, "the offer's API answered HTTP 404")
+    assert (offer.description, offer.detail_error) == (
+        NEW_TEXT,
+        "the offer's API answered HTTP 404",
+    )
 
 
 def test_only_a_google_offer_described_from_its_alert_in_to_review_has_the_button(
