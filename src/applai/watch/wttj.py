@@ -17,8 +17,7 @@ from sqlalchemy.orm import Session
 
 from applai.models import LOCAL_USER_ID, Offer
 from applai.watch.alerts import VOID_TAGS
-from applai.watch.ats import workday_offer
-from applai.watch.mail import known_offers, same_offer
+from applai.watch.mail import known_offers, offer_keys
 
 SITE = "https://www.welcometothejungle.com"
 MAX_PAGES = 20  # read in one scan
@@ -135,12 +134,12 @@ def add_matches(
     user_id: int = LOCAL_USER_ID,
     source: str = SOURCE,
 ) -> list[int]:
-    """Record as new offers the matches not known yet, from source; their ids. Does not commit."""
+    """Record as new offers the matches not known yet, from source; their ids. Does not commit;
+    the caller holds the write lock, so no other run adds one of them meanwhile."""
     known = known_offers(session, user_id)
     added: list[Offer] = []
     for match in matches:
-        keys = {match.url, same_offer(match.company, match.title), workday_offer(match.url)}
-        keys -= {None}
+        keys = offer_keys(match.url, match.company, match.title)
         if keys & known:
             continue
         known |= keys

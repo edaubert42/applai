@@ -34,11 +34,13 @@ import msal  # pyright: ignore[reportMissingTypeStubs]
 from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 
+from applai.database import hold_write_lock
 from applai.models import LOCAL_USER_ID, MailRead, Offer
 from applai.profile import DATA_DIR_VARIABLE
 from applai.text import fold
 from applai.watch.alerts import REDIRECTED, SOURCES, AlertError, read_alert
 from applai.watch.ats import workday_offer
+from applai.watch.match.offer import linkedin_job_id
 from applai.watch.page.logos import LOGOS_DIR, download_logo
 
 CLIENT_ID_VARIABLE = "APPLAI_MS_CLIENT_ID"
@@ -244,6 +246,7 @@ def read_alerts(engine: Engine, mailbox: Mailbox, user_id: int = LOCAL_USER_ID) 
             record = MailRead(user_id=user_id, message_id=alert.message_id, sender=alert.sender,
                               received_at=alert.received_at)  # fmt: skip
             problems: list[str] = []
+            found: list[Offer] = []
             try:
                 offers = read_alert(source, mailbox.html(alert))
             except AlertError as error:
@@ -259,35 +262,42 @@ def read_alerts(engine: Engine, mailbox: Mailbox, user_id: int = LOCAL_USER_ID) 
                 # The path names the offer in an alert's own links; where a redirect leads, the
                 # site is not known, and its query may be what names the offer.
                 url = _without_tracking(link, whole_query=source not in REDIRECTED)
-                keys = {url, same_offer(offer.company, offer.title), workday_offer(url)} - {None}
+                keys = offer_keys(url, offer.company, offer.title)
                 if not keys & known:
                     known |= keys
                     logo = mailbox.download_logo(offer.company, offer.logo) if offer.logo else None
-                    session.add(Offer(
+                    found.append(Offer(
                         user_id=user_id, url=url, title=offer.title, company=offer.company,
                         location=offer.location, contract=offer.contract, source=source,
                         board=offer.board, logo=logo,
                         received_at=alert.received_at,
                     ))  # fmt: skip
-                    reading.offers += 1
             if problems:
                 record.error = "; ".join(problems)
                 reading.errors.append(f"{alert.sender}: {record.error}")
-            session.add(record)
+            hold_write_lock(session)  # another run may have added one of them meanwhile
+            stored = known_offers(session, user_id)
+            new = [o for o in found if not offer_keys(o.url, o.company, o.title) & stored]
+            session.add_all([record, *new])
             session.commit()
+            reading.offers += len(new)
             read.add(alert.message_id)
             reading.alerts += 1
     return reading
 
 
 def known_offers(session: Session, user_id: int) -> set[str]:
-    """The URLs, the Workday offers (watch.ats) and the same_offer identities of the candidate's
-    offers, whatever their site."""
-    urls = list(session.scalars(select(Offer.url).where(Offer.user_id == user_id)))
-    known = set(urls) | {key for url in urls if (key := workday_offer(url))}
-    rows = session.execute(select(Offer.company, Offer.title).where(Offer.user_id == user_id))
-    identities = (same_offer(company, title) for company, title in rows)
-    return known | {identity for identity in identities if identity}
+    """The offer_keys of the candidate's offers, whatever their site."""
+    mine = select(Offer.url, Offer.company, Offer.title).where(Offer.user_id == user_id)
+    rows = session.execute(mine)
+    return {key for url, company, title in rows for key in offer_keys(url, company, title)}
+
+
+def offer_keys(url: str, company: str, title: str) -> set[str]:
+    """What names an offer, any one shared making two listings one: its URL, its LinkedIn job id
+    (watch.match.offer), its Workday requisition (watch.ats), its company and title (same_offer)."""
+    keys = (url, linkedin_job_id(url), workday_offer(url), same_offer(company, title))
+    return {key for key in keys if key}
 
 
 def same_offer(company: str, title: str) -> str | None:

@@ -64,6 +64,21 @@ class AtsSearch(Base):
     read_at: Mapped[datetime]
 
 
+class LinkedInSearch(Base):
+    """A search of LinkedIn's public offers page (applai.watch.page.linkedin_search). One not
+    asked yet has no row."""
+
+    __tablename__ = "linkedin_searches"
+    __table_args__ = (UniqueConstraint("user_id", "query"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int]
+    query: Mapped[str]
+    asked_at: Mapped[datetime]  # the last request, answered or not
+    read_at: Mapped[datetime | None]  # the last request LinkedIn answered with its offers
+    error: Mapped[str | None]  # the last request's code, kept until the search is read again
+
+
 class LinkedInRead(Base):
     """One call to get_job_details on the candidate's LinkedIn MCP server (applai.watch.linkedin).
 
