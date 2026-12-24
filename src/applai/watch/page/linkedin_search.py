@@ -62,6 +62,12 @@ def queries(profile: Profile) -> list[str]:
     return list(dict.fromkeys(searches))
 
 
+def without_gone(errors: list[str], profile: Profile) -> list[str]:
+    """The errors but the full pages of searches the profile no longer has."""
+    mine = {full(query) for query in queries(profile)}
+    return [error for error in errors if not error.startswith(f"{FULL}:") or error in mine]
+
+
 def take_next(
     session: Session, profile: Profile, now: datetime, user_id: int
 ) -> tuple[str, str] | None:

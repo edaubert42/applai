@@ -31,15 +31,18 @@ OPENS, CLOSES = 8, 20  # hours of the candidate's day
 def tick(engine: Engine, data_dir: Path, watch: Watch, clock: Clock) -> None:
     """Read the search due now, if any, and add its new offers."""
     asked_at = clock()
-    if asked_at.weekday() >= 5 or not OPENS <= asked_at.hour < CLOSES:
-        return
     try:
         profile = load_profile(data_dir)
     except ProfileError:  # nothing is found unscreened: the scan says why
         return
-    with Session(engine) as session, session.begin():
+    due = None
+    with SCAN_ERRORS_LOCK, Session(engine) as session, session.begin():
         hold_write_lock(session)
-        due = search.take_next(session, profile, utc(asked_at), LOCAL_USER_ID)
+        scan = last_scan(session)
+        if scan is not None:  # a search split or removed is never read again to clear it
+            scan.errors = search.without_gone(scan.errors, profile)
+        if asked_at.weekday() < 5 and OPENS <= asked_at.hour < CLOSES:
+            due = search.take_next(session, profile, utc(asked_at), LOCAL_USER_ID)
     if due is None:
         return
     query, url = due

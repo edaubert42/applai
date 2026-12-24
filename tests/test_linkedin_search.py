@@ -342,6 +342,29 @@ def test_a_full_page_adds_its_offers_and_says_to_split_the_search_until_a_page_i
     assert len(_offers(engine)) == 60
 
 
+@pytest.mark.parametrize("at", [NOON, datetime(2026, 11, 21, 12, 0, tzinfo=PARIS)])
+def test_splitting_a_full_search_clears_its_message_before_any_new_search(
+    data_dir: Path,
+    linkedin: LinkedIn,
+    client: TestClient,
+    clock: Clock,
+    tick: Tick,
+    at: datetime,
+):
+    cards = [_card(4100000000 + n, company=f"Maison {n}") for n in range(60)]
+    linkedin.answers = [_page(*cards)]
+    tick()
+    tick(1)
+    assert _scan_errors(client) == [FULL]  # the search is still the profile's
+
+    _write_profile(data_dir, AI[:1], AI[1:])
+    clock.now = at + timedelta(minutes=2)  # too soon to ask again, or on a Saturday
+    tick()
+
+    assert len(linkedin.requests) == 1
+    assert _scan_errors(client) == []
+
+
 @pytest.mark.parametrize(
     "html", [EMPTY, '<span class="results-context-header__job-count"> 0 </span>']
 )
