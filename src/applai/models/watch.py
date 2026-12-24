@@ -79,10 +79,11 @@ class LinkedInRead(Base):
 
 
 class LinkedInStop(Base):
-    """A warning LinkedIn gave on the candidate's account (applai.watch.linkedin.WARNINGS).
+    """A warning LinkedIn gave on the candidate's account.
 
-    While one has no resumed_at, nothing uses the account. Two runs warned at once each add
-    theirs; only the candidate's « Reprendre » sets resumed_at.
+    Its codes are applai.watch.account.linkedin_stop.WARNINGS. While one has no resumed_at,
+    nothing uses the account. Two runs warned at once each add theirs; only the candidate's
+    « Reprendre » sets resumed_at.
     """
 
     __tablename__ = "linkedin_stops"

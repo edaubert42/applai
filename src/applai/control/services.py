@@ -28,10 +28,10 @@ from applai.texts.draft.checks import INVALID_CITATION
 from applai.texts.form_reader import AGENT as FORM_READER
 from applai.texts.form_reader import CHROME_NOT_CONNECTED, KEPT, TAB_UNUSABLE
 from applai.trace import INTERRUPTED, OK, RUNNING
+from applai.watch.account.linkedin_stop import WARNINGS, current_stop
 from applai.watch.alerts import SOURCES
 from applai.watch.details import offer_removed, on_linkedin, read_by_extension
 from applai.watch.linkedin import COMMAND_VARIABLE as LINKEDIN_VAR
-from applai.watch.linkedin import WARNINGS, current_stop
 from applai.watch.mail import CLIENT_ID_VARIABLE as MAIL_VAR
 from applai.watch.mail import TOKEN_FILE
 from applai.watch.notion import TOKEN_VARIABLE as NOTION_VAR

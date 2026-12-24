@@ -8,6 +8,7 @@ import time
 from collections.abc import Callable
 from datetime import datetime, timedelta
 from pathlib import Path
+from threading import Thread
 from typing import Any
 
 import pytest
@@ -25,7 +26,7 @@ from sqlalchemy.orm import Session
 
 from applai.app import create_app
 from applai.database import open_database
-from applai.models import LinkedInStop, Offer
+from applai.models import Application, LinkedInStop, Offer
 from applai.watch.linkedin import COMMAND_VARIABLE
 
 SERVER = Path(__file__).parent / "fixtures" / "linkedin_mcp_server.py"
@@ -356,3 +357,84 @@ def _until(done: Callable[[], bool]) -> None:
     while not done():
         assert time.monotonic() < deadline
         time.sleep(0.01)
+
+
+def test_while_stopped_the_extension_is_given_no_linkedin_page(
+    data_dir: Path, app: FastAPI, server: Server
+):
+    server.serve(_4000000001={"_error_code": "auth_required"})
+    seed_rows(data_dir, _linkedin(FIRST))
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        _scan_errors(client)
+        closing, applied = _linkedin(SECOND), _linkedin(THIRD)
+        closing.state, applied.state = "triaged", "accepted"
+        closing_id, applied_id = seed_rows(data_dir, closing, applied)
+        link = Application(
+            user_id=1, offer_id=applied_id, state="created", form_url_error="linkedin_waiting"
+        )
+        seed_rows(data_dir, link)
+        asked = [client.get(f"/api/browser/{p}", headers=EXT) for p in ("pages", "apply-links")]
+        assert [answer.json() for answer in asked] == [[], []]
+        _resume(client, 1)
+        assert closing_id in _listed(client)
+        assert len(client.get("/api/browser/apply-links", headers=EXT).json()) == 1
+
+
+@pytest.mark.parametrize("slow", ["scan", "read_alone"])
+def test_a_stop_kept_while_a_server_starts_is_seen_before_the_call(
+    data_dir: Path, app: FastAPI, server: Server, clock: Clock, tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch, slow: str,
+):  # fmt: skip
+    jobs: dict[str, Any] = {"_4000000001": {}, "_4000000002": {}}
+    warned = SECOND if slow == "scan" else FIRST
+    jobs[f"_{warned}"] = {"_error_code": "rate_limited"}
+    server.serve(**jobs)
+    started, release = tmp_path / "started", tmp_path / "release"
+    wait = f"touch {started}; while [ ! -e {release} ]; do sleep 0.01; done; exec {server.command}"
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        _scan_errors(client)
+        linkedin, google = seed_rows(data_dir, _linkedin(FIRST), _google())
+        monkeypatch.setenv(COMMAND_VARIABLE, shlex.join(["sh", "-c", wait]))
+        read_alone = Thread(target=_send_page, args=(client, google, _job_page(SECOND)))
+        if slow == "scan":
+            client.post("/api/scan", params={"force": True})
+        else:
+            read_alone.start()
+        _until(started.exists)
+        monkeypatch.setenv(COMMAND_VARIABLE, server.command)
+        clock.now += timedelta(seconds=10)
+        if slow == "scan":
+            _send_page(client, google, _job_page(SECOND))
+        else:
+            _scan(client)
+        release.touch()
+        if slow == "scan":
+            _scan_errors(client)
+        else:
+            read_alone.join()
+
+    assert server.asked() == [warned]
+    assert len(_stops(data_dir)) == 1
+    assert _stored(data_dir)[linkedin if slow == "scan" else google] == ("new", None)
+
+
+def test_after_the_resume_no_screen_still_says_applai_is_stopped(
+    data_dir: Path, app: FastAPI, server: Server
+):
+    server.serve(_4000000001={"_error_code": "auth_required"})
+    seed_rows(data_dir, _linkedin(FIRST))
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        _scan_errors(client)
+        asked = _google()
+        asked.state, asked.reread_error = "triaged", "linkedin_auth_required"
+        (asked_id,) = seed_rows(data_dir, asked)
+        _resume(client, 1)
+        errors = client.get("/api/scan").json()["last_scan"]["errors"]
+        services = client.get("/api/services").text
+
+    assert not [error for error in errors if error.startswith("linkedin")]
+    assert "linkedin_auth_required" not in services
+    engine = open_database(data_dir)
+    with Session(engine) as session:
+        assert session.get_one(Offer, asked_id).reread_error is None
+    engine.dispose()

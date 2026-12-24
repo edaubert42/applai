@@ -17,8 +17,8 @@ offer it did not reach stays new with no error, and is read on a later run.
 
 A call answered one of WARNINGS (LinkedIn limits, restricts or challenges the account) is the
 last one: the stop is kept in linkedin_stops, read again before each call by every run, and no
-server is started nor called until the candidate's « Reprendre » (end_stop). Neither a restart nor
-a new day ends it.
+server is started nor called until the candidate's « Reprendre » (account.linkedin_stop).
+Neither a restart nor a new day ends it.
 """
 
 import json
@@ -29,6 +29,7 @@ import time
 from collections.abc import AsyncGenerator, Callable, Collection, Sequence
 from contextlib import ExitStack, asynccontextmanager, closing, suppress
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from typing import Any, cast
 from urllib.parse import urlsplit
 
@@ -36,11 +37,12 @@ import anyio
 from anyio.from_thread import BlockingPortal, start_blocking_portal
 from mcp import ClientSession, MCPError, StdioServerParameters, stdio_client
 from mcp.types import CONNECTION_CLOSED, CallToolResult, TextContent
-from sqlalchemy import func, select, update
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from applai.models import LOCAL_USER_ID, LinkedInRead, LinkedInStop, Offer, OfferState
+from applai.models import LOCAL_USER_ID, LinkedInRead, Offer, OfferState
 from applai.orchestrator import Actor, TransitionError, move
+from applai.watch.account.linkedin_stop import WARNINGS, current_stop, keep_stop
 from applai.watch.details import Describing, to_read
 from applai.watch.page.content import json_at
 
@@ -51,11 +53,6 @@ MIN_INTERVAL = timedelta(seconds=10)
 FAILURES_IN_A_ROW = 3  # failed calls after which a run stops: LinkedIn may be limiting reads
 STOPPED = f"linkedin_scan_stopped:{FAILURES_IN_A_ROW}"  # a code, with the calls that failed
 TIMEOUT = 120.0  # seconds for the server's start, and again for each call: it may open a browser
-WARNINGS = {  # the server's codes that stop every use of the account, and applAI's for each
-    "rate_limited": "linkedin_rate_limited",
-    "account_restricted": "linkedin_account_restricted",
-    "auth_required": "linkedin_auth_required",  # a captcha or a check of identity too
-}
 _JOB_ID = re.compile(r"/jobs/view/(?:[^/]*-)?(\d+)/?$")
 
 type Progress = Callable[[int, int], None]  # offers a run went through, and offers it has
@@ -89,8 +86,11 @@ class LinkedInServer:
 
     A server that fails a call, dies or does not answer in time is stopped, and started again
     on the next call: one start per call at most. Its event loop runs in a thread of its own,
-    so the caller may wait between calls holding nothing open but the server.
+    so the caller may wait between calls holding nothing open but the server. check, run before
+    each call once the server has started, stops it by raising.
     """
+
+    check: Callable[[], None] | None = None
 
     def __init__(self, command: str, timeout: float = TIMEOUT) -> None:
         self._command = command
@@ -120,6 +120,12 @@ class LinkedInServer:
                 self._client = self._open.enter_context(
                     self._portal.wrap_async_context_manager(_session(argv, self._timeout))
                 )
+        except Exception as error:  # messages may hold the command line, which may hold a token
+            self.close()
+            raise _failure(error) from None
+        if self.check:
+            self.check()
+        try:
             result = self._portal.call(_call, self._client, tool, arguments, self._timeout)
         except Exception as error:  # messages may hold the command line, which may hold a token
             self.close()
@@ -139,13 +145,20 @@ class LinkedInServer:
             opened.close()
 
 
-def call_tool(command: str, tool: str, arguments: dict[str, Any], timeout: float = TIMEOUT) -> str:
+def call_tool(
+    command: str,
+    tool: str,
+    arguments: dict[str, Any],
+    timeout: float = TIMEOUT,
+    check: Callable[[], None] | None = None,
+) -> str:
     """Start the server command, call tool with arguments, stop the server, return the text.
 
     Refuses, before starting anything, every tool but get_job_details. Raises LinkedInError
     when the server cannot be started, fails or does not answer in time.
     """
     with closing(LinkedInServer(command, timeout)) as server:
+        server.check = check
         return server.call_tool(tool, arguments)
 
 
@@ -167,43 +180,17 @@ def _utc_now() -> datetime:
     return datetime.now(UTC).replace(tzinfo=None)
 
 
-def current_stop(session: Session, user_id: int) -> LinkedInStop | None:
-    """The last warning the candidate has not resumed after; none: the account may be used."""
-    return session.scalar(
-        select(LinkedInStop)
-        .where(LinkedInStop.user_id == user_id, LinkedInStop.resumed_at.is_(None))
-        .order_by(LinkedInStop.id.desc())
-        .limit(1)
-    )
-
-
 def _refuse_if_stopped(session: Session, user_id: int) -> None:
     if stopped := current_stop(session, user_id):
         raise LinkedInStopped(stopped.code)
 
 
-def _keep_stop(session: Session, user_id: int, warning: LinkedInStopped, now: datetime) -> None:
-    """Add the stop, beside one another run may have kept meanwhile, and commit it at once."""
-    session.add(LinkedInStop(user_id=user_id, code=str(warning), stopped_at=now))
-    session.commit()
-
-
-def end_stop(session: Session, user_id: int, stop_id: int, now: datetime) -> None:
-    """End the stop the candidate saw and those before it; a later one, unseen, still holds.
-    Once none holds, the offers lose the error that says to resume. Calls nothing; commits."""
-    session.execute(
-        update(LinkedInStop)
-        .where(LinkedInStop.user_id == user_id, LinkedInStop.id <= stop_id)
-        .where(LinkedInStop.resumed_at.is_(None))
-        .values(resumed_at=now)
-    )
-    if current_stop(session, user_id) is None:
-        session.execute(
-            update(Offer)
-            .where(Offer.user_id == user_id, Offer.detail_error.in_(WARNINGS.values()))
-            .values(detail_error=None, detail_failed_at=None)
-        )
-    session.commit()
+def _check(session: Session, user_id: int) -> None:
+    """_refuse_if_stopped, leaving no transaction open for the call that follows."""
+    try:
+        _refuse_if_stopped(session, user_id)
+    finally:
+        session.commit()
 
 
 def describe_linkedin_offers(
@@ -247,6 +234,7 @@ def describe_linkedin_offers(
     if progress and offers:
         progress(0, len(offers))  # the first call may take a while: the server opens a browser
     with closing(LinkedInServer(command)) as server:  # started by the first call, if any
+        server.check = partial(_check, session, user_id)
         for done, offer in enumerate(offers, start=1):
             if stop and stop():
                 break
@@ -290,9 +278,11 @@ def read_linkedin_offer(session: Session, offer: Offer, url: str, now: datetime)
     session.add(LinkedInRead(user_id=offer.user_id, offer_id=offer.id, read_at=now))
     session.commit()
     try:
-        return _posting(call_tool(command, TOOL, {"job_id": match.group(1)}))
+        check = partial(_check, session, offer.user_id)
+        return _posting(call_tool(command, TOOL, {"job_id": match.group(1)}, check=check))
     except LinkedInStopped as warning:
-        _keep_stop(session, offer.user_id, warning, now)
+        if warning.warned:
+            keep_stop(session, offer.user_id, str(warning), now)
         raise
 
 
@@ -336,8 +326,10 @@ def _describe(
     try:
         description = _posting(server.call_tool(TOOL, {"job_id": job_id}))
     except LinkedInStopped as warning:
+        if not warning.warned:  # another run's: the offer waits with no new error
+            raise
         offer.detail_error, offer.detail_failed_at = str(warning), now
-        _keep_stop(session, offer.user_id, warning, now)  # with the offer's error: both or none
+        keep_stop(session, offer.user_id, str(warning), now)  # with the offer's error
         raise
     except LinkedInError as error:
         _fail(into, offer, str(error), now)
