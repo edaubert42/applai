@@ -345,7 +345,7 @@ def test_an_api_failing_after_a_page_failure_turns_the_source_red_with_its_hint(
         sites = {row["id"]: row for row in client.get("/api/services").json()["sites"]}
 
     for row in (sites["alert_wttj"], sites["extension"]):
-        assert (row["state"], row["hint"]) == ("red", "ats_api")
+        assert (row["state"], row["hint"]) == ("red", "ats_api_extension")
 
 
 def test_the_copilots_click_still_refuses_a_page_naming_no_company(tmp_path: Path):

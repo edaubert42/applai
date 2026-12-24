@@ -216,6 +216,30 @@ def test_a_page_read_again_after_its_failure_turns_its_site_and_the_extension_gr
     assert (sites["alert_jobteaser"]["state"], sites["extension"]["state"]) == ("green", "green")
 
 
+GREENHOUSE = "https://job-boards.greenhouse.io/pivoine/jobs/41"
+WORKABLE = "https://apply.workable.com/pivoine/j/A1B2C3"
+
+
+@pytest.mark.parametrize(
+    ("urls", "hint"),
+    [
+        ([GREENHOUSE], "ats_api"),
+        ([WORKABLE], "ats_api_extension"),
+        (["https://www.google.com/search?htidocid=abc123"], "ats_api_extension"),
+        ([GREENHOUSE, WORKABLE], "ats_api"),
+    ],
+)
+def test_an_ats_api_failure_names_retriage_only_when_it_asks_the_api_again(
+    data_dir: Path, urls: list[str], hint: str
+):
+    failed = {"detail_error": "the offer's API gave no text", "detail_failed_at": _utc(NOON)}
+    rows = [_offer("", "alert_custom", OfferState.TRIAGED, url=url, **failed) for url in urls]
+    sites = {row["id"]: row for row in _services(data_dir, *rows)["sites"]}
+    assert (sites["alert_custom"]["state"], sites["alert_custom"]["hint"]) == ("red", hint)
+    sentences = [_messages(language)[f"settings.hint.{hint}"] for language in ("fr", "en")]
+    assert ["applai retriage" in sentence for sentence in sentences] == [hint == "ats_api"] * 2
+
+
 def _mail_setup(data_dir: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv(MAIL_VAR, "client-id-example")
     (data_dir / TOKEN_FILE).write_text(json.dumps({"Account": {"home_account_id": "example"}}))

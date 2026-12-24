@@ -48,6 +48,7 @@ Hint = Literal[
     "check_linkedin",
     "check_offer_pages",
     "ats_api",
+    "ats_api_extension",
     "claude_login",
     "invalid_citation",
     "reconnect_chrome",
@@ -181,7 +182,7 @@ def _sites(
         if outdated and not os.environ.get(EXTENSION_DIR_VARIABLE)
         else "reload_extension"
         if not conn or outdated
-        else "ats_api"
+        else "ats_api_extension"
         if api_failed(emsg)
         else "open_site"
     )
@@ -201,7 +202,10 @@ def _sites(
         how = "linkedin_reader" if is_li else "extension" if is_ext else "alert_email"
         s_conn = li_set if is_li else None
         st, read_at, fail_at, msg = _site_health(items, reads, ext=is_ext, conn=s_conn is not False)
-        hint = _site_hint(st, is_ext, is_li, s_conn, msg)
+        hint = _site_hint(st, is_ext, is_li, s_conn)
+        if hint and api_failed(msg):  # retriage asks again, but not for what the extension reads
+            again = any(api_failed(o.detail_error) and not read_by_extension(o.url) for o in items)
+            hint = "ats_api" if again else "ats_api_extension"
         counts = {str(x): sum(1 for o in items if o.state == x) for x in _SITE_STATES}
         boards = sorted({o.board for o in items if o.board}) if src == "alert_google" else []
         errs = sum(1 for o in items if o.detail_error is not None)
@@ -210,13 +214,9 @@ def _sites(
     return rows
 
 
-def _site_hint(
-    st: State, is_ext: bool, is_li: bool, conn: bool | None, error: str | None
-) -> Hint | None:
+def _site_hint(st: State, is_ext: bool, is_li: bool, conn: bool | None) -> Hint | None:
     if st == "green":
         return None
-    if api_failed(error):
-        return "ats_api"
     if is_li:
         return "connect_linkedin" if not conn else "check_linkedin"
     if is_ext:
