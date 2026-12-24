@@ -23,13 +23,13 @@ TABLES = {
     "offers", "applications", "state_changes", "agent_runs", "triages", "mails_read",
     "labels", "linkedin_reads", "scans", "draft_answers", "cv_changes", "writing_rules",
     "supervisions", "send_corrections", "company_ratings", "ats_searches", "choice_answers",
-    "street_answers",
+    "street_answers", "linkedin_stops",
 }  # fmt: skip
-# From 0004, 0008 to 0010, 0017, 0023, 0030, 0036, 0042, 0049, 0054, 0060 and 0062.
+# From 0004, 0008 to 0010, 0017, 0023, 0030, 0036, 0042, 0049, 0054, 0060, 0062 and 0075.
 LATER_TABLES = {
     "mails_read", "labels", "linkedin_reads", "scans", "draft_answers", "cv_changes",
     "writing_rules", "supervisions", "send_corrections", "company_ratings", "ats_searches",
-    "choice_answers", "street_answers",
+    "choice_answers", "street_answers", "linkedin_stops",
 }  # fmt: skip
 OFFER_URL = "https://jobs.example.org/brindille-logistique/data-engineer"
 

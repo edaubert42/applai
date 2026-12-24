@@ -11,7 +11,7 @@ from applai.api.deps import _company_logos, _Scanner, _Session
 from applai.models import LOCAL_USER_ID
 from applai.models.base import utc
 from applai.pipeline.scanner import ScanRefused, ScanStatus
-from applai.watch import refusal_notice
+from applai.watch import linkedin, refusal_notice
 from applai.watch.page.logos import IMAGE_TYPES, LOGOS_DIR
 
 router = APIRouter(prefix="/api")
@@ -34,6 +34,13 @@ def unseen_refusals(session: _Session, request: Request) -> list[refusal_notice.
     refusals = refusal_notice.unseen(session, LOCAL_USER_ID)
     _company_logos(request, refusals)
     return refusals
+
+
+@router.post("/linkedin/stops/{stop_id}/resume", status_code=204)
+def resume_linkedin(stop_id: int, session: _Session, request: Request) -> None:
+    """« Reprendre »: let applAI use the LinkedIn account again after the stop shown; the next
+    scan reads. Changes nothing when that stop is over or unknown."""
+    linkedin.resume(session, LOCAL_USER_ID, stop_id, utc(request.app.state.clock()))
 
 
 # The type a logo is served with, by file extension; the first type of an extension wins.

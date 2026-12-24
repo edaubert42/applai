@@ -33,7 +33,8 @@ function rowsOf(services: Services, category: Category): { service: Service; cat
  * Sources, Agents and applAI: every service in its own block, by category, its state as a light, as /api/services computes it.
  * The services are only shown: the sentence of one that is not green says what to do (an agent's also says its last
  * error), and nothing here signs in or sends;
- * the extension's row asking for a reload has a Relancer button (ReloadExtension), which reloads the extension only.
+ * the extension's row asking for a reload has a Relancer button (ReloadExtension), which reloads the extension only;
+ * the LinkedIn row, stopped by a warning, has « Reprendre » (ResumeLinkedIn).
  * (settings.tsx is the theme and language context, not this page.)
  */
 export default function SettingsScreen() {
@@ -242,9 +243,37 @@ function ServiceRow({ service, category, onServices }: { service: Service; categ
         {sub && <p className="text-sm text-muted">{sub}</p>}
         {error && <p className="text-sm">{serverMessages(error, lookup)}</p>}
         <ReloadExtension service={service} onServices={onServices} />
+        {service.stop_id !== undefined && <ResumeLinkedIn stop={service.stop_id} since={service.last_error_at} onServices={onServices} />}
       </div>
       <span role="img" aria-label={state} title={state} className={`mr-1.5 size-4 shrink-0 rounded-full ring-5 ${LIGHT[service.state]}`} />
     </li>
+  );
+}
+
+/** Since when LinkedIn's account is left alone, and « Reprendre », which ends that stop only and reads nothing. */
+function ResumeLinkedIn({ stop, since, onServices }: { stop: number; since: string | null; onServices: (services: Services) => void }) {
+  const { t, formatTime } = useSettings();
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  const resume = () => {
+    setBusy(true);
+    setFailed(false);
+    api
+      .resumeLinkedIn(stop)
+      .then(api.services)
+      .then(onServices, () => setFailed(true))
+      .finally(() => setBusy(false));
+  };
+
+  return (
+    <div className="mt-2 space-y-1">
+      {since && <p className="text-sm text-muted">{t("services.resume.since", { time: formatTime(since) })}</p>}
+      <button type="button" disabled={busy} onClick={resume} className={button}>
+        {t("services.resume")}
+      </button>
+      {failed && <p role="alert" className="text-minus">{t("services.resume.failed")}</p>}
+    </div>
   );
 }
 

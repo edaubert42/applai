@@ -88,8 +88,9 @@ def read_in_tab(offer: Offer) -> bool:
 
 
 def _waiting(offer: Offer, last_scan: datetime | None) -> bool:
-    """New, read by the extension, and not failed since the last scan started."""
-    failed = offer.page_failed_at
+    """New, read by the extension, and neither failed nor left waiting for LinkedIn's account
+    since the last scan started."""
+    failed = max(filter(None, (offer.page_failed_at, offer.linkedin_waited_at)), default=None)
     return (
         offer.user_id == LOCAL_USER_ID
         and offer.state == OfferState.NEW

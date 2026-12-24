@@ -31,6 +31,7 @@ from applai.trace import INTERRUPTED, OK, RUNNING
 from applai.watch.alerts import SOURCES
 from applai.watch.details import offer_removed, on_linkedin, read_by_extension
 from applai.watch.linkedin import COMMAND_VARIABLE as LINKEDIN_VAR
+from applai.watch.linkedin import WARNINGS, current_stop
 from applai.watch.mail import CLIENT_ID_VARIABLE as MAIL_VAR
 from applai.watch.mail import TOKEN_FILE
 from applai.watch.notion import TOKEN_VARIABLE as NOTION_VAR
@@ -46,6 +47,9 @@ Hint = Literal[
     "open_site",
     "connect_linkedin",
     "check_linkedin",
+    "linkedin_rate_limited",
+    "linkedin_account_restricted",
+    "linkedin_auth_required",
     "check_offer_pages",
     "claude_login",
     "invalid_citation",
@@ -133,6 +137,8 @@ def _site_health(
     checks = [o.closed_checked_at for o in offers if o.closed_checked_at and not o.detail_error]
     read_at = max([*(reads[o.id] for o in offers if o.id in reads), *checks], default=None)
     offers = [o for o in offers if not offer_removed(o.detail_error)]  # the site's, not ours
+    if ext:  # a Google offer's LinkedIn link: the LinkedIn row's, the extension read its page
+        offers = [o for o in offers if o.detail_error not in WARNINGS.values()]
     fail_at = max((w for o in offers if (w := fail_of(o))), default=None)
     active = [(w or datetime.min, o.detail_error) for o in offers if o.detail_error]
     msg = max(active, key=lambda x: x[0])[1] if active else None
@@ -197,11 +203,19 @@ def _sites(
         how = "linkedin_reader" if is_li else "extension" if is_ext else "alert_email"
         s_conn = li_set if is_li else None
         st, read_at, fail_at, msg = _site_health(items, reads, ext=is_ext, conn=s_conn is not False)
-        hint = _site_hint(st, is_ext, is_li, s_conn)
+        hint: str | None = _site_hint(st, is_ext, is_li, s_conn)
         counts = {str(x): sum(1 for o in items if o.state == x) for x in _SITE_STATES}
         boards = sorted({o.board for o in items if o.board}) if src == "alert_google" else []
         errs = sum(1 for o in items if o.detail_error is not None)
-        kw = {"how_read": how, "connected": s_conn, "boards": boards, "counts": counts}
+        kw: dict[str, Any] = {
+            "how_read": how,
+            "connected": s_conn,
+            "boards": boards,
+            "counts": counts,
+        }
+        if src == "alert_linkedin" and (stop := current_stop(s, uid)):
+            st, msg, fail_at, hint = "red", stop.code, stop.stopped_at, stop.code
+            kw["stop_id"] = stop.id  # the one « Reprendre » ends (applai.api.watch)
         rows.append(_row(src, st, read_at, msg, fail_at, hint, **kw, error_count=errs))
     return rows
 

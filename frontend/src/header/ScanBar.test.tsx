@@ -277,6 +277,22 @@ describe("LinkedIn errors, in French", () => {
     expect(items.some((item) => ENGLISH.test(item ?? ""))).toBe(false);
   });
 
+  it.each(["linkedin_rate_limited", "linkedin_account_restricted", "linkedin_auth_required"] as const)(
+    "words the stop %s in the scan bar and in the recent errors, with where to resume",
+    async (code) => {
+      const scan = aScan({ last_scan: { ...aScan().last_scan!, errors: [code] } });
+      const linkedin = aService({ id: "alert_linkedin", state: "red", hint: code, last_error: code, stop_id: 1 });
+      fakeApi({ ...reviewRoutes({}, scan), ...servicesRoutes({ sites: [linkedin] }) });
+      render(<App />);
+
+      const sentence = fr[`message.${code}`];
+      expect(sentence).toContain("« Reprendre » (Réglages, Sources, LinkedIn)");
+      expect(await scanBar().findByText(sentence)).toBeTruthy();
+      fireEvent.click(await header().findByRole("button", { name: CHIP }));
+      expect(within(screen.getByRole("list", { name: fr["services.errors"] })).getByText(sentence)).toBeTruthy();
+    },
+  );
+
   it("words the LinkedIn errors the scan service joins in the recent errors", async () => {
     const scan = aService({ id: "scan", state: "red", last_error: errors.slice(0, 4).join("; "), last_error_at: "2026-11-22T09:30:00Z" });
     openReview({ applai: [scan] });

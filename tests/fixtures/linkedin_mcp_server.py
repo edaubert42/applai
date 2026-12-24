@@ -1,7 +1,9 @@
 """A fictional LinkedIn MCP server over stdio, for tests: python THIS_FILE JOBS CALLS [STARTS].
 
 JOBS is a JSON file mapping a job id to what get_job_details returns; an id it lacks makes
-the tool fail. Every tool call is appended to CALLS, one JSON line each, before it runs.
+the tool fail, and {"_error_code": code} makes it fail with that code in its _meta, as the real
+server does since 4.30.0 (once the file "_until" exists, when given).
+Every tool call is appended to CALLS, one JSON line each, before it runs.
 Each start appends the server's process id to STARTS, when given, one line each.
 Like the candidate's real server, it also has a tool that acts on LinkedIn.
 
@@ -12,6 +14,7 @@ subprocesses does not pay `mcp` / `pydantic` / `uvicorn` import time on every sp
 import json
 import os
 import sys
+import time
 from pathlib import Path
 from typing import Any, cast
 
@@ -36,6 +39,12 @@ def _call_tool(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
     if job_id not in jobs:
         return {"content": [{"type": "text", "text": f"no job {job_id}"}], "isError": True}
     payload: Any = jobs[job_id]
+    if isinstance(payload, dict) and "_error_code" in payload:
+        failure = cast(dict[str, Any], payload)
+        while "_until" in failure and not Path(failure["_until"]).exists():
+            time.sleep(0.01)
+        meta = {"linkedin.dev/error": {"code": failure["_error_code"]}}
+        return {"content": [{"type": "text", "text": "failed"}], "isError": True, "_meta": meta}
     if isinstance(payload, dict) and "_extra_blocks" in payload:
         raw = cast(dict[str, Any], payload)
         job = {k: v for k, v in raw.items() if k != "_extra_blocks"}
