@@ -485,6 +485,7 @@
   "settings.hint.connect_linkedin": "Pour connecter LinkedIn, indiquez la commande qui lance son service (APPLAI_LINKEDIN_MCP).",
   "settings.hint.check_linkedin": "Vérifiez la session LinkedIn.",
   "settings.hint.check_offer_pages": "Vérifiez les pages d’offres en échec ou attendez la prochaine recherche.",
+  "settings.hint.ats_api": "La plateforme de recrutement n’a pas donné l’annonce complète. Lancez « applai retriage » pour la redemander pour les offres à revoir ; pour les autres, lisez l’annonce sur la page de l’offre.",
   "settings.hint.claude_login": "Vérifiez la connexion Claude, la clé d’API ou le quota.",
   "settings.hint.invalid_citation": "Un brouillon citait mal vos faits : il a été refusé. Relancez la rédaction.",
   "settings.hint.reconnect_chrome": "Ouvrez Chrome et reconnectez Claude in Chrome.",

@@ -3,6 +3,7 @@
 import contextlib
 import html
 import json
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -17,9 +18,10 @@ from sqlalchemy.orm import Session
 
 from applai.agents import AgentResult, AgentRunner, FakeBackend, Usage
 from applai.app import create_app
+from applai.chrome.extension import shipped_extension_version
 from applai.database import open_database
-from applai.models import Offer, OfferState
-from applai.offers.closed import check_closed
+from applai.models import Offer, OfferState, Scan
+from applai.offers.closed import check_closed, read_in_browser
 from applai.offers.triage import TRIAGE_MODEL
 from applai.watch.details import PageError, describe_offer, describe_offers
 from applai.watch.scan import Watch
@@ -301,6 +303,49 @@ def test_a_page_the_extension_sends_is_described_by_the_api_before_its_alert(
     offer = _stored(tmp_path)
     assert AD.strip() in (offer.description or "")
     assert (offer.detail_error, offer.page_failures) == (None, 0)
+
+
+@pytest.mark.parametrize("closed", [True, False])
+@pytest.mark.parametrize("how", ["http", "browser"])
+def test_the_daily_check_keeps_why_the_api_failed_unless_closed(
+    engine: Engine, how: str, closed: bool
+):
+    reason, page = "the offer's API gave no text", "Offre expirée" if closed else "Formulaire"
+    now = NOON.replace(tzinfo=None)
+    fields = {"title": "Data engineer", "company": "Pivoine Analytics", "detail_error": reason}
+    with Session(engine) as session, session.begin():
+        offer = Offer(user_id=1, url=GREENHOUSE, state=OfferState.TRIAGED, **fields)
+        session.add(offer)
+        session.flush()
+        offer_id = offer.id
+
+    if how == "http":
+        check_closed(engine, Network({GREENHOUSE: (200, f"<main>{page}</main>")}).http, now)
+    with Session(engine) as session, session.begin():
+        offer = session.get_one(Offer, offer_id)
+        if how == "browser":
+            read_in_browser(session, offer, f"<main>{page}</main>", now)
+        assert offer.detail_error == (None if closed else reason)
+
+
+def test_an_api_failing_after_a_page_failure_turns_the_source_red_with_its_hint(tmp_path: Path):
+    engine = open_database(tmp_path)
+    offer_id = add_offer(engine, ATS["workable"][0])
+    with Session(engine) as session, session.begin():
+        offer = session.get_one(Offer, offer_id)
+        offer.source, offer.page_failed_at = "alert_wttj", datetime(2020, 1, 1)
+        session.add(Scan(user_id=1, by_hand=False, started_at=datetime(2021, 1, 1)))
+    engine.dispose()
+
+    with _app(tmp_path, Network({})) as client:
+        version = ".".join(map(str, shipped_extension_version()))
+        headers = EXTENSION | {"X-ApplAI-Extension": version}
+        client.post(f"/api/browser/pages/{offer_id}", json={"html": NAMED}, headers=headers)
+        client.get("/api/browser/pages", headers=headers)
+        sites = {row["id"]: row for row in client.get("/api/services").json()["sites"]}
+
+    for row in (sites["alert_wttj"], sites["extension"]):
+        assert (row["state"], row["hint"]) == ("red", "ats_api")
 
 
 def test_the_copilots_click_still_refuses_a_page_naming_no_company(tmp_path: Path):

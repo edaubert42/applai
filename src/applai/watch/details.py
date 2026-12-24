@@ -54,6 +54,8 @@ MAX_PAGE_FAILURES = 2  # then the extension's offer is described by its alert (a
 ALERT_ONLY = "Full text not read; the job alert gives only: "  # then the alert's fields
 LESJEUDIS_API = "https://api.lesjeudis.com/api/v1/offers/"
 _LESJEUDIS_OFFER = re.compile(r"/offers/([A-Za-z0-9_-]+)/?")
+_ATS_API = "the offer's API"
+_NO_STATUS = f"{_ATS_API} gave no status"  # LesJeudis's API, read with its page
 
 
 @dataclass
@@ -192,6 +194,11 @@ def offer_removed(error: str | None) -> bool:
     return error in (page_answered(404), page_answered(410))
 
 
+def api_failed(error: str | None) -> bool:
+    """Whether an ATS's API did not give the ad: a page read without asking it keeps the error."""
+    return error is not None and error.startswith(_ATS_API) and error != _NO_STATUS
+
+
 def read_details(http: httpx2.Client, url: str) -> Details:
     """What the page at url says, or PageError; the caller's offer is not touched."""
     return _read(http, url)[1]
@@ -227,14 +234,13 @@ def read_whole(
 
 def _from_api(http: httpx2.Client, api: AtsApi) -> Details:
     """The offer's text and title from its ATS's API, else PageError saying why."""
-    name = "the offer's API"
-    body = _fetch(http, api.url, name).text
+    body = _fetch(http, api.url, _ATS_API).text
     try:
         text, title = api.read(body)
     except ValueError:
-        raise PageError(f"{name} gave no JSON") from None
+        raise PageError(f"{_ATS_API} gave no JSON") from None
     if not text:
-        raise PageError(f"{name} gave no text")
+        raise PageError(f"{_ATS_API} gave no text")
     return Details(text, title=title)
 
 
@@ -260,7 +266,7 @@ def lesjeudis_offer(body: str) -> dict[str, Any]:
         answer = None
     offer = cast(dict[str, Any], answer) if isinstance(answer, dict) else {}
     if not isinstance(offer.get("status"), str):
-        raise PageError("the offer's API gave no status")
+        raise PageError(_NO_STATUS)
     return offer
 
 

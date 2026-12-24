@@ -29,7 +29,7 @@ from applai.texts.form_reader import AGENT as FORM_READER
 from applai.texts.form_reader import CHROME_NOT_CONNECTED, KEPT, TAB_UNUSABLE
 from applai.trace import INTERRUPTED, OK, RUNNING
 from applai.watch.alerts import SOURCES
-from applai.watch.details import offer_removed, on_linkedin, read_by_extension
+from applai.watch.details import api_failed, offer_removed, on_linkedin, read_by_extension
 from applai.watch.linkedin import COMMAND_VARIABLE as LINKEDIN_VAR
 from applai.watch.mail import CLIENT_ID_VARIABLE as MAIL_VAR
 from applai.watch.mail import TOKEN_FILE
@@ -47,6 +47,7 @@ Hint = Literal[
     "connect_linkedin",
     "check_linkedin",
     "check_offer_pages",
+    "ats_api",
     "claude_login",
     "invalid_citation",
     "reconnect_chrome",
@@ -127,7 +128,8 @@ def _site_health(
     offers: list[Offer], reads: dict[int, datetime], *, ext: bool, conn: bool = True
 ) -> tuple[State, datetime | None, datetime | None, str | None]:
     def fail_of(o: Offer) -> datetime | None:
-        return (o.page_failed_at or o.detail_failed_at) if ext else o.detail_failed_at
+        dates = (o.page_failed_at if ext else None, o.detail_failed_at)
+        return max(filter(None, dates), default=None)
 
     # A closed check that read the page (no error left) is a read too.
     checks = [o.closed_checked_at for o in offers if o.closed_checked_at and not o.detail_error]
@@ -179,6 +181,8 @@ def _sites(
         if outdated and not os.environ.get(EXTENSION_DIR_VARIABLE)
         else "reload_extension"
         if not conn or outdated
+        else "ats_api"
+        if api_failed(emsg)
         else "open_site"
     )
     rows = [
@@ -197,7 +201,7 @@ def _sites(
         how = "linkedin_reader" if is_li else "extension" if is_ext else "alert_email"
         s_conn = li_set if is_li else None
         st, read_at, fail_at, msg = _site_health(items, reads, ext=is_ext, conn=s_conn is not False)
-        hint = _site_hint(st, is_ext, is_li, s_conn)
+        hint = _site_hint(st, is_ext, is_li, s_conn, msg)
         counts = {str(x): sum(1 for o in items if o.state == x) for x in _SITE_STATES}
         boards = sorted({o.board for o in items if o.board}) if src == "alert_google" else []
         errs = sum(1 for o in items if o.detail_error is not None)
@@ -206,9 +210,13 @@ def _sites(
     return rows
 
 
-def _site_hint(st: State, is_ext: bool, is_li: bool, conn: bool | None) -> Hint | None:
+def _site_hint(
+    st: State, is_ext: bool, is_li: bool, conn: bool | None, error: str | None
+) -> Hint | None:
     if st == "green":
         return None
+    if api_failed(error):
+        return "ats_api"
     if is_li:
         return "connect_linkedin" if not conn else "check_linkedin"
     if is_ext:
