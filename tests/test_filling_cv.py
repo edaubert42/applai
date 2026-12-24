@@ -311,7 +311,21 @@ def test_the_offer_contract_is_mapped_to_the_profile_words(
         ("Contrat en alternance, à Paris.", "apprenticeship"),
         ("Une alternance de 12 mois, à Paris.", "apprenticeship"),
         ("Stage de 6 mois, possibilité de CDI.", "freelance"),
-        ("Sur site Stagiaire / Alternant. CDI selon performance.", "internship"),  # LinkedIn's
+        ("Stage de fin d'études de 6 mois.", "internship"),
+        ("Stage de fin d\N{RIGHT SINGLE QUOTATION MARK}étude de 4 à 6 mois.", "internship"),
+        ("Stage de fin d'études d'une durée de 5 à 6 mois.", "internship"),
+        ("Stage de fin d'études ou de césure de 6 mois.", "internship"),
+        ("Stage conventionné, d'une durée de 6 mois.", "internship"),
+        ("Stage : 4-6 mois.", "internship"),
+        ("Hors stage, 12 mois d'expérience.", "freelance"),
+        ("Après un stage, 24 mois d'expérience en Python.", "freelance"),
+        # LinkedIn's label, alone on its line, and its words elsewhere
+        ("Sur site\nStagiaire / Alternant\nPostuler\nCDI selon performance.", "internship"),
+        ("Stagiaire / Alternant\nCette alternance peut mener à un CDI.", "apprenticeship"),
+        ("Stagiaire / Alternant\nStage ou alternance.", "internship"),
+        ("Vous encadrez un stagiaire / alternant. Poste en CDI.", "permanent"),
+        ("Vous encadrez un Stagiaire / Alternant. Poste en CDI.", "permanent"),
+        ("Offres similaires\nStagiaire / Alternant(e) data\nLys Conseil", "freelance"),
         ("Poste en CDI.", "permanent"),
         # « stage » is no internship in an English text
         (

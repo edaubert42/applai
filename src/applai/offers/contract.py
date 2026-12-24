@@ -38,16 +38,18 @@ _NO_CONTRACT = re.compile(
 # in permanent jobs' too: « culture de l'apprentissage », « hors stages et alternance ».
 _DESCRIBED = {
     "internship": re.compile(
-        r"\b(?:stage (?:\w+ )?(?:de |d une duree de )?(?:\d+|six) (?:(?:a |ou |\d+ )+)?mois"
-        r"|ce stage|\d+ months? internship|this internship)\b"
+        r"\b(?:stage (?:(?:conventionne|remunere|de|d|fin|etudes?|cesure|une|duree|minimum|pour"
+        r"|ou) )*(?:\d+|six) (?:(?:a|ou|\d+) )*mois(?! d experience)|ce stage"
+        r"|\d+ months? internship|this internship)\b"
     ),
     "apprenticeship": re.compile(
         r"\b(?:contrat (?:d |en )(?:apprentissage|alternance)|contrat (?:de professionnalisation"
         r"|pro)|alternance (?:de |d une duree de )?\d+|cette alternance|this apprenticeship)\b"
     ),
 }
-# LinkedIn's label for a traineeship of either kind, in a page read with its description.
-_LINKEDIN_TRAINEE = "stagiaire alternant"
+# LinkedIn's label for a traineeship of either kind, alone on its line of the page read as the
+# description: a sentence, or another offer's title, can hold its words.
+_LINKEDIN_TRAINEE = re.compile(r"^\s*Stagiaire / Alternant\s*$", re.MULTILINE)
 # What separates a title's parts: « Growth - Stage » is an internship, « growth-stage » is not.
 _PARTS = re.compile(r"\s-|-\s|[\N{EN DASH}\N{EM DASH}()\[\]|:/,]")
 # Workday's abbreviation for stage opens a title: « STG » then a hyphen or an en dash.
@@ -70,14 +72,14 @@ def _described(description: str) -> list[str]:
     """The contracts a description names: LinkedIn's label, else a permanent or fixed-term one by
     its word, next to no word for a traineeship; else a traineeship by one of _DESCRIBED's phrases.
     « stage » is no such word in an English text (« at every stage of the process »)."""
-    folded = _folded(description)
-    if _LINKEDIN_TRAINEE in folded:
-        return ["internship"]
     named = _named_in(description, _CONTRACTS)
+    if _LINKEDIN_TRAINEE.search(description):  # an internship, unless only the other is named
+        return [n for n in named if n in TRAINEESHIPS][:1] or ["internship"]
     if "internship" in named and reads_english(description):
         named = _named_in(description, {k: v for k, v in _CONTRACTS.items() if k != "stage"})
     if not {"permanent", "fixed_term"}.isdisjoint(named):
         return named
+    folded = _folded(description)
     return [contract for contract, phrase in _DESCRIBED.items() if phrase.search(folded)]
 
 
