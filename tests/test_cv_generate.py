@@ -99,6 +99,8 @@ def test_an_english_apprenticeship_cv_has_its_english_suffix(data_dir: Path):
         ("   ", "empty"),
         ("Ingénieur IA et développeur de pipelines de flux", "over 45 characters"),
         ("Stagiaire IA", "contract word"),
+        ("Alternante IA", "contract word"),
+        ("AI Engineer Apprentice", "contract word"),
         ("Ingénieur IA H/F", "two forms"),
     ],
 )

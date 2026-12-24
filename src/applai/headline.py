@@ -14,8 +14,8 @@ from applai.text import GENDER_MARKER
 HEADLINE_MAX = 45
 _BOTH_FORMS = re.compile(rf"{GENDER_MARKER.pattern}|\w\s*/\s*\w|·", re.IGNORECASE)
 CONTRACT_WORD = re.compile(
-    r"\b(?:stage|intern|internship|stagiaire|cdi|cdd|alternance|alternant|apprenti"
-    r"|apprenticeship|freelance)\b",
+    r"\b(?:stage|intern|internship|stagiaire|cdi|cdd|alternance|alternante?|apprentie?"
+    r"|apprentice|apprenticeship|freelance)\b",
     re.IGNORECASE,
 )
 _IA_ENGLISH = re.compile(r"\bIA[\s\-]+(?:Engineer|Engineering|Developer|Builder)\b", re.IGNORECASE)

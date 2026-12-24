@@ -35,7 +35,7 @@ from sqlalchemy.orm import Session
 
 from applai.agents import AgentError, AgentRunner, RunLock, locked_subject
 from applai.models import Application, DraftAnswer, Label, Offer, StateChange
-from applai.offers.contract import offer_contract_type
+from applai.offers.contract import TRAINEESHIPS, offer_contract_type
 from applai.orchestrator import (
     ANSWERS_REOPEN_STATES,
     ENDED_STATES,
@@ -67,8 +67,7 @@ from applai.texts.draft.checks import Drafted, DraftingError, check
 from applai.texts.draft.fields import drafted_fields, last_page, page_range
 from applai.texts.draft.judge import judge_answers
 
-TRAINEESHIPS = ("internship", "apprenticeship")  # offers paying a stipend, not a salary
-# What a salary question on such an offer leaves the candidate: their salary expected is a job's.
+# What a salary question on a traineeship leaves the candidate: their salary expected is a job's.
 STIPEND = "Offre de stage ou d'alternance : le salaire souhaité du profil vaut pour un emploi."
 # A gate the caller hands Drafting: it runs with the open session, on the application just
 # moved to drafted, in that move's transaction (ADR 0018).

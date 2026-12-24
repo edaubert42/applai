@@ -211,6 +211,34 @@ def test_the_offer_language_is_counted_from_common_words(
         ("Data engineer", "CDD", "freelance"),  # mapped, but the source has no fixed_term
         # a board's list of contracts names none
         ("Data engineer", "Full-time job / Internship / Apprenticeship", "freelance"),
+        # who holds the contract names it too, in French and in English, in any number and gender
+        ("Stagiaire data et IA", None, "internship"),
+        ("Data trainee", None, "internship"),
+        ("Data engineer (PFE)", None, "internship"),
+        ("Data Internships", None, "internship"),
+        ("Alternant(e) data scientist H/F", None, "apprenticeship"),
+        ("Alternante data", None, "apprenticeship"),
+        ("Alternant·e data", None, "apprenticeship"),
+        ("Apprenti data (F/H)", None, "apprenticeship"),
+        ("Apprenti.e data", None, "apprenticeship"),
+        ("Data engineer apprentice", None, "apprenticeship"),
+        ("Data engineer (contrat de professionnalisation)", None, "apprenticeship"),
+        ("Data engineer", "Contrat pro", "apprenticeship"),
+        # a title that names one traineeship wins over the source's contract
+        ("Data engineer intern", "CDI", "internship"),
+        ("Stagiaire data engineer", "CDI", "internship"),
+        ("Alternance - Data engineer", "INTERN", "apprenticeship"),
+        ("STG - Data engineer", "CDI", "internship"),
+        # but not one that names several contracts
+        ("Data engineer (stage ou alternance)", "Alternance", "apprenticeship"),
+        ("Data engineer (CDI ou alternance)", "CDI", "permanent"),
+        ("Stagiaire / Alternant data engineer", None, "internship"),
+        # near-misses: these words name no contract
+        ("Data engineer, early-stage startup", "CDI", "permanent"),
+        ("Data engineer, internal tools", "CDI", "permanent"),
+        ("Ingénieur apprentissage automatique", "CDI", "permanent"),
+        ("STAGE - Data engineer, apprentissage automatique", None, "internship"),
+        ("Graduate trainee, data", "CDI", "permanent"),
     ],
 )
 def test_the_offer_contract_is_mapped_to_the_profile_words(
@@ -228,6 +256,10 @@ def test_the_offer_contract_is_mapped_to_the_profile_words(
         ("Vous recherchez un stage de 6 mois.", "internship"),
         ("CDI ou alternance, selon le profil.", "freelance"),  # two contracts: none named
         ("Pipelines Python.", "freelance"),
+        ("Un contrat de professionnalisation de 12 mois.", "apprenticeship"),
+        # a permanent job's team, not its contract
+        ("Vous encadrez un alternant et des stagiaires.", "freelance"),
+        ("Le machine learning, ou apprentissage automatique.", "freelance"),
         # « stage » is no internship in an English text
         (
             "Join us at an exciting stage of growth, where your ideas and the work of the team "
