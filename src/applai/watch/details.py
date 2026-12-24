@@ -5,9 +5,9 @@ is read by applai.watch.page.content. The description comes from the page; the r
 fills what the offer lacks, since screening judged the alert's location and contract. The offer
 then moves new → described. A page that fails records its error on the offer, which stays new
 and is read again on the next run.
-When the page of an offer on an ATS of applai.watch.ats_api has no JobPosting, that API is asked
-too (read_whole): the longer text is the description, and the API's alone when the page fails
-(but not removed) or has no text. An API that fails records why on the offer.
+When the page of an offer on an ATS of applai.watch.page.ats_api has no JobPosting, that API is
+asked too (read_whole): the longer text is the description, and the API's alone when the page
+fails (but not removed) or has no text. An API that fails records why on the offer.
 A LesJeudis offer is closed when its API says its status is not active (the page is drawn by
 script) and removed when it answers 404; its description still comes from the page.
 An ATS offer whose page redirects to an address that is no offer (its company's list of offers,
@@ -40,7 +40,7 @@ from applai.models.base import utc_now
 from applai.orchestrator import Actor, move
 from applai.watch.aside import CLOSED, set_aside
 from applai.watch.ats import ats_offer, workday_brand, workday_company
-from applai.watch.ats_api import AtsApi, ats_api
+from applai.watch.page.ats_api import AtsApi, ats_api
 from applai.watch.page.content import Details, is_consent_wall, read_page
 from applai.watch.page.logos import LOGOS_DIR, offer_logo
 

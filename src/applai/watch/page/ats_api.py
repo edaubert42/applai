@@ -22,9 +22,9 @@ def _lever(job: Any) -> list[Any]:
 
 
 def _smartrecruiters(job: Any) -> list[Any]:
-    sections = json_at(job, "jobAd", "sections")
-    found = cast(dict[str, Any], sections).values() if isinstance(sections, dict) else []
-    return [json_at(s, name) for s in found if json_at(s, "text") for name in ("title", "text")]
+    found = json_at(job, "jobAd", "sections")
+    sections = list(cast(dict[str, Any], found).values()) if isinstance(found, dict) else []
+    return [json_at(s, name) for s in sections if json_at(s, "text") for name in ("title", "text")]
 
 
 def _greenhouse(job: Any) -> list[Any]:
@@ -34,20 +34,37 @@ def _greenhouse(job: Any) -> list[Any]:
 # An offer's address (ats.ats_offer's, less its scheme), its API's, the keys of its title there
 # and the HTML pieces of its text.
 _APIS: tuple[tuple[str, str, tuple[str, ...], Callable[[Any], list[Any]]], ...] = (
-    (r"(?:[\w-]+\.)*greenhouse\.io/(?P<slug>[^/]+)/jobs/(?P<id>\d+)",
-     "https://boards-api.greenhouse.io/v1/boards/{slug}/jobs/{id}", ("title",), _greenhouse),
-    (r"jobs\.(?P<eu>eu\.)?lever\.co/(?P<slug>[^/]+)/(?P<id>[0-9a-f-]{36})",
-     "https://api.{eu}lever.co/v0/postings/{slug}/{id}", ("text",), _lever),
-    (r"jobs\.smartrecruiters\.com/(?P<slug>[^/]+)/(?P<id>\d+)(?:-[^/]*)?",
-     "https://api.smartrecruiters.com/v1/companies/{slug}/postings/{id}", ("name",),
-     _smartrecruiters),
-    (r"(?P<slug>[^./]+)\.recruitee\.com/(?:[a-z]{2}/)?o/(?P<id>[^/]+)",
-     "https://{slug}.recruitee.com/api/offers/{id}", ("offer", "title"),
-     lambda job: [json_at(job, "offer", name) for name in ("description", "requirements")]),
-    (r"apply\.workable\.com/(?P<slug>[^/]+)/j/(?P<id>\w+)",
-     "https://apply.workable.com/api/v2/accounts/{slug}/jobs/{id}", ("title",),
-     lambda job: [json_at(job, name) for name in ("description", "requirements", "benefits")]),
-)  # fmt: skip
+    (
+        r"(?:[\w-]+\.)*greenhouse\.io/(?P<slug>[^/]+)/jobs/(?P<id>\d+)",
+        "https://boards-api.greenhouse.io/v1/boards/{slug}/jobs/{id}",
+        ("title",),
+        _greenhouse,
+    ),
+    (
+        r"jobs\.(?P<eu>eu\.)?lever\.co/(?P<slug>[^/]+)/(?P<id>[0-9a-f-]{36})",
+        "https://api.{eu}lever.co/v0/postings/{slug}/{id}",
+        ("text",),
+        _lever,
+    ),
+    (
+        r"jobs\.smartrecruiters\.com/(?P<slug>[^/]+)/(?P<id>\d+)(?:-[^/]*)?",
+        "https://api.smartrecruiters.com/v1/companies/{slug}/postings/{id}",
+        ("name",),
+        _smartrecruiters,
+    ),
+    (
+        r"(?P<slug>[^./]+)\.recruitee\.com/(?:[a-z]{2}/)?o/(?P<id>[^/]+)",
+        "https://{slug}.recruitee.com/api/offers/{id}",
+        ("offer", "title"),
+        lambda job: [json_at(job, "offer", name) for name in ("description", "requirements")],
+    ),
+    (
+        r"apply\.workable\.com/(?P<slug>[^/]+)/j/(?P<id>\w+)",
+        "https://apply.workable.com/api/v2/accounts/{slug}/jobs/{id}",
+        ("title",),
+        lambda job: [json_at(job, name) for name in ("description", "requirements", "benefits")],
+    ),
+)
 
 
 @dataclass(frozen=True)

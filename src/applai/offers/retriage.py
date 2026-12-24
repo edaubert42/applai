@@ -1,7 +1,8 @@
 """Offers triaged before their page's fields were read are triaged again (applai retriage).
 
-Every offer still triaged or later has its page read again over HTTP (details.read_whole, with
-its ATS's API) and goes through triage.retriage_offer with that text: it keeps its state and gets a new card.
+Every offer still triaged or later has its page read again over HTTP (details.read_whole, its
+ATS's API included) and goes through triage.retriage_offer with that text: it keeps its state and
+gets a new card.
 A page that says the offer is closed sets it aside instead, with rule `closed` (offers.closed).
 The candidate's decisions are never touched: an accepted or declined offer is not read, nor
 is an old-workflow offer (read only). An offer whose page only the extension or the LinkedIn
@@ -83,7 +84,7 @@ def retriage_offers(
                 _close(engine, offer_id)
                 retriaging.closed += 1
                 continue
-            if api_error and (gain < 0 or short_only and gain == 0):
+            if api_error and (gain < 0 or (short_only and gain == 0)):
                 raise PageError(api_error)  # the stored text may be the API's: it stays
             if short_only and gain <= 0:
                 retriaging.skipped += 1

@@ -53,7 +53,6 @@ from applai.texts.gate.decision import NotFound
 from applai.texts.letter import render_letter
 from applai.texts.pdf.printing import RenderedCv
 from applai.watch.ats import is_ats_host
-from applai.watch.ats_api import ats_api
 from applai.watch.details import (
     EXTENSION_SITES,
     PageError,
@@ -62,6 +61,7 @@ from applai.watch.details import (
     read_by_extension,
 )
 from applai.watch.match.offer import offer_at
+from applai.watch.page.ats_api import ats_api
 from applai.watch.page.logos import LOGOS_DIR, cached_logo, download_logo, site_logos
 
 BY_HAND = "Candidature à la main : aucun agent d'applAI ne la prépare."
