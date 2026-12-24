@@ -37,10 +37,10 @@ def unseen_refusals(session: _Session, request: Request) -> list[refusal_notice.
 
 
 @router.post("/linkedin/stops/{stop_id}/resume", status_code=204)
-def resume_linkedin(stop_id: int, session: _Session, request: Request) -> None:
+def end_linkedin_stop(stop_id: int, session: _Session, request: Request) -> None:
     """« Reprendre »: let applAI use the LinkedIn account again after the stop shown; the next
     scan reads. Changes nothing when that stop is over or unknown."""
-    linkedin.resume(session, LOCAL_USER_ID, stop_id, utc(request.app.state.clock()))
+    linkedin.end_stop(session, LOCAL_USER_ID, stop_id, utc(request.app.state.clock()))
 
 
 # The type a logo is served with, by file extension; the first type of an extension wins.

@@ -60,7 +60,7 @@ class Offer(Base):
     ]  # why the offer's page could not be read (applai.watch.details)
     detail_failed_at: Mapped[
         datetime | None
-    ]  # the last of them; watch.linkedin.resume alone clears it
+    ]  # the last of them; watch.linkedin.end_stop alone clears it
     closed_checked_at: Mapped[datetime | None]  # when its page was last read for being closed
     closed_at: Mapped[
         datetime | None

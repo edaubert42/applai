@@ -17,7 +17,7 @@ offer it did not reach stays new with no error, and is read on a later run.
 
 A call answered one of WARNINGS (LinkedIn limits, restricts or challenges the account) is the
 last one: the stop is kept in linkedin_stops, read again before each call by every run, and no
-server is started nor called until the candidate's « Reprendre » (resume). Neither a restart nor
+server is started nor called until the candidate's « Reprendre » (end_stop). Neither a restart nor
 a new day ends it.
 """
 
@@ -188,7 +188,7 @@ def _keep_stop(session: Session, user_id: int, warning: LinkedInStopped, now: da
     session.commit()
 
 
-def resume(session: Session, user_id: int, stop_id: int, now: datetime) -> None:
+def end_stop(session: Session, user_id: int, stop_id: int, now: datetime) -> None:
     """End the stop the candidate saw and those before it; a later one, unseen, still holds.
     Once none holds, the offers lose the error that says to resume. Calls nothing; commits."""
     session.execute(

@@ -356,7 +356,7 @@ describe("the Settings page", () => {
     const stopped = (code: string, stop_id = 4) =>
       aService({ id: "alert_linkedin", state: "red", hint: code, last_error: code, last_error_at: "2026-11-20T11:00:00Z", stop_id });
     const row = () => within(screen.getByRole("heading", { level: 3, name: "LinkedIn" }).closest("li") as HTMLElement);
-    const resumeButton = (words: typeof fr | typeof en = fr) => row().queryByRole("button", { name: words["services.resume"] }) as HTMLButtonElement | null;
+    const endButton = (words: typeof fr | typeof en = fr) => row().queryByRole("button", { name: words["services.resume"] }) as HTMLButtonElement | null;
 
     it.each(CODES.flatMap((code) => [["fr", code], ["en", code]] as const))("says in %s what to do about %s, since when, with Reprendre", async (language, code) => {
       const { words } = await openPage(language, servicesRoutes({ ...services, sites: [stopped(code)] }));
@@ -369,7 +369,7 @@ describe("the Settings page", () => {
       const time = new Date("2026-11-20T11:00:00Z").toLocaleString(language, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
       expect(row().getByText(words["services.resume.since"].replace("{time}", time))).toBeTruthy();
       expect(row().getByRole("img", { name: words["settings.state.red"] })).toBeTruthy();
-      expect(resumeButton(words)).not.toBeNull();
+      expect(endButton(words)).not.toBeNull();
     });
 
     it("ends the stop shown on a click, once, and shows the row as applAI then says", async () => {
@@ -383,11 +383,11 @@ describe("the Settings page", () => {
         },
       });
 
-      fireEvent.click(resumeButton() as HTMLButtonElement);
-      fireEvent.click(resumeButton() as HTMLButtonElement);
+      fireEvent.click(endButton() as HTMLButtonElement);
+      fireEvent.click(endButton() as HTMLButtonElement);
 
       expect(await row().findByRole("img", { name: fr["settings.state.green"] })).toBeTruthy();
-      expect(resumeButton()).toBeNull();
+      expect(endButton()).toBeNull();
       expect(calls.filter((call) => call.method !== "GET").map((call) => call.path)).toEqual(["/api/linkedin/stops/4/resume"]);
     });
 
@@ -397,18 +397,18 @@ describe("the Settings page", () => {
         "POST /api/linkedin/stops/4/resume": new Response("err", { status: 500 }),
       });
 
-      fireEvent.click(resumeButton() as HTMLButtonElement);
+      fireEvent.click(endButton() as HTMLButtonElement);
 
       expect((await row().findByRole("alert")).textContent).toBe(fr["services.resume.failed"]);
       expect(row().getByRole("img", { name: fr["settings.state.red"] })).toBeTruthy();
-      await vi.waitFor(() => expect(resumeButton()?.disabled).toBe(false));
+      await vi.waitFor(() => expect(endButton()?.disabled).toBe(false));
     });
 
     it("is not shown on a LinkedIn row that is red for another reason", async () => {
       await openPage("fr", servicesRoutes({ ...services, sites: [aService({ id: "alert_linkedin", state: "red", hint: "check_linkedin" })] }));
 
       expect(row().getByText(fr["settings.hint.check_linkedin"])).toBeTruthy();
-      expect(resumeButton()).toBeNull();
+      expect(endButton()).toBeNull();
     });
   });
 
