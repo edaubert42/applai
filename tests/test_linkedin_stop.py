@@ -26,7 +26,7 @@ from sqlalchemy.orm import Session
 
 from applai.app import create_app
 from applai.database import open_database
-from applai.models import Application, LinkedInStop, Offer
+from applai.models import Application, LinkedInStop, Offer, Scan
 from applai.watch.linkedin import COMMAND_VARIABLE
 
 SERVER = Path(__file__).parent / "fixtures" / "linkedin_mcp_server.py"
@@ -443,3 +443,25 @@ def test_after_the_resume_no_screen_still_says_applai_is_stopped(
     with Session(engine) as session:
         assert session.get_one(Offer, asked_id).reread_error is None
     engine.dispose()
+
+
+@pytest.mark.parametrize(
+    ("resumed", "status", "wait_s"),
+    [("after the scan", 202, None), ("during it", 202, None), ("before it", 429, 1200)],
+)
+def test_the_cooldown_of_the_last_scan_ends_with_a_resume_it_did_not_start_after(
+    data_dir: Path, app: FastAPI, server: Server, resumed: str, status: int, wait_s: int | None
+):
+    code, started = "linkedin_auth_required", datetime(2026, 11, 20, 10, 45)  # UTC
+    stop = LinkedInStop(user_id=1, code=code, stopped_at=started - timedelta(hours=1))
+    minutes = {"during it": 2, "before it": -2}.get(resumed)
+    stop.resumed_at = None if minutes is None else started + timedelta(minutes=minutes)
+    last = Scan(user_id=1, by_hand=False, started_at=started, new_offers=0)
+    last.finished_at = started + timedelta(minutes=5)
+    last.errors = [code] if minutes is None else []
+    stop_id, _ = seed_rows(data_dir, stop, last)
+
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        _resume(client, stop_id)
+        assert client.get("/api/scan").json()["manual_scan_in_s"] == wait_s
+        assert client.post("/api/scan").status_code == status

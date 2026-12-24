@@ -2,8 +2,8 @@
 
 Scanner runs one scan at a time (applai.pipeline.scan.run_scan, handed to it): at each of
 scan_times while applai serve runs, at startup when the last slot has no scan, and by hand, refused
-for COOLDOWN after a scan without errors unless forced. Every time comes from its clock: tests
-move the clock instead of waiting.
+for COOLDOWN after a scan without errors unless forced, or LinkedIn's stop ended since it started.
+Every time comes from its clock: tests move the clock instead of waiting.
 """
 
 import math
@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 
 from applai.models import LOCAL_USER_ID, Offer, OfferOrigin, Scan
 from applai.pipeline.scan import Found, scan_plain
-from applai.watch.account.linkedin_stop import without_ended
+from applai.watch.account.linkedin_stop import resumed_since, without_ended
 from applai.watch.linkedin import MAX_READS_PER_DAY, Progress, reads_today
 from applai.watch.scan import SCAN_ERRORS_LOCK, Clock, ServiceReport, local_now, utc
 
@@ -95,7 +95,7 @@ class Scanner:
             now = utc(self._clock())
             with Session(self._engine) as session:
                 if by_hand and not force:
-                    _refuse_if_too_soon(self._last(session), now)
+                    _refuse_if_too_soon(session, self._last(session), now)
                 scan = Scan(user_id=self._user_id, by_hand=by_hand, started_at=now)
                 session.add(scan)
                 session.commit()
@@ -167,7 +167,7 @@ class Scanner:
                     by_hand=last.by_hand, new_offers=last.new_offers, errors=last.errors,
                 ),
                 next_slot=min(self._slots(self._clock(), before=False), default=None),
-                manual_scan_in_s=_cooldown_left(last, utc(self._clock())),
+                manual_scan_in_s=_cooldown_left(session, last, utc(self._clock())),
                 linkedin_reads_today=reads_today(session, utc(self._clock()), self._user_id),
                 linkedin_reads_per_day=MAX_READS_PER_DAY,
                 linkedin_progress=self._linkedin,
@@ -231,16 +231,18 @@ class Scanner:
             self._services_used = (*self._services_used, service)
 
 
-def _cooldown_left(last: Scan | None, now: datetime) -> int | None:
+def _cooldown_left(session: Session, last: Scan | None, now: datetime) -> int | None:
     """The seconds before a scan by hand is allowed, as the database keeps times; none: now."""
     if last is None or last.finished_at is None or last.errors:
+        return None
+    if resumed_since(session, last.user_id, last.started_at):  # it may have left LinkedIn unread
         return None
     left = COOLDOWN - (now - last.finished_at)
     return math.ceil(left.total_seconds()) if left > timedelta(0) else None
 
 
-def _refuse_if_too_soon(last: Scan | None, now: datetime) -> None:
-    seconds_left = _cooldown_left(last, now)
+def _refuse_if_too_soon(session: Session, last: Scan | None, now: datetime) -> None:
+    seconds_left = _cooldown_left(session, last, now)
     if seconds_left is not None:
         ago = (int(COOLDOWN.total_seconds()) - seconds_left) // 60
         raise ScanRefused(

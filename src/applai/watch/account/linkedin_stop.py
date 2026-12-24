@@ -58,3 +58,11 @@ def without_ended(session: Session, user_id: int, errors: list[str]) -> list[str
     if current_stop(session, user_id):
         return errors
     return [error for error in errors if error not in WARNINGS.values()]
+
+
+def resumed_since(session: Session, user_id: int, since: datetime) -> bool:
+    """Whether the candidate ended a stop at since or later."""
+    ended = select(LinkedInStop.id).where(
+        LinkedInStop.user_id == user_id, LinkedInStop.resumed_at >= since
+    )
+    return session.scalar(ended.limit(1)) is not None
