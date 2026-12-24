@@ -246,8 +246,32 @@ def test_the_offer_language_is_counted_from_common_words(
         ("Data engineer, early stages", "CDI", "permanent"),
         ("Ingénieur en apprentissage fédéré", "CDI", "permanent"),
         ("Ingénieur apprentissage auto-supervisé", "CDI", "permanent"),
-        ("Data trainee", "CDI", "permanent"),
-        ("Stage data engineer", "FULL_TIME", "internship"),
+        ("Ingénieur apprentissage machine", "CDI", "permanent"),
+        ("Ingénieur apprentissage semi-supervisé", "CDI", "permanent"),
+        # and do elsewhere
+        ("Data engineer stage", "CDI", "internship"),
+        ("Growth - Stage", "CDI", "internship"),
+        ("Growth stage 6 mois", "CDI", "internship"),
+        ("Stage - Data engineer", "CDI", "internship"),
+        ("STAGE : Data engineer", "CDI", "internship"),
+        ("Stage data engineer", "CDI", "internship"),
+        ("Data engineer (stage)", "CDI", "internship"),
+        ("Data engineer [Stage 6 mois]", "CDI", "internship"),
+        ("Data engineer \N{EN DASH} stage de fin d'études", "CDI", "internship"),
+        ("Data engineer (F/H) en stage", "CDI", "internship"),
+        ("Stage - Ingénieur en apprentissage fédéré", "CDI", "internship"),
+        ("Apprentissage - Data engineer", "CDI", "apprenticeship"),
+        ("Data engineer (apprentissage)", "CDI", "apprenticeship"),
+        ("Data engineer en apprentissage", "CDI", "apprenticeship"),
+        ("Data engineer - Apprentissage par transfert", "CDI", "permanent"),
+        ("Data engineer (alternance ou stage)", "CDI", "permanent"),
+        ("Data trainee", "CDI", "internship"),
+        # an English title's « stage » is an internship too, and a curly apostrophe splits words
+        ("STAGE 2027 - System engineering for the development of a sensor", None, "internship"),
+        ("Stage Health and Safety", "CDI", "internship"),
+        ("Stage\N{EN DASH}Data engineer", "CDI", "internship"),
+        ("Offre d\N{RIGHT SINGLE QUOTATION MARK}alternance - Data", "CDI", "apprenticeship"),
+        ("Data", "Contrat d\N{RIGHT SINGLE QUOTATION MARK}apprentissage", "apprenticeship"),
     ],
 )
 def test_the_offer_contract_is_mapped_to_the_profile_words(
@@ -269,6 +293,26 @@ def test_the_offer_contract_is_mapped_to_the_profile_words(
         # a permanent job's team, not its contract
         ("Vous encadrez un alternant et des stagiaires.", "freelance"),
         ("Le machine learning, ou apprentissage automatique.", "freelance"),
+        ("Une culture de l'apprentissage continu, et du partage.", "freelance"),
+        ("Aidez des jeunes en apprentissage.", "freelance"),
+        ("Votre courbe d'apprentissage est rapide.", "freelance"),
+        ("Deux ans d'expérience, hors stages et alternance.", "freelance"),
+        ("Une première expérience en stage ou en alternance.", "freelance"),
+        ("Our student and intern programs, our client management.", "freelance"),
+        ("These questions will be discussed on stage.", "freelance"),
+        ("Mes étudiants cherchent leur stage de fin d'études.", "freelance"),
+        ("This is a permanent contract, and you will own every stage of the work.", "permanent"),
+        # but the job's own
+        ("Un stage conventionné de 4 à 6 mois.", "internship"),
+        ("Durant ce stage, vous construirez des pipelines.", "internship"),
+        ("A 6-month internship in the data team.", "internship"),
+        ("During this internship, you will build pipelines.", "internship"),
+        ("Contrat d\N{RIGHT SINGLE QUOTATION MARK}apprentissage, à Paris.", "apprenticeship"),
+        ("Contrat en alternance, à Paris.", "apprenticeship"),
+        ("Une alternance de 12 mois, à Paris.", "apprenticeship"),
+        ("Stage de 6 mois, possibilité de CDI.", "freelance"),
+        ("Sur site Stagiaire / Alternant. CDI selon performance.", "internship"),  # LinkedIn's
+        ("Poste en CDI.", "permanent"),
         # « stage » is no internship in an English text
         (
             "Join us at an exciting stage of growth, where your ideas and the work of the team "

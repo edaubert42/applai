@@ -27,45 +27,75 @@ _TITLE_WORDS = _CONTRACTS | {
     **dict.fromkeys(_INTERNS.split(), "internship"),
     **dict.fromkeys([*_APPRENTICES.split(), "work study"], "apprenticeship"),
 }
-# These mean something else too (« Series B stage », « apprentissage fédéré »): a title's only words
-# for a contract, they do not win over the source's.
-_UNSURE = {"stage", "stages", "apprentissage", "trainee", "trainees"}
-_SURE_WORDS = {word: named for word, named in _TITLE_WORDS.items() if word not in _UNSURE}
-# Folded phrases whose words name no contract.
+# Folded phrases whose words name no contract: a company's stage, a permanent job's trainee,
+# machine learning.
 _NO_CONTRACT = re.compile(
-    r"\b(?:(?:early|late|mid|growth|seed|multi) stage|(?:graduate|management) trainee"
-    r"|apprentissage (?:automatique|profond|supervise|par renforcement|statistique))\b"
+    r"\b(?:(?:early|late|later|mid|growth|seed|series [a-f]|clinical|multi) stages?(?! de | \d)"
+    r"|(?:graduate|management) trainees?|apprentissage (?:automatique|profond|machine|federe"
+    r"|statistique|continu|par|(?:(?:auto|semi|non) )?supervise))\b"
 )
+# The folded phrases by which a description names the job's own traineeship. The words alone are
+# in permanent jobs' too: « culture de l'apprentissage », « hors stages et alternance ».
+_DESCRIBED = {
+    "internship": re.compile(
+        r"\b(?:stage (?:\w+ )?(?:de |d une duree de )?(?:\d+|six) (?:(?:a |ou |\d+ )+)?mois"
+        r"|ce stage|\d+ months? internship|this internship)\b"
+    ),
+    "apprenticeship": re.compile(
+        r"\b(?:contrat (?:d |en )(?:apprentissage|alternance)|contrat (?:de professionnalisation"
+        r"|pro)|alternance (?:de |d une duree de )?\d+|cette alternance|this apprenticeship)\b"
+    ),
+}
+# LinkedIn's label for a traineeship of either kind, in a page read with its description.
+_LINKEDIN_TRAINEE = "stagiaire alternant"
+# What separates a title's parts: « Growth - Stage » is an internship, « growth-stage » is not.
+_PARTS = re.compile(r"\s-|-\s|[\N{EN DASH}\N{EM DASH}()\[\]|:/,]")
 # Workday's abbreviation for stage opens a title: « STG » then a hyphen or an en dash.
 _STG_TITLE = re.compile(r"^\s*STG\s*[-\N{EN DASH}]\s", re.IGNORECASE)
 
 
+def _folded(text: str) -> str:
+    """fold drops a curly apostrophe, and would read « d'alternance » as one word."""
+    return fold(text.replace("\N{RIGHT SINGLE QUOTATION MARK}", " "))
+
+
 def _named_in(text: str, words: Mapping[str, str]) -> list[str]:
-    """The contracts a text names, each once, in the order of words. « stage » names none
-    in an English text (« an exciting stage of growth »)."""
-    folded = f" {_NO_CONTRACT.sub(' ', fold(text))} "
-    found = {k: w for k, w in words.items() if f" {k} " in folded}
-    if "stage" in found and reads_english(text):  # asked last: it reads the whole text again
-        del found["stage"]
-    return list(dict.fromkeys(found.values()))
+    """The contracts a text names, each once, in the order of words."""
+    folded = f" {' | '.join(map(_folded, _PARTS.split(text)))} "
+    folded = _NO_CONTRACT.sub(" ", folded)
+    return list(dict.fromkeys(named for word, named in words.items() if f" {word} " in folded))
+
+
+def _described(description: str) -> list[str]:
+    """The contracts a description names: LinkedIn's label, else a permanent or fixed-term one by
+    its word, next to no word for a traineeship; else a traineeship by one of _DESCRIBED's phrases.
+    « stage » is no such word in an English text (« at every stage of the process »)."""
+    folded = _folded(description)
+    if _LINKEDIN_TRAINEE in folded:
+        return ["internship"]
+    named = _named_in(description, _CONTRACTS)
+    if "internship" in named and reads_english(description):
+        named = _named_in(description, {k: v for k, v in _CONTRACTS.items() if k != "stage"})
+    if not {"permanent", "fixed_term"}.isdisjoint(named):
+        return named
+    return [contract for contract, phrase in _DESCRIBED.items() if phrase.search(folded)]
 
 
 def contracts_named(title: str, contract: str | None, description: str | None) -> Iterator[str]:
-    """The traineeship the title surely names, and only that (a board can call an « Intern »'s
+    """The traineeship the title names when it names only that (a board can call an « Intern »'s
     contract « CDI »; « STG - » is an internship), then the contract the offer's own text names
     when it names only one (a board's « Full-time job / Internship / Apprenticeship » names none),
     then the title's first, then the one its description names when it names only one."""
-    title = _STG_TITLE.sub("internship ", title)
-    titled = _named_in(title, _TITLE_WORDS)
-    if titled == _named_in(title, _SURE_WORDS) and len(titled) == 1 and titled[0] in TRAINEESHIPS:
+    titled = _named_in(_STG_TITLE.sub("internship ", title), _TITLE_WORDS)
+    if len(titled) == 1 and titled[0] in TRAINEESHIPS:
         yield titled[0]
     own = _named_in(contract or "", _TITLE_WORDS)
     if len(own) == 1:
         yield own[0]
     yield from titled[:1]
-    named = _named_in(description or "", _CONTRACTS)
-    if len(named) == 1:
-        yield named[0]
+    described = _described(description or "")
+    if len(described) == 1:
+        yield described[0]
 
 
 def offer_contract_type(
