@@ -1,10 +1,13 @@
 """The full text and the logo of each offer the first screening kept, read from its page.
 
 describe_offers() reads the page of each offer applAI found that is still new; what a page says
-is read by applai.watch.page.content. The description always comes from the page; the rest only
+is read by applai.watch.page.content. The description comes from the page; the rest only
 fills what the offer lacks, since screening judged the alert's location and contract. The offer
 then moves new → described. A page that fails records its error on the offer, which stays new
 and is read again on the next run.
+When the page of an offer on an ATS of applai.watch.ats_api has no JobPosting, that API is asked
+too (read_whole): the longer text is the description, and the API's alone when the page fails
+(but not removed) or has no text. An API that fails records why on the offer.
 A LesJeudis offer is closed when its API says its status is not active (the page is drawn by
 script) and removed when it answers 404; its description still comes from the page.
 An ATS offer whose page redirects to an address that is no offer (its company's list of offers,
@@ -33,9 +36,11 @@ from sqlalchemy import ColumnElement, or_, select
 from sqlalchemy.orm import Session
 
 from applai.models import LOCAL_USER_ID, Offer, OfferOrigin, OfferState
+from applai.models.base import utc_now
 from applai.orchestrator import Actor, move
 from applai.watch.aside import CLOSED, set_aside
 from applai.watch.ats import ats_offer, workday_brand, workday_company
+from applai.watch.ats_api import AtsApi, ats_api
 from applai.watch.page.content import Details, is_consent_wall, read_page
 from applai.watch.page.logos import LOGOS_DIR, offer_logo
 
@@ -144,7 +149,7 @@ def describe_offer(
     """
     target = url or offer.url
     try:
-        base, details = _read(http, target) if html is None else _parse(target, html)
+        base, details, api_error = read_whole(http, target, html)
         if refuse_sign_in and details.sign_in:  # only a by-hand URL: a scan's pages stay as read
             raise PageError("a sign-in page, not the offer")
     except PageError as error:
@@ -162,16 +167,24 @@ def describe_offer(
             setattr(offer, name, getattr(details, name))
     offer.company = offer.company or workday_company(target)  # when the page names none
     offer.logo = offer_logo(http, offer.company, base, details, data_dir / LOGOS_DIR)
-    offer.detail_error, offer.page_failures = None, 0
+    offer.page_failures = 0
     if details.closed:  # a closed offer never reaches Triage
         set_aside(session, offer, CLOSED)
     else:
         move(session, offer, OfferState.DESCRIBED, Actor.WATCH)
+    record_read(offer, api_error)  # after the move: its source shows an error newer than the read
 
 
-def page_answered(status: int) -> str:
-    """The error of a page that answered an HTTP error status."""
-    return f"the page answered HTTP {status}"
+def record_read(offer: Offer, api_error: str | None) -> None:
+    """After a page read: keep why the ATS's API did not give the text, or clear the last error."""
+    offer.detail_error = api_error
+    if api_error:
+        offer.detail_failed_at = utc_now()
+
+
+def page_answered(status: int, what: str = "the page") -> str:
+    """The error of a page (or what else) that answered an HTTP error status."""
+    return f"{what} answered HTTP {status}"
 
 
 def offer_removed(error: str | None) -> bool:
@@ -184,9 +197,45 @@ def read_details(http: httpx2.Client, url: str) -> Details:
     return _read(http, url)[1]
 
 
-def read_description(http: httpx2.Client, url: str) -> str:
-    """The text of the page at url, or PageError; the caller's offer is not touched."""
-    return read_details(http, url).description
+def read_whole(
+    http: httpx2.Client, url: str, html: str | None = None
+) -> tuple[str, Details, str | None]:
+    """The page at url, or html when given, with the text of its ATS's API when the page lacks it.
+
+    Gives the page's address (empty when it gave nothing), what it says, and why the API did not
+    give the text. PageError, the page's, when neither gives any.
+    """
+    api = ats_api(url)
+    try:
+        base, details = _read(http, url) if html is None else _parse(url, html)
+    except PageError as error:
+        if api is None or offer_removed(str(error)):
+            raise
+        try:
+            return "", _from_api(http, api), None
+        except PageError:
+            raise error from None
+    if api is None or details.posting or details.closed:
+        return base, details, None
+    try:
+        found = _from_api(http, api)
+    except PageError as error:
+        return base, details, str(error)
+    longer = max(details.description, found.description, key=len)
+    return base, replace(details, description=longer), None
+
+
+def _from_api(http: httpx2.Client, api: AtsApi) -> Details:
+    """The offer's text and title from its ATS's API, else PageError saying why."""
+    name = "the offer's API"
+    body = _fetch(http, api.url, name).text
+    try:
+        text, title = api.read(body)
+    except ValueError:
+        raise PageError(f"{name} gave no JSON") from None
+    if not text:
+        raise PageError(f"{name} gave no text")
+    return Details(text, title=title)
 
 
 def lesjeudis_api_url(url: str) -> str | None:
@@ -229,16 +278,16 @@ def _read(http: httpx2.Client, url: str) -> tuple[str, Details]:
     return base, details
 
 
-def _fetch(http: httpx2.Client, url: str) -> httpx2.Response:
+def _fetch(http: httpx2.Client, url: str, what: str = "the page") -> httpx2.Response:
     try:
         response = http.get(url)
         response.raise_for_status()
     except httpx2.HTTPStatusError as error:
-        raise PageError(page_answered(error.response.status_code)) from None
+        raise PageError(page_answered(error.response.status_code, what)) from None
     except httpx2.TimeoutException:
-        raise PageError("the page did not answer in time") from None
+        raise PageError(f"{what} did not answer in time") from None
     except httpx2.HTTPError as error:  # a message may hold the URL, which may hold a token
-        raise PageError(f"the page could not be read: {type(error).__name__}") from None
+        raise PageError(f"{what} could not be read: {type(error).__name__}") from None
     return response
 
 
