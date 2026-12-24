@@ -3,7 +3,7 @@ and the real database; only LinkedIn's answers are fixtures."""
 
 import threading
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -33,8 +33,10 @@ EMPTY = '<html><body><section class="no-results"><h1>Aucun résultat</h1></secti
 # The « no-results » block of a page that says it has offers, but whose cards are not read.
 NEW_LAYOUT = f'<span class="results-context-header__job-count">1,000+</span>{EMPTY}'
 SIGN_IN = "<html><body><form><h1>Sign in</h1></form></body></html>"
+AUTHWALL = httpx2.Response(302, headers={"Location": "https://www.linkedin.com/authwall"})
 
 type Answer = httpx2.Response | Exception
+type Tick = Callable[..., None]
 
 
 def _card(job: int | str, title: str = "AI Engineer", company: str = "Pivoine Analytics") -> str:
@@ -52,14 +54,14 @@ def _page(*cards: str) -> httpx2.Response:
     return httpx2.Response(200, text=f"<html><body><ul>{''.join(cards)}</ul></body></html>")
 
 
-def _write_profile(directory: Path, *searches: list[str], place: str | None = "Paris",
-                   words: list[str] | None = None) -> None:  # fmt: skip
+def _write_profile(
+    directory: Path, *searches: list[str], place: str | None = "Paris", words: Sequence[str] = ()
+) -> None:
     profile = yaml.safe_load(profile_without_cv_sources())
     profile["targets"]["linkedin_searches"] = list(searches)
     if place is not None:
         profile["targets"]["linkedin_place"] = place
-    if words is not None:
-        profile["triage"]["linkedin_title_words"] = words
+    profile["triage"]["linkedin_title_words"] = list(words)
     (directory / "profile.yaml").write_text(yaml.safe_dump(profile, allow_unicode=True))
 
 
@@ -69,10 +71,8 @@ class LinkedIn:
     def __init__(self) -> None:
         self.answers: list[Answer] = []
         self.requests: list[httpx2.Request] = []
-        client = httpx2.Client(
-            transport=httpx2.MockTransport(self), headers={"User-Agent": "applAI/test"},
-            follow_redirects=True,
-        )  # fmt: skip
+        agent, network = {"User-Agent": "applAI/test"}, httpx2.MockTransport(self)
+        client = httpx2.Client(transport=network, headers=agent, follow_redirects=True)
         self.watch = Watch(http=client, runner=AgentRunner(FakeBackend([])), ms_client_id=None)
 
     def __call__(self, request: httpx2.Request) -> httpx2.Response:
@@ -118,7 +118,7 @@ def _app(data_dir: Path, linkedin: LinkedIn, clock: Clock, demo: bool = False) -
 
 
 @pytest.fixture
-def tick(engine: Engine, data_dir: Path, linkedin: LinkedIn, clock: Clock) -> Callable[..., None]:
+def tick(engine: Engine, data_dir: Path, linkedin: LinkedIn, clock: Clock) -> Tick:
     """What applAI's schedule runs, minutes later; it keeps nothing in memory, as if restarted."""
 
     def run(minutes: float = 0) -> None:
@@ -167,41 +167,39 @@ def test_a_search_with_no_words_is_refused_as_it_would_find_every_offer(
 
 @pytest.mark.parametrize(("searches", "place"), [([], "Paris"), ([AI], None), ([AI], " ")])
 def test_without_searches_or_a_place_nothing_is_requested(
-    data_dir: Path, linkedin: LinkedIn, tick: Callable[..., None], searches: list[list[str]],
-    place: str | None,
-):  # fmt: skip
+    data_dir: Path, linkedin: LinkedIn, tick: Tick, searches: list[list[str]], place: str | None
+):
     _write_profile(data_dir, *searches, place=place)
     tick()
     assert linkedin.requests == []
 
 
 def test_a_page_adds_each_unknown_offer_whose_title_holds_a_word_and_screens_it(
-    data_dir: Path, engine: Engine, linkedin: LinkedIn, tick: Callable[..., None]
+    data_dir: Path, engine: Engine, linkedin: LinkedIn, tick: Tick
 ):
     _write_profile(data_dir, AI, words=["AI", "machine learning"])
     excluded = load_profile(data_dir).triage.exclude_title_words[0]
-    linkedin.answers = [_page(
+    page = _page(
         _card(4100000001, "Applied AI Engineer &amp; Builder", "Givre Énergie"),
         _card(4100000002, "Maintenance engineer"),  # « ai » inside a word is not the word
         _card(4100000003, f"AI {excluded}"),
         _card(4100000004, "Ingénieur Machine-Learning (H/F)"),
         _card(4100000005, ""),
-    )]  # fmt: skip
+    )
+    linkedin.answers = [page]
 
     tick()
     tick(60)
 
     first, second = linkedin.requests
     assert str(first.url.copy_with(query=None)) == "https://www.linkedin.com/jobs/search"
-    assert dict(first.url.params) == {
-        "keywords": AI_QUERY, "location": "Paris", "distance": "25", "f_TPR": "r86400"
-    }  # fmt: skip
+    around = {"location": "Paris", "distance": "25"}
+    assert dict(first.url.params) == {"keywords": AI_QUERY, "f_TPR": "r86400", **around}
     assert first.headers["User-Agent"] == "applAI/test"
     assert "Cookie" not in second.headers  # LinkedIn's own, which the client keeps
     found = _offers(engine)
-    assert [(url, state) for url, _, _, state in found] == [
-        (_view(4100000001), "new"), (_view(4100000003), "screened_out"), (_view(4100000004), "new")
-    ]  # fmt: skip
+    assert [url for url, *_ in found] == [_view(4100000000 + n) for n in (1, 3, 4)]
+    assert [state for *_, state in found] == ["new", "screened_out", "new"]
     assert found[0][1:3] == ("Applied AI Engineer & Builder", "Givre Énergie")
     with Session(engine) as session:
         offer = session.scalars(select(Offer)).first()
@@ -209,19 +207,21 @@ def test_a_page_adds_each_unknown_offer_whose_title_holds_a_word_and_screens_it(
 
 
 def test_without_words_every_title_is_kept_but_no_offer_already_known(
-    data_dir: Path, engine: Engine, linkedin: LinkedIn, tick: Callable[..., None]
+    data_dir: Path, engine: Engine, linkedin: LinkedIn, tick: Tick
 ):
-    known = ["comm/jobs/view/4100000001/", "jobs/view/ai-engineer-at-x-4100000002?trk=y"]
-    seed_rows(data_dir, *(
-        Offer(user_id=1, url=f"https://www.linkedin.com/{path}", title="Read", company="")
-        for path in known
-    ), Offer(user_id=1, url="https://jobs.example.org/3", title="AI Engineer (H/F)",
-             company="GIVRE Énergie"))  # fmt: skip
-    linkedin.answers = [_page(
-        _card(4100000001, company="A"), _card(4100000002, company="B"),
+    known = [
+        ("https://www.linkedin.com/comm/jobs/view/4100000001/", "Read", ""),
+        ("https://fr.linkedin.com/jobs/view/ai-engineer-at-x-4100000002?trk=y", "Read", ""),
+        ("https://jobs.example.org/3", "AI Engineer (H/F)", "GIVRE Énergie"),
+    ]
+    seed_rows(data_dir, *(Offer(user_id=1, url=u, title=t, company=c) for u, t, c in known))
+    page = _page(
+        _card(4100000001, company="A"),
+        _card(4100000002, company="B"),
         _card(4100000003, company="Givre Énergie"),  # published again under another id
-        _card(4100000004, "Florist"), _card(4100000004, "Florist"),
-    )]  # fmt: skip
+        *[_card(4100000004, "Florist")] * 2,
+    )
+    linkedin.answers = [page]
 
     tick()
 
@@ -229,7 +229,7 @@ def test_without_words_every_title_is_kept_but_no_offer_already_known(
 
 
 def test_one_request_in_20_minutes_and_the_same_search_once_an_hour(
-    data_dir: Path, linkedin: LinkedIn, tick: Callable[..., None]
+    data_dir: Path, linkedin: LinkedIn, tick: Tick
 ):
     _write_profile(data_dir, AI, DATA, AI)
     for minutes in (0, 19, 1, 20, 19, 1, 20):  # at 0, 19, 20, 40, 59, 60 and 80
@@ -240,19 +240,18 @@ def test_one_request_in_20_minutes_and_the_same_search_once_an_hour(
 
 
 @pytest.mark.parametrize(
-    ("day", "hour", "minute", "requests"),
-    [(20, 7, 59, 0), (20, 8, 0, 1), (20, 19, 59, 1), (20, 20, 0, 0), (21, 12, 0, 0)],
+    ("at", "requests"),
+    [((20, 7, 59), 0), ((20, 8, 0), 1), ((20, 19, 59), 1), ((20, 20, 0), 0), ((21, 12, 0), 0)],
 )
 def test_it_searches_from_8_to_20_on_weekdays(
-    linkedin: LinkedIn, clock: Clock, tick: Callable[..., None], day: int, hour: int, minute: int,
-    requests: int,
-):  # fmt: skip
-    clock.now = datetime(2026, 11, day, hour, minute, tzinfo=PARIS)
+    linkedin: LinkedIn, clock: Clock, tick: Tick, at: tuple[int, int, int], requests: int
+):
+    clock.now = datetime(2026, 11, *at, tzinfo=PARIS)
     tick()
     assert len(linkedin.requests) == requests
 
 
-def test_two_ticks_at_once_make_one_request(linkedin: LinkedIn, tick: Callable[..., None]):
+def test_two_ticks_at_once_make_one_request(linkedin: LinkedIn, tick: Tick):
     start = threading.Barrier(2)
     ticks = [threading.Thread(target=lambda: (start.wait(5), tick())) for _ in range(2)]
     for thread in ticks:
@@ -263,7 +262,7 @@ def test_two_ticks_at_once_make_one_request(linkedin: LinkedIn, tick: Callable[.
 
 
 def test_the_period_covers_the_time_since_the_search_was_last_read(
-    linkedin: LinkedIn, clock: Clock, tick: Callable[..., None]
+    linkedin: LinkedIn, clock: Clock, tick: Tick
 ):
     empty = httpx2.Response(200, text=EMPTY)
     linkedin.answers = [empty, _page(_card(1)), _page(_card(1)), httpx2.Response(429)]
@@ -275,9 +274,8 @@ def test_the_period_covers_the_time_since_the_search_was_last_read(
     clock.now = datetime(2026, 11, 23, 8, 0, tzinfo=PARIS)
     tick()  # Monday
 
-    assert [period for _, period in linkedin.asked()] == [
-        "r86400", "r7200", "r10800", "r7200", "r10800", "r86400"
-    ]  # fmt: skip
+    hours = [int(period.removeprefix("r")) / 3600 for _, period in linkedin.asked()]
+    assert hours == [24, 2, 3, 2, 3, 24]
 
 
 @pytest.mark.parametrize(
@@ -287,18 +285,22 @@ def test_the_period_covers_the_time_since_the_search_was_last_read(
         (httpx2.Response(999), "linkedin_search_refused:999:12:00"),
         (httpx2.ReadTimeout("slow"), "linkedin_search_not_loaded:12:00"),
         (httpx2.ConnectError("offline"), "linkedin_search_not_loaded:12:00"),
-        (httpx2.Response(302, headers={"Location": "https://www.linkedin.com/authwall"}),
-         "linkedin_search_no_list:12:00"),
+        (AUTHWALL, "linkedin_search_no_list:12:00"),
         (httpx2.Response(200, text=SIGN_IN), "linkedin_search_no_list:12:00"),
         (httpx2.Response(200, text=NEW_LAYOUT), "linkedin_search_no_list:12:00"),
         (_page(_card(4100000001, title="")), "linkedin_search_no_list:12:00"),
     ],
     ids=["429", "999", "timeout", "offline", "authwall", "sign-in", "new-layout", "no-title"],
-)  # fmt: skip
+)
 def test_a_failed_search_is_told_waits_an_hour_and_is_read_again(
-    data_dir: Path, engine: Engine, linkedin: LinkedIn, client: TestClient,
-    tick: Callable[..., None], answer: Answer, code: str,
-):  # fmt: skip
+    data_dir: Path,
+    engine: Engine,
+    linkedin: LinkedIn,
+    client: TestClient,
+    tick: Tick,
+    answer: Answer,
+    code: str,
+):
     _write_profile(data_dir, AI, DATA)
     linkedin.answers = [answer]
 
@@ -320,7 +322,7 @@ def test_a_failed_search_is_told_waits_an_hour_and_is_read_again(
 
 
 def test_a_full_page_adds_its_offers_and_says_to_split_the_search_until_a_page_is_not_full(
-    engine: Engine, linkedin: LinkedIn, client: TestClient, tick: Callable[..., None]
+    engine: Engine, linkedin: LinkedIn, client: TestClient, tick: Tick
 ):
     cards = [_card(4100000000 + n, company=f"Maison {n}") for n in range(60)]
     linkedin.answers = [_page(*cards), httpx2.Response(429), _page(*cards), _page(*cards[:59])]
@@ -344,7 +346,7 @@ def test_a_full_page_adds_its_offers_and_says_to_split_the_search_until_a_page_i
     "html", [EMPTY, '<span class="results-context-header__job-count"> 0 </span>']
 )
 def test_a_search_with_no_result_is_read_without_error(
-    engine: Engine, linkedin: LinkedIn, client: TestClient, tick: Callable[..., None], html: str
+    engine: Engine, linkedin: LinkedIn, client: TestClient, tick: Tick, html: str
 ):
     linkedin.answers = [httpx2.Response(200, text=html)]
     tick()
@@ -365,7 +367,7 @@ class HeldMailbox(FakeMicrosoft):
 
 
 def test_a_search_during_a_scan_adds_their_common_offer_once_and_no_error_is_lost(
-    data_dir: Path, engine: Engine, linkedin: LinkedIn, clock: Clock, tick: Callable[..., None]
+    data_dir: Path, engine: Engine, linkedin: LinkedIn, clock: Clock, tick: Tick
 ):
     linkedin.answers = [
         _page(_card("0000977062", "IA Engineer", "Vistelle"), _card(4100000009, company="Cèdre")),
