@@ -382,9 +382,14 @@ def test_while_stopped_the_extension_is_given_no_linkedin_page(
 
 @pytest.mark.parametrize("slow", ["scan", "read_alone"])
 def test_a_stop_kept_while_a_server_starts_is_seen_before_the_call(
-    data_dir: Path, app: FastAPI, server: Server, clock: Clock, tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch, slow: str,
-):  # fmt: skip
+    data_dir: Path,
+    app: FastAPI,
+    server: Server,
+    clock: Clock,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    slow: str,
+):
     jobs: dict[str, Any] = {"_4000000001": {}, "_4000000002": {}}
     warned = SECOND if slow == "scan" else FIRST
     jobs[f"_{warned}"] = {"_error_code": "rate_limited"}
