@@ -1,12 +1,17 @@
 """Offers triaged before their page's fields were read are triaged again (applai retriage).
 
-Every offer still triaged or later has its page read again over HTTP (details.read_details)
-and goes through triage.retriage_offer with that text: it keeps its state and gets a new card.
+Every offer still triaged or later has its page read again over HTTP (details.read_whole, its
+ATS's API included) and goes through triage.retriage_offer with that text: it keeps its state and
+gets a new card.
 A page that says the offer is closed sets it aside instead, with rule `closed` (offers.closed).
 The candidate's decisions are never touched: an accepted or declined offer is not read, nor
 is an old-workflow offer (read only). An offer whose page only the extension or the LinkedIn
 reader reads is skipped, without a request. A page or a run that fails is counted as failed
-with its error, and the command goes on with the next offer.
+with its error, and the command goes on with the next offer. So is one whose ATS's API failed
+and whose page's text is shorter than the stored one, which is kept.
+
+applai retriage --short-text does the same for the offers whose stored text is under SHORT_TEXT
+characters, and triages again only those whose text got longer.
 
 applai retriage --missing-contract triages again, from its stored text and with no page read,
 each of these offers whose contract is empty, LinkedIn's included, so Triage reads the
@@ -23,7 +28,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
 import httpx2
-from sqlalchemy import ColumnElement, Engine, and_, select
+from sqlalchemy import ColumnElement, Engine, and_, func, select
 from sqlalchemy.orm import Session
 
 from applai.agents import AgentRunner
@@ -32,8 +37,16 @@ from applai.models import LOCAL_USER_ID, AgentRun, Offer, OfferOrigin, OfferStat
 from applai.offers.closed import set_closed
 from applai.offers.triage import CARD_VERSION, retriage_offer
 from applai.profile import Profile
-from applai.watch.details import on_linkedin, read_by_extension, read_details
+from applai.watch.details import (
+    PageError,
+    on_linkedin,
+    read_by_extension,
+    read_whole,
+    record_read,
+)
 from applai.watch.notion import applied_statuses
+
+SHORT_TEXT = 1000  # characters: a stored text under it may not be the whole ad
 
 
 @dataclass
@@ -47,21 +60,38 @@ class Retriaging:
 
 
 def retriage_offers(
-    engine: Engine, http: httpx2.Client, runner: AgentRunner, profile: Profile
+    engine: Engine,
+    http: httpx2.Client,
+    runner: AgentRunner,
+    profile: Profile,
+    short_only: bool = False,
 ) -> Retriaging:
-    """Read again the page of every triaged or later offer and triage it again."""
+    """Read again the page of every triaged or later offer and triage it again; short_only:
+    only of those with a short text, triaged again when it got longer."""
     retriaging = Retriaging()
-    for offer_id, url in _retriageable(engine):
+    short = func.coalesce(func.length(Offer.description), 0) < SHORT_TEXT
+    for offer_id, url in _retriageable(engine, *([short] if short_only else [])):
         if on_linkedin(url) or read_by_extension(url):
             retriaging.skipped += 1
             continue
         try:
-            details = read_details(http, url)
-            if details.closed:  # set aside, not triaged again
+            _, page, api_error = read_whole(http, url)
+            with Session(engine) as session, session.begin():
+                offer = session.get_one(Offer, offer_id)
+                record_read(offer, api_error)
+                gain = len(page.description) - len(offer.description or "")
+            if page.closed:  # set aside, not triaged again
                 _close(engine, offer_id)
                 retriaging.closed += 1
                 continue
-            triage = retriage_offer(runner, engine, offer_id, details.description, profile)
+            if api_error and (gain < 0 or (short_only and gain == 0)):
+                raise PageError(api_error)  # the stored text may be the API's: it stays
+            if short_only and gain <= 0:
+                retriaging.skipped += 1
+                continue
+            triage = retriage_offer(
+                runner, engine, offer_id, page.description, profile, longer=short_only
+            )
         except Exception as error:  # one offer's failure never stops the others
             _failed(retriaging, offer_id, error)
             continue

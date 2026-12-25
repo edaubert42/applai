@@ -400,6 +400,7 @@ def retriage_offer(
     profile: Profile,
     *,
     new_card: bool = False,
+    longer: bool = False,
 ) -> Triage:
     """Run the Triage agent again on a triaged or later offer with a text read later, or
     with its stored text when description is None.
@@ -410,7 +411,8 @@ def retriage_offer(
     and its triages row, which gets the new run's id and CARD_VERSION. A run that fails
     raises its AgentError and nothing changes. So does an offer the candidate decided on
     meanwhile, or whose stored text changed meanwhile, and, with new_card, an offer another
-    run gave the new card meanwhile: the card that run wrote stays. A text read later ends
+    run gave the new card meanwhile: the card that run wrote stays. With longer, so does an
+    offer whose stored text is now at least as long as description. A text read later ends
     the offer's read-again request (applai.offers.reread); its stored text leaves the request and
     the page's failures as they are.
     """
@@ -434,6 +436,8 @@ def retriage_offer(
         _check_retriageable(offer)
         if description is None and offer.description != stored:
             raise TriageError(f"offer {offer_id}: its text changed while Triage read it")
+        if longer and len(offer.description or "") >= len(text):
+            raise TriageError(f"offer {offer_id}: another run gave it a longer text meanwhile")
         triage = session.scalars(select(Triage).where(Triage.offer_id == offer_id)).one()
         if new_card and triage.card_version >= CARD_VERSION:
             raise TriageError(f"offer {offer_id}: another run gave it the new card meanwhile")

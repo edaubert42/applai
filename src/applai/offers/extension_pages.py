@@ -171,7 +171,15 @@ def failed(state: State, offer_id: int, status: int | None) -> Later | None:
             state, offer_id, lambda s, o, now: closed.failed_in_browser(s, o, error, now)
         )
         return None
-    return _receive(state, offer_id, lambda s, o, _w, _p: _failed(s, o, error, clock()))
+
+    def read(session: Session, offer: Offer, watch: Watch, _profile: Profile) -> bool:
+        if not details.offer_removed(error):
+            with suppress(PageError):  # no page: only the offer's ATS API can give its text
+                describe_offer(session, offer, state.data_dir, watch.http, html="")
+                return True
+        return _failed(session, offer, error, clock())
+
+    return _receive(state, offer_id, read)
 
 
 def _receive(

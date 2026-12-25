@@ -23,6 +23,7 @@ from applai.orchestrator import ENDED_STATES, TransitionError
 from applai.watch.aside import CLOSED, set_aside
 from applai.watch.details import (
     PageError,
+    api_failed,
     offer_removed,
     on_linkedin,
     read_by_extension,
@@ -77,8 +78,14 @@ def _read(session: Session, offer: Offer, http: httpx2.Client, now: datetime) ->
         offer.detail_error = str(error)
         offer.detail_failed_at = now
         raise
-    offer.detail_error, offer.closed_checked_at = None, now
+    _checked(offer, details.closed, now)
     return details.closed
+
+
+def _checked(offer: Offer, closed: bool, now: datetime) -> None:
+    if closed or not api_failed(offer.detail_error):
+        offer.detail_error = None
+    offer.closed_checked_at = now
 
 
 def in_browser(url: str) -> bool:
@@ -95,8 +102,8 @@ def due_in_browser(
 
 def read_in_browser(session: Session, offer: Offer, html: str, now: datetime) -> bool:
     """Record a page the extension sent; whether it says the offer is closed. Does not commit."""
-    offer.detail_error, offer.closed_checked_at = None, now
     closed = read_page(html).closed
+    _checked(offer, closed, now)
     if closed:
         set_closed(session, offer, now)
     return closed

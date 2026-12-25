@@ -108,6 +108,11 @@ def main(
         action="store_true",
         help="triage again, from their stored text with no page read, those on an old card",
     )
+    retriage.add_argument(
+        "--short-text",
+        action="store_true",
+        help="read again only those with a text under 1,000 characters; triage the longer ones",
+    )
     check = commands.add_parser("check", help="review files made outside applAI before the send")
     sent = commands.add_parser("sent", help="keep what was sent outside applAI, once checked")
     for files in (check, sent):
@@ -134,7 +139,7 @@ def main(
             return
         if arguments.command == "retriage":
             with watch_client() if http is None else nullcontext(http) as client:
-                _retriage(client, runner or AgentRunner(ClaudeCLI()))
+                _retriage(client, runner or AgentRunner(ClaudeCLI()), arguments.short_text)
             return
         if arguments.command == "check":
             _check(runner or AgentRunner(ClaudeCLI()), arguments)
@@ -187,11 +192,11 @@ def _sent(offer_url: str, cv: Path, letter: Path | None, answers: Path | None) -
     print(folder)
 
 
-def _retriage(http: httpx2.Client, runner: AgentRunner) -> None:
+def _retriage(http: httpx2.Client, runner: AgentRunner, short_only: bool) -> None:
     profile = load_profile()
     engine = open_database()
     try:
-        done = retriage_offers(engine, http, runner, profile)
+        done = retriage_offers(engine, http, runner, profile, short_only)
     finally:
         engine.dispose()
     for error in done.errors:

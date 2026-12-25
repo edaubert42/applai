@@ -493,6 +493,8 @@
   "settings.hint.linkedin_account_restricted": "LinkedIn restricted your account: applAI stopped using it. Follow LinkedIn’s instructions on linkedin.com, then click “Resume”.",
   "settings.hint.linkedin_auth_required": "LinkedIn asked for a sign-in or an identity check: applAI stopped using your account. Sign in again in the LinkedIn MCP server, then click “Resume”.",
   "settings.hint.check_offer_pages": "Check the failing offer pages or wait for the next search.",
+  "settings.hint.ats_api": "The job board’s API did not give the full ad. Run “applai retriage” to ask again for the offers in To review whose page the extension does not read; for the others, read the ad on the offer’s page.",
+  "settings.hint.ats_api_extension": "The job board’s API did not give the full ad. Read the ad on the offer’s page.",
   "settings.hint.claude_login": "Check the Claude login, API key or quota.",
   "settings.hint.invalid_citation": "A draft cited facts wrongly and was refused: draft it again.",
   "settings.hint.reconnect_chrome": "Open Chrome and reconnect Claude in Chrome.",

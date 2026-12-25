@@ -209,7 +209,7 @@ def read_google_text(
     """The full text of a Google offer, from its first allowed link that reads; else PageError.
 
     Reads the links as describe_google_offer does, LinkedIn's pacing included, and changes
-    nothing on the offer: applai.offers.reread decides what a text read later replaces.
+    only the offer's detail_error: applai.offers.reread decides what a text read later replaces.
     """
     links, _, _ = parse_google_offer(html, offer.title, offer.company, offer.location)
     allowed = order_allowed_links(links, offer.company, profile.triage.trusted_boards)
@@ -220,7 +220,9 @@ def read_google_text(
         try:
             if details.on_linkedin(url):
                 return read_linkedin_offer(session, offer, url, now)
-            return details.read_description(http, url)
+            _, page, api_error = details.read_whole(http, url)
+            details.record_read(offer, api_error)
+            return page.description
         except (details.PageError, LinkedInError) as failure:
             error = str(failure)
     raise details.PageError(error)
