@@ -38,8 +38,8 @@ _NO_CONTRACT = re.compile(
 # in permanent jobs' too: « culture de l'apprentissage », « hors stages et alternance ».
 _DESCRIBED = {
     "internship": re.compile(
-        r"\b(?:stage (?:(?:conventionne|remunere|de|d|fin|etudes?|cesure|une|duree|minimum|pour"
-        r"|ou) )*(?:\d+|six) (?:(?:a|ou|\d+) )*mois(?! d experience)|ce stage"
+        r"\b(?:stage (?:\w+ )?(?:(?:conventionne|remunere|de|d|fin|etudes?|cesure|une|duree"
+        r"|minimum|pour|ou) )*(?:\d+|six) (?:(?:a|ou|\d+) )*mois(?! d experience)|ce stage"
         r"|\d+ months? internship|this internship)\b"
     ),
     "apprenticeship": re.compile(
@@ -69,18 +69,20 @@ def _named_in(text: str, words: Mapping[str, str]) -> list[str]:
 
 
 def _described(description: str) -> list[str]:
-    """The contracts a description names: LinkedIn's label, else a permanent or fixed-term one by
-    its word, next to no word for a traineeship; else a traineeship by one of _DESCRIBED's phrases.
+    """The contracts a description names: with LinkedIn's label, an internship unless _DESCRIBED's
+    phrases name only an apprenticeship; else a permanent or fixed-term one by its word, next to no
+    word for a traineeship; else a traineeship by one of these phrases.
     « stage » is no such word in an English text (« at every stage of the process »)."""
+    folded = _folded(description)
+    phrased = [contract for contract, phrase in _DESCRIBED.items() if phrase.search(folded)]
+    if _LINKEDIN_TRAINEE.search(description):
+        return phrased if phrased == ["apprenticeship"] else ["internship"]
     named = _named_in(description, _CONTRACTS)
-    if _LINKEDIN_TRAINEE.search(description):  # an internship, unless only the other is named
-        return [n for n in named if n in TRAINEESHIPS][:1] or ["internship"]
     if "internship" in named and reads_english(description):
         named = _named_in(description, {k: v for k, v in _CONTRACTS.items() if k != "stage"})
     if not {"permanent", "fixed_term"}.isdisjoint(named):
         return named
-    folded = _folded(description)
-    return [contract for contract, phrase in _DESCRIBED.items() if phrase.search(folded)]
+    return phrased
 
 
 def contracts_named(title: str, contract: str | None, description: str | None) -> Iterator[str]:
