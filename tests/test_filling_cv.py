@@ -312,6 +312,7 @@ def test_the_offer_contract_is_mapped_to_the_profile_words(
         ("Une alternance de 12 mois, à Paris.", "apprenticeship"),
         ("Contrat : Apprentissage, 12 mois.", "apprenticeship"),
         ("Un contrat d'apprentissage par l'université.", "apprenticeship"),
+        ("Contrat en apprentissage par alternance.", "apprenticeship"),
         ("Stage de 6 mois, possibilité de CDI.", "freelance"),
         ("Stage de fin d'études de 6 mois.", "internship"),
         ("Stage de fin d\N{RIGHT SINGLE QUOTATION MARK}étude de 4 à 6 mois.", "internship"),
@@ -325,6 +326,8 @@ def test_the_offer_contract_is_mapped_to_the_profile_words(
         ("Hors stage, 12 mois d'expérience.", "freelance"),
         ("Après un stage réussi, 24 mois d'expérience.", "freelance"),
         ("Startup en early stage depuis 6 mois.", "freelance"),
+        ("Une culture de l'apprentissage. 5 ans d'expérience en Python.", "freelance"),
+        ("Hors alternance, 5 ans d'expérience en Python.", "freelance"),
         ("En growth stage depuis 18 mois.", "freelance"),
         ("Après un stage, 24 mois d'expérience en Python.", "freelance"),
         # LinkedIn's label, alone on its line, and its words elsewhere
@@ -340,6 +343,15 @@ def test_the_offer_contract_is_mapped_to_the_profile_words(
         ("Stagiaire / Alternant\nPoste en apprentissage.", "apprenticeship"),
         ("Stagiaire / Alternant\nThèse en apprentissage automatique.", "internship"),
         ("Stagiaire / Alternant\nAlternance - 24 mois", "apprenticeship"),
+        ("Stagiaire / Alternant\nPremières expériences en alternance.", "internship"),
+        ("Stagiaire / Alternant\nOffres similaires\nData Analyst en alternance", "internship"),
+        # LinkedIn's page goes on after the ad, with other offers' titles
+        (
+            "Stagiaire / Alternant\nPipelines Python.\nActiver une alerte emploi pour des postes "
+            "similaires\nPlus d\N{RIGHT SINGLE QUOTATION MARK}offres d'emploi\nData en alternance",
+            "internship",
+        ),
+        ("Pipelines Python.\nOffres similaires\nContrat d'apprentissage - Data", "freelance"),
         ("Vous encadrez un stagiaire / alternant. Poste en CDI.", "permanent"),
         ("Vous encadrez un Stagiaire / Alternant. Poste en CDI.", "permanent"),
         ("Offres similaires\nStagiaire / Alternant(e) data\nLys Conseil", "freelance"),
