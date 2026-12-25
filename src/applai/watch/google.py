@@ -16,7 +16,7 @@ from applai.profile import Profile
 from applai.text import fold
 from applai.watch import details
 from applai.watch.ats import ats_offer, is_ats_host
-from applai.watch.linkedin import LinkedInError, read_linkedin_offer
+from applai.watch.linkedin import LinkedInError, LinkedInStopped, read_linkedin_offer
 from applai.watch.page.content import is_consent_wall
 
 BOARD_RULE, UNTRUSTED_ONLY = "board", "posted only on untrusted sites"
@@ -232,14 +232,17 @@ def describe_google_offer(
     session: Session, offer: Offer, html: str, profile: Profile,
     data_dir: Path, http: httpx2.Client, now: datetime,
 ) -> bool:  # fmt: skip
-    """Describe a Google offer from its allowed apply links, or screen it out / fall back."""
+    """Describe a Google offer from its allowed apply links, or screen it out / fall back.
+
+    One that LinkedIn alone could give, its account stopped, stays new and is asked for again
+    once a later scan has started (linkedin_waited_at)."""
     links, loc, contract = parse_google_offer(html, offer.title, offer.company, offer.location)
     allowed = order_allowed_links(links, offer.company, profile.triage.trusted_boards)
     if not allowed:
         move(session, offer, OfferState.SCREENED_OUT, Actor.WATCH)
         offer.screened_rule, offer.detail_error = BOARD_RULE, UNTRUSTED_ONLY
         return False
-    last_error = "no allowed link could be read"
+    last_error, stopped = "no allowed link could be read", None
     for url in allowed:
         try:
             if details.on_linkedin(url):
@@ -251,7 +254,14 @@ def describe_google_offer(
             break
         except (details.PageError, LinkedInError) as error:
             last_error = str(error)
+            if isinstance(error, LinkedInStopped):  # a second LinkedIn link is refused: the first's
+                stopped = stopped or error
     offer.location, offer.contract = offer.location or loc, offer.contract or contract
+    if offer.state == OfferState.NEW and stopped:
+        offer.linkedin_waited_at = now
+        if stopped.warned:  # else it waits with no new error
+            offer.detail_error = str(stopped)
+        return False
     if offer.state == OfferState.NEW:
         offer.detail_error = last_error
         details.describe_from_alert(session, offer)

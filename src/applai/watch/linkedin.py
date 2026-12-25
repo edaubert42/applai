@@ -14,6 +14,11 @@ Apply): call_tool() refuses every tool but get_job_details (ADR 0003). Reads are
 at most MAX_READS_PER_DAY per UTC day, at least MIN_INTERVAL apart, failed calls included;
 the run waits out the interval holding no transaction, and stops at the daily limit. An
 offer it did not reach stays new with no error, and is read on a later run.
+
+A call answered one of WARNINGS (LinkedIn limits, restricts or challenges the account) is the
+last one: the stop is kept in linkedin_stops, read again before each call by every run, and no
+server is started nor called until the candidate's « Reprendre » (account.linkedin_stop).
+Neither a restart nor a new day ends it.
 """
 
 import json
@@ -24,6 +29,7 @@ import time
 from collections.abc import AsyncGenerator, Callable, Collection, Sequence
 from contextlib import ExitStack, asynccontextmanager, closing, suppress
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from typing import Any, cast
 from urllib.parse import urlsplit
 
@@ -36,6 +42,7 @@ from sqlalchemy.orm import Session
 
 from applai.models import LOCAL_USER_ID, LinkedInRead, Offer, OfferState
 from applai.orchestrator import Actor, TransitionError, move
+from applai.watch.account.linkedin_stop import WARNINGS, current_stop, keep_stop
 from applai.watch.details import Describing, to_read
 from applai.watch.page.content import json_at
 
@@ -59,6 +66,17 @@ class LinkedInError(Exception):
     """
 
 
+class LinkedInStopped(LinkedInError):
+    """The account is not to be used until the candidate resumes; its message is the stop's code.
+
+    warned: this very call was answered the warning; else an earlier one was, and none was made.
+    """
+
+    def __init__(self, code: str, warned: bool = False) -> None:
+        super().__init__(code)
+        self.warned = warned
+
+
 class ToolRefused(Exception):
     """A call to a tool applAI never calls on the LinkedIn MCP server."""
 
@@ -68,8 +86,11 @@ class LinkedInServer:
 
     A server that fails a call, dies or does not answer in time is stopped, and started again
     on the next call: one start per call at most. Its event loop runs in a thread of its own,
-    so the caller may wait between calls holding nothing open but the server.
+    so the caller may wait between calls holding nothing open but the server. check, run before
+    each call once the server has started, stops it by raising.
     """
+
+    check: Callable[[], None] | None = None
 
     def __init__(self, command: str, timeout: float = TIMEOUT) -> None:
         self._command = command
@@ -82,7 +103,8 @@ class LinkedInServer:
         """Call tool with arguments, starting the server if needed; return the text it gives.
 
         Refuses, before starting or calling anything, every tool but get_job_details. Raises
-        LinkedInError when the server cannot be started, fails or does not answer in time.
+        LinkedInError when the server cannot be started, fails or does not answer in time,
+        LinkedInStopped when it answers one of WARNINGS.
         """
         if tool != TOOL:
             raise ToolRefused(f"applAI calls only {TOOL} on the LinkedIn MCP server, not {tool}")
@@ -98,10 +120,19 @@ class LinkedInServer:
                 self._client = self._open.enter_context(
                     self._portal.wrap_async_context_manager(_session(argv, self._timeout))
                 )
+        except Exception as error:  # messages may hold the command line, which may hold a token
+            self.close()
+            raise _failure(error) from None
+        if self.check:
+            self.check()
+        try:
             result = self._portal.call(_call, self._client, tool, arguments, self._timeout)
         except Exception as error:  # messages may hold the command line, which may hold a token
             self.close()
             raise _failure(error) from None
+        code = json_at(result.meta, "linkedin.dev/error", "code")  # none before 4.30.0
+        if isinstance(code, str) and code in WARNINGS:
+            raise LinkedInStopped(WARNINGS[code], warned=True)
         if result.is_error:  # the server answered: it stays open for the next call
             raise LinkedInError("linkedin_not_read")
         return _payload([block.text for block in result.content if isinstance(block, TextContent)])
@@ -114,13 +145,20 @@ class LinkedInServer:
             opened.close()
 
 
-def call_tool(command: str, tool: str, arguments: dict[str, Any], timeout: float = TIMEOUT) -> str:
+def call_tool(
+    command: str,
+    tool: str,
+    arguments: dict[str, Any],
+    timeout: float = TIMEOUT,
+    check: Callable[[], None] | None = None,
+) -> str:
     """Start the server command, call tool with arguments, stop the server, return the text.
 
     Refuses, before starting anything, every tool but get_job_details. Raises LinkedInError
     when the server cannot be started, fails or does not answer in time.
     """
     with closing(LinkedInServer(command, timeout)) as server:
+        server.check = check
         return server.call_tool(tool, arguments)
 
 
@@ -142,6 +180,19 @@ def _utc_now() -> datetime:
     return datetime.now(UTC).replace(tzinfo=None)
 
 
+def _refuse_if_stopped(session: Session, user_id: int) -> None:
+    if stopped := current_stop(session, user_id):
+        raise LinkedInStopped(stopped.code)
+
+
+def _check(session: Session, user_id: int) -> None:
+    """_refuse_if_stopped, leaving no transaction open for the call that follows."""
+    try:
+        _refuse_if_stopped(session, user_id)
+    finally:
+        session.commit()
+
+
 def describe_linkedin_offers(
     session: Session,
     clock: Callable[[], datetime] = _utc_now,
@@ -159,6 +210,7 @@ def describe_linkedin_offers(
     when given, hears how many offers the run went through, after each one. stop, when given,
     is checked before each offer and around waits so a running scan can stop cleanly.
     described, when given, hears the id of each offer this run described, once committed.
+    A run that meets a stop, its own or another run's, ends with the stop's code as an error.
     """
     describing = Describing()
     offers = [
@@ -166,6 +218,9 @@ def describe_linkedin_offers(
         for offer in _new_offers(session, user_id, applied_statuses)
         if _is_linkedin(offer.url)
     ]
+    if offers and (stopped := current_stop(session, user_id)):
+        describing.errors.append(stopped.code)  # once: the offers wait with no new error
+        return describing
     command = os.environ.get(COMMAND_VARIABLE, "").strip()
     if offers and not command:
         message = "linkedin_not_set"
@@ -179,6 +234,7 @@ def describe_linkedin_offers(
     if progress and offers:
         progress(0, len(offers))  # the first call may take a while: the server opens a browser
     with closing(LinkedInServer(command)) as server:  # started by the first call, if any
+        server.check = partial(_check, session, user_id)
         for done, offer in enumerate(offers, start=1):
             if stop and stop():
                 break
@@ -186,12 +242,16 @@ def describe_linkedin_offers(
             if match is None:
                 _fail(describing, offer, "linkedin_no_job_id", clock())
             else:
-                now = _wait_turn(session, user_id, clock, sleep, stop)
-                if now is None:
-                    break  # the daily limit or stopped: the offers left wait for a later run
-                if offer.state == OfferState.NEW:  # reloaded: another part of applAI moves offers
-                    read = _describe(session, offer, server, match.group(1), now, describing)
-                    failures = 0 if read else failures + 1
+                try:
+                    now = _wait_turn(session, user_id, clock, sleep, stop)
+                    if now is None:
+                        break  # the daily limit or stopped: the offers left wait for a later run
+                    if offer.state == OfferState.NEW:  # reloaded: the rest of applAI moves offers
+                        read = _describe(session, offer, server, match.group(1), now, describing)
+                        failures = 0 if read else failures + 1
+                except LinkedInStopped as warning:
+                    describing.errors.append(str(warning))
+                    break
             session.commit()
             if described and offer.state == OfferState.DESCRIBED:
                 described(offer.id)
@@ -206,6 +266,7 @@ def describe_linkedin_offers(
 
 def read_linkedin_offer(session: Session, offer: Offer, url: str, now: datetime) -> str:
     """Read one LinkedIn offer URL through the MCP server within pacing; return its text."""
+    _refuse_if_stopped(session, offer.user_id)
     command = os.environ.get(COMMAND_VARIABLE, "").strip()
     if not command:
         raise LinkedInError("linkedin_not_set")
@@ -216,7 +277,13 @@ def read_linkedin_offer(session: Session, offer: Offer, url: str, now: datetime)
         raise LinkedInError("linkedin_limit")
     session.add(LinkedInRead(user_id=offer.user_id, offer_id=offer.id, read_at=now))
     session.commit()
-    return _posting(call_tool(command, TOOL, {"job_id": match.group(1)}))
+    try:
+        check = partial(_check, session, offer.user_id)
+        return _posting(call_tool(command, TOOL, {"job_id": match.group(1)}, check=check))
+    except LinkedInStopped as warning:
+        if warning.warned:
+            keep_stop(session, offer.user_id, str(warning), now)
+        raise
 
 
 def _wait_turn(
@@ -227,10 +294,12 @@ def _wait_turn(
     stop: Callable[[], bool] | None = None,
 ) -> datetime | None:
     """Wait until a read is MIN_INTERVAL after the last one; return its time, or None at the
-    daily limit or when stopped. No transaction stays open while waiting."""
+    daily limit or when stopped. No transaction stays open while waiting. Raises LinkedInStopped
+    when the account is stopped, maybe by another run during the wait."""
     while True:
         if stop and stop():
             return None
+        _refuse_if_stopped(session, user_id)
         now = clock()
         if reads_today(session, now, user_id) >= MAX_READS_PER_DAY:
             return None
@@ -256,6 +325,12 @@ def _describe(
     session.commit()
     try:
         description = _posting(server.call_tool(TOOL, {"job_id": job_id}))
+    except LinkedInStopped as warning:
+        if not warning.warned:  # another run's: the offer waits with no new error
+            raise
+        offer.detail_error, offer.detail_failed_at = str(warning), now
+        keep_stop(session, offer.user_id, str(warning), now)  # with the offer's error
+        raise
     except LinkedInError as error:
         _fail(into, offer, str(error), now)
         return False

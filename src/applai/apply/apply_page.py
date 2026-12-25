@@ -36,6 +36,7 @@ from applai.texts.capture import (
     on_wttj_job,
     wttj_apply_url,
 )
+from applai.watch.account.linkedin_stop import current_stop
 from applai.watch.details import on_jobteaser, on_linkedin
 from applai.watch.google import jobs_search_url
 
@@ -88,10 +89,14 @@ def waiting(session: Session) -> list[tuple[int, str]]:
         .order_by(Application.id)
     )
     listed = [(a, o, a.form_url_error == GOOGLE_WAITING) for a, o in rows]
+    stopped = current_stop(session, LOCAL_USER_ID)  # then no LinkedIn page: it uses the account
     return [
         (a.id, jobs_search_url(o.title, o.company) if search else o.url)
         for a, o, search in listed
-        if search or on_linkedin(o.url) or on_jobteaser(o.url) or on_wttj_job(o.url)
+        if search
+        or (on_linkedin(o.url) and not stopped)
+        or on_jobteaser(o.url)
+        or on_wttj_job(o.url)
     ]
 
 

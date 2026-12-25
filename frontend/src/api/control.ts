@@ -96,6 +96,8 @@ export interface Service {
   model?: string;
   /** Whether the service is reachable now (the extension: it asked applAI within 5 minutes); null when it cannot tell. */
   connected?: boolean | null;
+  /** The LinkedIn row's while applAI leaves the candidate's account alone, since last_error_at: what « Reprendre » ends. */
+  stop_id?: number;
 }
 
 export const CATEGORIES = ["sites", "agents", "mailbox", "applai"] as const;

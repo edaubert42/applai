@@ -28,6 +28,7 @@ from applai.texts.draft.checks import INVALID_CITATION
 from applai.texts.form_reader import AGENT as FORM_READER
 from applai.texts.form_reader import CHROME_NOT_CONNECTED, KEPT, TAB_UNUSABLE
 from applai.trace import INTERRUPTED, OK, RUNNING
+from applai.watch.account.linkedin_stop import WARNINGS, current_stop
 from applai.watch.alerts import SOURCES
 from applai.watch.details import api_failed, offer_removed, on_linkedin, read_by_extension
 from applai.watch.linkedin import COMMAND_VARIABLE as LINKEDIN_VAR
@@ -46,6 +47,9 @@ Hint = Literal[
     "open_site",
     "connect_linkedin",
     "check_linkedin",
+    "linkedin_rate_limited",
+    "linkedin_account_restricted",
+    "linkedin_auth_required",
     "check_offer_pages",
     "ats_api",
     "ats_api_extension",
@@ -136,6 +140,8 @@ def _site_health(
     checks = [o.closed_checked_at for o in offers if o.closed_checked_at and not o.detail_error]
     read_at = max([*(reads[o.id] for o in offers if o.id in reads), *checks], default=None)
     offers = [o for o in offers if not offer_removed(o.detail_error)]  # the site's, not ours
+    # A warning on the account is the LinkedIn row's alone: _sites shows its stop there.
+    offers = [o for o in offers if o.detail_error not in WARNINGS.values()]
     fail_at = max((w for o in offers if (w := fail_of(o))), default=None)
     active = [(w or datetime.min, o.detail_error) for o in offers if o.detail_error]
     msg = max(active, key=lambda x: x[0])[1] if active else None
@@ -202,14 +208,22 @@ def _sites(
         how = "linkedin_reader" if is_li else "extension" if is_ext else "alert_email"
         s_conn = li_set if is_li else None
         st, read_at, fail_at, msg = _site_health(items, reads, ext=is_ext, conn=s_conn is not False)
-        hint = _site_hint(st, is_ext, is_li, s_conn)
+        hint: str | None = _site_hint(st, is_ext, is_li, s_conn)
         if hint and api_failed(msg):  # retriage asks again, but not for what the extension reads
             again = any(api_failed(o.detail_error) and not read_by_extension(o.url) for o in items)
             hint = "ats_api" if again else "ats_api_extension"
         counts = {str(x): sum(1 for o in items if o.state == x) for x in _SITE_STATES}
         boards = sorted({o.board for o in items if o.board}) if src == "alert_google" else []
         errs = sum(1 for o in items if o.detail_error is not None)
-        kw = {"how_read": how, "connected": s_conn, "boards": boards, "counts": counts}
+        kw: dict[str, Any] = {
+            "how_read": how,
+            "connected": s_conn,
+            "boards": boards,
+            "counts": counts,
+        }
+        if src == "alert_linkedin" and (stop := current_stop(s, uid)):
+            st, msg, fail_at, hint = "red", stop.code, stop.stopped_at, stop.code
+            kw["stop_id"] = stop.id  # the one « Reprendre » ends (applai.api.watch)
         rows.append(_row(src, st, read_at, msg, fail_at, hint, **kw, error_count=errs))
     return rows
 
