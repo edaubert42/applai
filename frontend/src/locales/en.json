@@ -671,7 +671,7 @@
   "message.linkedin_no_text": "LinkedIn gave no text for the offer.",
   "message.linkedin_no_job_id": "The LinkedIn URL has no job id.",
   "message.linkedin_limit": "LinkedIn’s daily limit or read interval is reached.",
-  "message.linkedin_scan_stopped": "{detail} calls failed in a row, so the scan stopped reading LinkedIn: LinkedIn may be limiting the account.",
+  "message.linkedin_scan_stopped": "{detail} calls failed in a row, so applAI stopped reading LinkedIn for now: LinkedIn may be limiting the account.",
   "message.linkedin_reads_stopped": "LinkedIn: the reads stopped ({detail}).",
   "message.linkedin_search_refused": "LinkedIn search: LinkedIn answered HTTP {detail} at {reason}, so no offer was read. The next LinkedIn search waits at least an hour.",
   "message.linkedin_search_not_loaded": "LinkedIn search: the page could not be loaded at {detail} (no answer in time, or no connection). The next LinkedIn search waits at least an hour.",

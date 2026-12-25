@@ -4,19 +4,22 @@ tick() runs every few minutes while applAI does (applai.app), and searches from 
 weekdays, the candidate's time, when applai.watch.page.linkedin_search says one is due: that is
 kept in the database before the request, so a restart or a second run never asks again too soon.
 It is no scan and writes no Scan row. Its new offers are screened as they are added, so a scan
-running meanwhile never reads one unscreened; the next scan reads the others. What went wrong is
+running meanwhile never reads one unscreened; those that pass are read and triaged at once
+(applai.pipeline.linkedin_round), with those a round that stopped left unread. What went wrong is
 kept on the search's row until it is read again, and on the last scan, where the candidate sees
 it.
 """
 
+import threading
 from pathlib import Path
 
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
 from applai.database import hold_write_lock
-from applai.models import LOCAL_USER_ID, LinkedInSearch, Offer
+from applai.models import LOCAL_USER_ID, LinkedInSearch, Offer, OfferState
 from applai.offers.screening import screen_offer
+from applai.pipeline.linkedin_round import Round
 from applai.pipeline.scan_reads import add_errors, last_scan
 from applai.profile import ProfileError, load_profile
 from applai.text import has_words
@@ -28,8 +31,11 @@ from applai.watch.wttj import Match, add_matches
 OPENS, CLOSES = 8, 20  # hours of the candidate's day
 
 
-def tick(engine: Engine, data_dir: Path, watch: Watch, clock: Clock) -> None:
-    """Read the search due now, if any, and add its new offers."""
+def tick(
+    engine: Engine, data_dir: Path, watch: Watch, clock: Clock, cancel: threading.Event
+) -> None:
+    """Read the search due now, if any, add its new offers, then read and triage them until
+    cancel is set."""
     asked_at = clock()
     try:
         profile = load_profile(data_dir)
@@ -68,5 +74,14 @@ def tick(engine: Engine, data_dir: Path, watch: Watch, clock: Clock) -> None:
                 scan.errors = [error for error in scan.errors if error != search.full(query)]
         row.error = code = failure or (search.full(query) if full else None)
         add_errors(session, [code] if code else [])
-        for offer_id in add_matches(session, kept, utc(asked_at), source=search.SOURCE):
-            screen_offer(session, session.get_one(Offer, offer_id), profile, statuses)
+        add_matches(session, kept, utc(asked_at), source=search.SOURCE)
+        unread = select(Offer).where(  # one that failed to be read waits for the next scan
+            Offer.user_id == LOCAL_USER_ID,
+            Offer.source == search.SOURCE,
+            Offer.state == OfferState.NEW,
+            Offer.detail_error.is_(None),
+        )
+        offers = session.scalars(unread.order_by(Offer.id)).all()
+        to_read = [o.id for o in offers if not screen_offer(session, o, profile, statuses)]
+    if not failure:
+        Round(engine, data_dir, watch, clock, cancel).read(profile, to_read)

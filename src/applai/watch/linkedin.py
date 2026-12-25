@@ -5,24 +5,29 @@ get_job_details tool, and moves each new → described, like applai.watch.detail
 pages. The server is the command line in APPLAI_LINKEDIN_MCP, run over stdio with only the
 MCP SDK's safe environment variables: started on a run's first call and kept open across its
 waits until the run ends, as it opens a browser; started again on the next call when it dies
-or fails. read_linkedin_offer() starts one per call. A call that fails, or gives no
-text, records its error on the offer, which stays new and is read again on a later run,
-after the offers never tried; after FAILURES_IN_A_ROW of them the run stops reading.
+or fails. Runs that overlap share it: a scan, a round of the LinkedIn search
+(applai.pipeline.linkedin_round), an offer read_linkedin_offer() reads.
+A call that fails, or gives no text, records its error on the offer, which stays new and is read
+again on a later run, after the offers never tried; after FAILURES_IN_A_ROW of them the run stops
+reading.
 
 The same server has tools that act on the candidate's account (connection requests, Easy
 Apply): call_tool() refuses every tool but get_job_details (ADR 0003). Reads are paced:
 at most MAX_READS_PER_DAY per UTC day, at least MIN_INTERVAL apart, failed calls included;
 the run waits out the interval holding no transaction, and stops at the daily limit. An
-offer it did not reach stays new with no error, and is read on a later run.
+offer it did not reach stays new with no error, and is read on a later run. READING is held for
+a whole read, its wait included, so overlapping runs never read at once nor pass a limit, and
+each offer is read once.
 """
 
 import json
 import os
 import re
 import shlex
+import threading
 import time
-from collections.abc import AsyncGenerator, Callable, Collection, Sequence
-from contextlib import ExitStack, asynccontextmanager, closing, suppress
+from collections.abc import AsyncGenerator, Callable, Collection, Generator, Sequence
+from contextlib import ExitStack, asynccontextmanager, contextmanager, suppress
 from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 from urllib.parse import urlsplit
@@ -45,8 +50,11 @@ MAX_READS_PER_DAY = 50  # module constants until a settings issue
 MIN_INTERVAL = timedelta(seconds=10)
 FAILURES_IN_A_ROW = 3  # failed calls after which a run stops: LinkedIn may be limiting reads
 STOPPED = f"linkedin_scan_stopped:{FAILURES_IN_A_ROW}"  # a code, with the calls that failed
+LIMIT = "linkedin_limit"
 TIMEOUT = 120.0  # seconds for the server's start, and again for each call: it may open a browser
 _JOB_ID = re.compile(r"/jobs/view/(?:[^/]*-)?(\d+)/?$")
+
+READING = threading.Lock()  # held for a whole read of a LinkedIn offer, by any reader
 
 type Progress = Callable[[int, int], None]  # offers a run went through, and offers it has
 
@@ -114,13 +122,33 @@ class LinkedInServer:
             opened.close()
 
 
-def call_tool(command: str, tool: str, arguments: dict[str, Any], timeout: float = TIMEOUT) -> str:
-    """Start the server command, call tool with arguments, stop the server, return the text.
+_SHARED_LOCK = threading.Lock()
+_shared: list[LinkedInServer] = []  # the server open now, once per run that uses it
+
+
+@contextmanager
+def shared_server(command: str) -> Generator[LinkedInServer]:
+    """The server overlapping runs share, closed when the last one ends: its browser holds the
+    candidate's session, which two servers would open at once."""
+    with _SHARED_LOCK:
+        server = _shared[0] if _shared else LinkedInServer(command)
+        _shared.append(server)
+    try:
+        yield server
+    finally:
+        with _SHARED_LOCK:
+            _shared.remove(server)
+            if not _shared:
+                server.close()
+
+
+def call_tool(command: str, tool: str, arguments: dict[str, Any]) -> str:
+    """Call tool with arguments on the server overlapping runs share, and return the text.
 
     Refuses, before starting anything, every tool but get_job_details. Raises LinkedInError
     when the server cannot be started, fails or does not answer in time.
     """
-    with closing(LinkedInServer(command, timeout)) as server:
+    with shared_server(command) as server:
         return server.call_tool(tool, arguments)
 
 
@@ -151,6 +179,7 @@ def describe_linkedin_offers(
     stop: Callable[[], bool] | None = None,
     described: Callable[[int], None] | None = None,
     applied_statuses: Collection[str] = (),
+    only: Collection[int] | None = None,
 ) -> Describing:
     """Describe the new LinkedIn offers applAI found, as far as the limits allow; commits each.
     The old workflow's are read unless their Notion status is in applied_statuses.
@@ -159,12 +188,14 @@ def describe_linkedin_offers(
     when given, hears how many offers the run went through, after each one. stop, when given,
     is checked before each offer and around waits so a running scan can stop cleanly.
     described, when given, hears the id of each offer this run described, once committed.
+    only, when given, is the ids of the offers to read, and the one the daily limit stops at
+    keeps that as its error.
     """
     describing = Describing()
     offers = [
         offer
         for offer in _new_offers(session, user_id, applied_statuses)
-        if _is_linkedin(offer.url)
+        if _is_linkedin(offer.url) and (only is None or offer.id in only)
     ]
     command = os.environ.get(COMMAND_VARIABLE, "").strip()
     if offers and not command:
@@ -178,7 +209,7 @@ def describe_linkedin_offers(
     failures = 0
     if progress and offers:
         progress(0, len(offers))  # the first call may take a while: the server opens a browser
-    with closing(LinkedInServer(command)) as server:  # started by the first call, if any
+    with shared_server(command) as server:  # started by the first call, if any
         for done, offer in enumerate(offers, start=1):
             if stop and stop():
                 break
@@ -186,12 +217,18 @@ def describe_linkedin_offers(
             if match is None:
                 _fail(describing, offer, "linkedin_no_job_id", clock())
             else:
-                now = _wait_turn(session, user_id, clock, sleep, stop)
-                if now is None:
-                    break  # the daily limit or stopped: the offers left wait for a later run
-                if offer.state == OfferState.NEW:  # reloaded: another part of applAI moves offers
-                    read = _describe(session, offer, server, match.group(1), now, describing)
-                    failures = 0 if read else failures + 1
+                with READING:
+                    now = _wait_turn(session, user_id, clock, sleep, stop)
+                    session.refresh(offer)  # another part of applAI moves offers
+                    new = offer.state == OfferState.NEW
+                    if now is None:  # the daily limit or stopped: a later run reads the others
+                        if new and only is not None and not (stop and stop()):
+                            _fail(describing, offer, LIMIT, clock())
+                        break
+                    if new:
+                        read = _describe(session, offer, server, match.group(1), now, describing)
+                        failures = 0 if read else failures + 1
+                    session.commit()  # before another run reads its state
             session.commit()
             if described and offer.state == OfferState.DESCRIBED:
                 described(offer.id)
@@ -212,11 +249,13 @@ def read_linkedin_offer(session: Session, offer: Offer, url: str, now: datetime)
     match = _JOB_ID.search(urlsplit(url).path)
     if match is None:
         raise LinkedInError("linkedin_no_job_id")
-    if not _may_read(session, offer.user_id, now):
-        raise LinkedInError("linkedin_limit")
-    session.add(LinkedInRead(user_id=offer.user_id, offer_id=offer.id, read_at=now))
-    session.commit()
-    return _posting(call_tool(command, TOOL, {"job_id": match.group(1)}))
+    session.commit()  # nothing is held in the database while another run reads
+    with READING:
+        if not _may_read(session, offer.user_id, now):
+            raise LinkedInError(LIMIT)
+        session.add(LinkedInRead(user_id=offer.user_id, offer_id=offer.id, read_at=now))
+        session.commit()
+        return _posting(call_tool(command, TOOL, {"job_id": match.group(1)}))
 
 
 def _wait_turn(
@@ -257,7 +296,8 @@ def _describe(
     try:
         description = _posting(server.call_tool(TOOL, {"job_id": job_id}))
     except LinkedInError as error:
-        _fail(into, offer, str(error), now)
+        if offer.state == OfferState.NEW:  # else decided by the candidate during the call
+            _fail(into, offer, str(error), now)
         return False
     try:
         move(session, offer, OfferState.DESCRIBED, Actor.WATCH)

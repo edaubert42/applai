@@ -27,7 +27,7 @@ from pathlib import Path
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
-from applai.agents import AgentError, AlreadyRunning, FailureKind
+from applai.agents import AgentError, AgentRunner, AlreadyRunning, FailureKind
 from applai.models import LOCAL_USER_ID, Offer, OfferOrigin, OfferState
 from applai.offers.closed import check_closed
 from applai.offers.extension_pages import read_in_tab
@@ -83,6 +83,42 @@ def scan_plain(error: Exception) -> str:
     return plain(error, TriageError)
 
 
+class Triaging:
+    """Triages the offers a scan, or a round of the LinkedIn search, read; a failure goes to
+    errors and leaves the offer described for the next scan. An offer that is no longer described,
+    triaged by an overlapping run or decided by the candidate, is no failure."""
+
+    def __init__(
+        self, engine: Engine, runner: AgentRunner, profile: Profile, errors: list[str]
+    ) -> None:
+        self._engine, self._runner, self._profile, self._errors = engine, runner, profile, errors
+        self._failed: dict[FailureKind, tuple[int, int]] = {}  # its error's place, its offers
+
+    def __call__(self, offer_id: int) -> None:
+        try:
+            if screen_read_title(self._engine, offer_id, self._profile) is None:
+                triage_offer(self._runner, self._engine, offer_id, self._profile)
+        except AlreadyRunning:  # another run, or its page's Triage (applai.api.browser), keeps it
+            pass
+        except Exception as error:
+            with Session(self._engine) as session:
+                if session.get_one(Offer, offer_id).state == OfferState.DESCRIBED:
+                    self._record(offer_id, error)
+
+    def _record(self, offer_id: int, error: Exception) -> None:
+        if not isinstance(error, AgentError):
+            self._errors.append(f"Offer {offer_id} was not triaged: {scan_plain(error)}.")
+            return
+        # One line for the offers that failed the same way.
+        at, count = self._failed.get(error.kind, (len(self._errors), 0))
+        count += 1
+        self._errors[at : at + 1] = [
+            f"Tri impossible pour {count} offre{'s' if count > 1 else ''} : "
+            f"{_CAUSES[error.kind]}. Nouvel essai au prochain scan."
+        ]
+        self._failed[error.kind] = (at, count)
+
+
 def run_scan(
     engine: Engine,
     data_dir: Path,
@@ -99,7 +135,7 @@ def run_scan(
     service id the scan uses as it reaches it; cancel, when set, stops cleanly after the
     current item.
     """
-    report: ServiceReport = on_service or _ignore_service
+    report: ServiceReport = on_service or ignore_service
     stopped = cancel.is_set if cancel is not None else _never_stop
     found = Found()
     report("mailbox")
@@ -118,26 +154,12 @@ def run_scan(
     if stopped():
         return found
     tried: set[int] = set()
-    failed: dict[FailureKind, tuple[int, int]] = {}  # kind: where its error is, how many offers
+    triaging = Triaging(engine, watch.runner, profile, found.errors)
 
     def triage(offer_id: int) -> None:
         tried.add(offer_id)
         report("triage")
-        try:
-            if screen_read_title(engine, offer_id, profile) is None:
-                triage_offer(watch.runner, engine, offer_id, profile)
-        except AlreadyRunning:  # its page's Triage runs (applai.api.browser) and keeps the card
-            pass
-        except AgentError as error:  # one line for the offers that failed the same way
-            at, count = failed.get(error.kind, (len(found.errors), 0))
-            count += 1
-            found.errors[at : at + 1] = [
-                f"Tri impossible pour {count} offre{'s' if count > 1 else ''} : "
-                f"{_CAUSES[error.kind]}. Nouvel essai au prochain scan."
-            ]
-            failed[error.kind] = (at, count)
-        except Exception as error:
-            found.errors.append(f"Offer {offer_id} was not triaged: {scan_plain(error)}.")
+        triaging(offer_id)
 
     for offer_id in _offers(engine, OfferState.NEW, user_id, data_dir):
         if stopped():
@@ -146,7 +168,7 @@ def run_scan(
             triage(offer_id)  # at once, so a stop keeps the triage of every offer read
     if stopped():
         return found
-    sleep = _cancellable_sleep(watch.sleep, cancel)
+    sleep = cancellable_sleep(watch.sleep, cancel)
     read_linkedin(
         engine, data_dir, user_id, clock, sleep, progress, report, stopped, found.errors, triage
     )
@@ -163,7 +185,7 @@ def run_scan(
     return found
 
 
-def _ignore_service(_service: str) -> None:
+def ignore_service(_service: str) -> None:
     pass
 
 
@@ -174,7 +196,7 @@ def read_new_offer(
     profile: Profile,
     offer_id: int,
     errors: list[str],
-    report: ServiceReport = _ignore_service,
+    report: ServiceReport = ignore_service,
 ) -> bool:
     """Screen a new offer and read its page, except LinkedIn's and the extension's, which have
     their own readers; whether it is now described. A page the site took down (HTTP 404 or 410)
@@ -222,7 +244,7 @@ def _never_stop() -> bool:
     return False
 
 
-def _cancellable_sleep(
+def cancellable_sleep(
     sleep: Callable[[float], None], cancel: threading.Event | None
 ) -> Callable[[float], None]:
     """Wake a real sleep immediately when cancel is set; keep a test clock's sleep untouched."""

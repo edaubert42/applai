@@ -1,8 +1,5 @@
-import json
 import os
-import shlex
 import signal
-import sys
 import time
 from collections.abc import Callable
 from contextlib import closing
@@ -11,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from linkedin_fakes import FictionalServer
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
@@ -27,7 +25,6 @@ from applai.watch.linkedin import (
     describe_linkedin_offers,
 )
 
-SERVER = Path(__file__).parent / "fixtures" / "linkedin_mcp_server.py"
 NOON = datetime(2026, 11, 20, 12, 0)
 POSTING = "Pivoine Analytics recrute un data engineer.\nPython, SQL."
 
@@ -44,32 +41,6 @@ def _job(text: str, error: dict[str, str] | None = None) -> dict[str, Any]:
         },
         "section_errors": {"job_posting": error} if error else {},
     }
-
-
-class FictionalServer:
-    """The fictional LinkedIn MCP server's jobs, the tool calls it received, and its starts."""
-
-    def __init__(self, directory: Path) -> None:
-        self.jobs_file = directory / "jobs.json"
-        self.calls_file = directory / "calls.jsonl"
-        self.starts_file = directory / "starts.txt"
-        self.jobs_file.write_text("{}")
-        files = (self.jobs_file, self.calls_file, self.starts_file)
-        self.command = shlex.join([sys.executable, str(SERVER), *map(str, files)])
-
-    def serve(self, jobs: dict[str, Any]) -> None:
-        self.jobs_file.write_text(json.dumps(jobs))
-
-    def calls(self) -> list[dict[str, Any]]:
-        if not self.calls_file.exists():
-            return []
-        return [json.loads(line) for line in self.calls_file.read_text().splitlines()]
-
-    def starts(self) -> list[int]:
-        """The process id of each server started, in order."""
-        if not self.starts_file.exists():
-            return []
-        return [int(line) for line in self.starts_file.read_text().splitlines()]
 
 
 def _alive(pid: int) -> bool:

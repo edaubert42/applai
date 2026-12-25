@@ -9,6 +9,7 @@ the applAI extension's on the routes it uses.
 """
 
 import re
+import threading
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from functools import partial
@@ -150,7 +151,8 @@ def create_app(
     it exists; backup_dir, by default APPLAI_BACKUP_DIR, keeps the database's copies.
 
     Given a watch, it scans on schedule and by hand (applai.pipeline.scan), at the time clock gives,
-    and searches LinkedIn beside the scans (applai.pipeline.linkedin_search).
+    and searches LinkedIn beside the scans (applai.pipeline.linkedin_search), reading and triaging
+    what it finds.
     In demo mode (applai.demo.demo) it never scans, refuses to send or authorize a send, and serves
     and replays its own forms' fills instead of waiting for the extension (applai.demo.demo_fill).
     Given public_host, the name the demo is hosted at behind https, it also answers that host,
@@ -166,6 +168,7 @@ def create_app(
             rescreen_waiting(engine, data_dir)
         app.state.scanner = None
         schedules: list[supervisor.Schedule] = []  # beside the scans'
+        stopping = threading.Event()  # ends a LinkedIn round after its current offer
         app.state.watch, app.state.clock, app.state.extension_asked_at = watch, clock, None
         app.state.extension_version = None  # last X-ApplAI-Extension header from an extension route
         app.state.tabs_posted = None  # when, and the URLs, of the extension's last good post
@@ -181,7 +184,7 @@ def create_app(
                 partial(supervisor.tick, engine, data_dir, watch.runner, clock)
             )
             search = supervisor.Schedule(
-                partial(linkedin_search.tick, engine, data_dir, watch, clock)
+                partial(linkedin_search.tick, engine, data_dir, watch, clock, stopping)
             )
             schedules = [supervision, search]
             supervision.start()
@@ -191,6 +194,7 @@ def create_app(
         try:
             yield
         finally:
+            stopping.set()
             for schedule in schedules:
                 schedule.stop()
             if app.state.scanner is not None:

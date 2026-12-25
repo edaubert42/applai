@@ -9,7 +9,7 @@ applai.pipeline.scan and applai.pipeline.scanner (ADR 0018): a stage imports no 
 
 import threading
 import time as time_module
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -108,8 +108,10 @@ def read_linkedin(
     stop: Callable[[], bool],
     errors: list[str],
     described: Callable[[int], None],
+    only: Collection[int] | None = None,
 ) -> None:
-    """Read the screened LinkedIn offers, as far as the reader's pacing allows."""
+    """Read the screened LinkedIn offers, or only those of these ids, as far as the reader's
+    pacing allows."""
 
     def on_progress(done: int, total: int) -> None:
         report("alert_linkedin")
@@ -127,6 +129,7 @@ def read_linkedin(
                 stop,
                 described,
                 unread_statuses(data_dir),
+                only,
             )
     except Exception as error:
         errors.append(f"linkedin_reads_stopped:{plain(error)}")  # the read ones stay
