@@ -2,7 +2,9 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
 import { aScan, aService, fakeApi, reviewRoutes, servicesRoutes } from "../fake-api";
+import en from "../locales/en.json";
 import fr from "../locales/fr.json";
+import { serverMessage, serverMessages } from "../shared/lib/server-message";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -247,6 +249,40 @@ describe("the offers of the last 24 hours", () => {
     expect(await scanBar().findByText(fill(fr["scan.last_24h.one"], { n: "1" }))).toBeTruthy();
     expect(scanBar().getByText("LinkedIn 1")).toBeTruthy();
     expect(scanBar().queryByText(/Welcome to the Jungle/)).toBeNull();
+  });
+
+  it("name the LinkedIn search apart from the LinkedIn alerts", async () => {
+    const scan = aScan({ last_24h: { alert_linkedin: 2, search_linkedin: 3 } });
+    fakeApi({ ...reviewRoutes({}, scan), ...servicesRoutes() });
+    render(<App />);
+
+    const search = (await scanBar().findByText("Recherche LinkedIn 3")).closest("li");
+    expect(search?.querySelector("img[data-logo='search_linkedin']")).not.toBeNull();
+    expect(scanBar().getByText("LinkedIn 2")).toBeTruthy();
+  });
+});
+
+describe.each([
+  ["fr", fr, ["LinkedIn a répondu HTTP 429 à 14:20", "pas pu être chargée à 14:20", "à 14:20, LinkedIn a montré une page de connexion"], "attend au moins une heure", "Scindez-la en deux"],
+  ["en", en, ["LinkedIn answered HTTP 429 at 14:20", "could not be loaded at 14:20", "at 14:20, LinkedIn showed a sign-in page"], "waits at least an hour", "Split it into two"],
+] as const)("a LinkedIn search's errors, in %s", (_, words, failures, wait, split) => {
+  const lookup = (key: string) => (words as Record<string, string>)[key];
+
+  it("say when it failed and that the next search waits an hour", () => {
+    const codes = ["linkedin_search_refused:429:14:20", "linkedin_search_not_loaded:14:20", "linkedin_search_no_list:14:20"];
+    codes.forEach((code, i) => {
+      const said = serverMessage(code, lookup);
+      expect(said).toContain(failures[i]);
+      expect(said).toContain(wait);
+      expect(serverMessages(`${code}; linkedin_not_set`, lookup)).toContain(said); // as Settings joins them
+    });
+  });
+
+  it("name the search to split when its page is full", () => {
+    const said = serverMessage('linkedin_search_full:"AI Engineer" OR "AI Developer"', lookup);
+    expect(said).toContain('"AI Engineer" OR "AI Developer"');
+    expect(said).toContain(split);
+    expect(said).not.toContain(wait);
   });
 });
 

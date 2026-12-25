@@ -29,7 +29,15 @@ from applai.models.base import LOCAL_USER_ID, Base
 from applai.models.guards import MOVE_OPTION
 from applai.models.offers import Label, Offer, OfferOrigin, OfferState, Triage
 from applai.models.runs import AgentRun, StateChange
-from applai.models.watch import AtsSearch, CompanyRating, LinkedInRead, LinkedInStop, MailRead, Scan
+from applai.models.watch import (
+    AtsSearch,
+    CompanyRating,
+    LinkedInRead,
+    LinkedInSearch,
+    LinkedInStop,
+    MailRead,
+    Scan,
+)
 
 __all__ = [
     "BLOCKED",
@@ -48,6 +56,7 @@ __all__ = [
     "DraftAnswer",
     "Label",
     "LinkedInRead",
+    "LinkedInSearch",
     "LinkedInStop",
     "MailRead",
     "Offer",

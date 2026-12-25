@@ -1,14 +1,14 @@
 """Watch: LinkedIn's warnings on the candidate's account, and the offers that wait for it (#1422).
 
-Revision ID: 0075
-Revises: 0074
+Revision ID: 0076
+Revises: 0075
 """
 
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0075"
-down_revision: str | None = "0074"
+revision = "0076"
+down_revision: str | None = "0075"
 branch_labels: str | None = None
 depends_on: str | None = None
 

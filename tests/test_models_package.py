@@ -18,6 +18,7 @@ EXPORTED = [
     "CompanyRating",
     "AtsSearch",
     "LinkedInRead",
+    "LinkedInSearch",
     "Scan",
     "Application",
     "CvChange",

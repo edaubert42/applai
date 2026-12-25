@@ -45,6 +45,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
+from applai.database import hold_write_lock
 from applai.models import LOCAL_USER_ID, Application, Offer, OfferOrigin
 from applai.notion import client
 from applai.notion.client import NotionError
@@ -152,6 +153,7 @@ def sync_notion(
     rows, errors = _rows(client.query(config.database_id, token, base_url), config.properties)
     logos = Path(os.environ[DATA_DIR_VARIABLE] if data_dir is None else data_dir) / LOGOS_DIR
 
+    hold_write_lock(session)  # an offer another run adds meanwhile is matched, not created twice
     offers = list(session.scalars(select(Offer).where(Offer.user_id == LOCAL_USER_ID)))
     created = updated = unchanged = 0
     for row in rows:

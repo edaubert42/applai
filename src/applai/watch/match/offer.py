@@ -28,7 +28,7 @@ _DOT_ABBREV = re.compile(r"\b([a-z])\.(?=[a-z]\b)")
 _GENDER_MARKER = re.compile(r"\b(?:h|f|m)(?:\s*[/\-]\s*(?:h|f|m|x)){1,2}\b")
 
 
-def _linkedin_job_id(url: str) -> str | None:
+def linkedin_job_id(url: str) -> str | None:
     if not on_linkedin(url):
         return None
     match = _LINKEDIN_JOB.match(urlsplit(url).path)
@@ -60,7 +60,7 @@ def same_offer(a: str, b: str) -> bool:
     """Whether two URLs are one offer: the same LinkedIn job id, the same JobTeaser offer uuid
     on any subdomain, the same Workday host and requisition id (watch.ats), else the same origin,
     path and query (same_form_url)."""
-    li_a, li_b = _linkedin_job_id(a), _linkedin_job_id(b)
+    li_a, li_b = linkedin_job_id(a), linkedin_job_id(b)
     if li_a is not None or li_b is not None:
         return li_a is not None and li_a == li_b
     jt_a, jt_b = _jobteaser_offer(a), _jobteaser_offer(b)

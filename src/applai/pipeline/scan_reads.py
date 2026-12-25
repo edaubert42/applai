@@ -31,6 +31,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 from starlette.datastructures import State
 
+from applai.database import hold_write_lock
 from applai.models import LOCAL_USER_ID, Offer, OfferState, Scan
 from applai.models.base import utc
 from applai.offers import extension_pages
@@ -97,6 +98,7 @@ def receive_matches(
     last scan, and ends the round. The new offers' ids, and the next page's URL."""
     page = wttj.read_matches(html)
     with Session(state.engine) as session, session.begin():
+        hold_write_lock(session)
         added = wttj.add_matches(session, page.matches, utc(state.clock()))
     missing = wttj.SIGNED_OUT if page.signed_out else wttj.NO_CARD
     why = [] if page.matches or page.empty else [missing]
@@ -132,6 +134,7 @@ def receive_search(state: State, query: str, html: str | None) -> list[int]:
     now = utc(state.clock())
     # Serialised: two posts of one page read the known offers in turn, and add each once.
     with SCAN_ERRORS_LOCK, Session(state.engine) as session, session.begin():
+        hold_write_lock(session)
         if found is None:
             add_errors(session, [ats_search.BLOCKED])
         else:
