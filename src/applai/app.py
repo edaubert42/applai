@@ -32,6 +32,7 @@ from applai.demo import demo_fill
 from applai.form.filling import plan_in_background
 from applai.models import LOCAL_USER_ID
 from applai.offers.screening import rescreen_waiting
+from applai.pipeline import linkedin_search
 from applai.pipeline.drafting import draft_in_background
 from applai.pipeline.review import review_in_background
 from applai.pipeline.scan import run_scan
@@ -148,7 +149,8 @@ def create_app(
     """The app on the database in database_dir, by default data_dir, serving frontend_dir if
     it exists; backup_dir, by default APPLAI_BACKUP_DIR, keeps the database's copies.
 
-    Given a watch, it scans on schedule and by hand (applai.pipeline.scan), at the time clock gives.
+    Given a watch, it scans on schedule and by hand (applai.pipeline.scan), at the time clock gives,
+    and searches LinkedIn beside the scans (applai.pipeline.linkedin_search).
     In demo mode (applai.demo.demo) it never scans, refuses to send or authorize a send, and serves
     and replays its own forms' fills instead of waiting for the extension (applai.demo.demo_fill).
     Given public_host, the name the demo is hosted at behind https, it also answers that host,
@@ -163,7 +165,7 @@ def create_app(
         if not demo:  # a rule added to the profile while applAI was off
             rescreen_waiting(engine, data_dir)
         app.state.scanner = None
-        schedule: supervisor.Schedule | None = None  # the supervisor's, beside the scans'
+        schedules: list[supervisor.Schedule] = []  # beside the scans'
         app.state.watch, app.state.clock, app.state.extension_asked_at = watch, clock, None
         app.state.extension_version = None  # last X-ApplAI-Extension header from an extension route
         app.state.tabs_posted = None  # when, and the URLs, of the extension's last good post
@@ -175,16 +177,21 @@ def create_app(
                 engine, partial(run_scan, engine, data_dir, watch, LOCAL_USER_ID, clock), clock
             )
             app.state.scanner.start_schedule()
-            schedule = supervisor.Schedule(
+            supervision = supervisor.Schedule(
                 partial(supervisor.tick, engine, data_dir, watch.runner, clock)
             )
-            schedule.start()
+            search = supervisor.Schedule(
+                partial(linkedin_search.tick, engine, data_dir, watch, clock)
+            )
+            schedules = [supervision, search]
+            supervision.start()
+            search.start()
         elif demo:  # no schedule: a visitor starts it
             app.state.scanner = Scanner(engine, demo_fill.demo_scan, clock, scan_times=())
         try:
             yield
         finally:
-            if schedule is not None:
+            for schedule in schedules:
                 schedule.stop()
             if app.state.scanner is not None:
                 app.state.scanner.stop_schedule()

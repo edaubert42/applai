@@ -116,6 +116,9 @@ class Salary(_Section):
     announced: int | None = None
 
 
+_Phrase = Annotated[str, Field(pattern=r"\w")]  # a blank one would match every offer, or none
+
+
 class Targets(_Section):
     roles: tuple[str, ...]
     contracts: tuple[str, ...]  # in priority order
@@ -126,6 +129,13 @@ class Targets(_Section):
     # The places of the Google site: searches on ATS hosts (applai.watch.ats_search); none: none.
     # Watch settings, not targets an agent weighs: never in a dump sent to one.
     search_places: tuple[str, ...] = Field(default=(), exclude=True)
+    # The searches of LinkedIn's public offers page (applai.watch.page.linkedin_search), each a
+    # list of phrases, any of which an offer may hold, and the place they are around; without
+    # both: none. As above.
+    linkedin_searches: tuple[Annotated[tuple[_Phrase, ...], Field(min_length=1)], ...] = Field(
+        default=(), exclude=True
+    )
+    linkedin_place: str = Field(default="", exclude=True)
 
 
 class CvSources(_Section):
@@ -167,6 +177,9 @@ class TriageRules(_Section):
     no_training: bool = False
     # An offer Triage reads as a job whose core is not AI (ai_core false) is set aside.
     ai_core_only: bool = False
+    # An offer of a LinkedIn search is kept only when its title holds one of these, matched as
+    # exclude_title_words are (applai.pipeline.linkedin_search); none: every title is kept.
+    linkedin_title_words: tuple[_Phrase, ...] = Field(default=(), exclude=True)
     # An excluded word, to the phrases that, also in the title, keep it from setting an offer
     # aside for that word; matched as exclude_title_words are.
     title_word_exceptions: Annotated[

@@ -15,7 +15,7 @@ def _codes(sources: Path) -> set[str]:
     """The codes the scan sources declare or raise: a module's literals that start with its name
     (linkedin_offer in linkedin.py, ats_search_blocked in ats_search.py), and the scan's own,
     which are LinkedIn's."""
-    reads = [(path, path.stem) for path in sources.glob("*.py")]
+    reads = [(path, path.stem) for path in sources.rglob("*.py")]
     reads += [(sources / "scan.py", "linkedin")]
     return {
         code
@@ -48,6 +48,10 @@ def test_the_codes_read_include_the_ats_search_and_the_linkedin_ones():
         "linkedin_offer",
         "linkedin_stopped",
         "linkedin_reads_stopped",
+        "linkedin_search_refused",
+        "linkedin_search_not_loaded",
+        "linkedin_search_no_list",
+        "linkedin_search_full",
     }
 
 

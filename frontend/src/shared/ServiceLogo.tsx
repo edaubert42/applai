@@ -21,6 +21,7 @@ const PICTURES: Record<string, string> = {
   alert_jobteaser: jobteaser,
   alert_lesjeudis: lesjeudis,
   alert_google: google,
+  search_linkedin: linkedin,
   mailbox: outlook,
   notion,
 };
