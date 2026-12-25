@@ -45,14 +45,14 @@ _DESCRIBED = {
     ),
     "apprenticeship": re.compile(
         r"\b(?:contrat (?:d |en )?(?:apprentissage|alternance)|contrat (?:de professionnalisation"
-        r"|pro)|alternance (?:de |d une duree de )?\d+ (?:(?:a|ou) \d+ )?(?:mois|ans?)"
-        r"(?! d experience)|cette alternance|this apprenticeship)\b"
+        r"|pro)|(?:alternance|apprentissage) (?:de |d une duree de )?\d+ (?:(?:a|ou) \d+ )?"
+        r"(?:mois|ans?)(?! d experience)|cette alternance|this apprenticeship)\b"
     ),
 }
 # LinkedIn's label for a traineeship of either kind, alone on its line of the page read as the
 # description: a sentence, or another offer's title, can hold its words.
 _LINKEDIN_TRAINEE = re.compile(r"^\s*Stagiaire / Alternant\s*$", re.MULTILINE)
-# The line where an ad ends on LinkedIn's page: no phrase is read in the other offers after it.
+# The line where an ad ends on LinkedIn's page: the other offers after it are not read.
 _AD_END = re.compile(
     r"^\s*(?:Activer une alerte emploi pour|Offres similaires|Plus d.offres d.emploi)", re.MULTILINE
 )
@@ -83,7 +83,8 @@ def _described(description: str) -> list[str]:
     name only an apprenticeship; else a permanent or fixed-term one by its word, next to no
     word for a traineeship; else a traineeship by one of _DESCRIBED's phrases.
     « stage » is no such word in an English text (« at every stage of the process »)."""
-    folded = _NO_CONTRACT.sub(" ", _folded(_AD_END.split(description, maxsplit=1)[0]))
+    description = _AD_END.split(description, maxsplit=1)[0]
+    folded = _NO_CONTRACT.sub(" ", _folded(description))
     phrased = [contract for contract, phrase in _DESCRIBED.items() if phrase.search(folded)]
     if _LINKEDIN_TRAINEE.search(description):
         if "internship" not in phrased and _LABELLED_APPRENTICE.search(folded):
