@@ -1,5 +1,6 @@
 import os
 import signal
+import threading
 import time
 from collections.abc import Callable
 from contextlib import closing
@@ -23,6 +24,7 @@ from applai.watch.linkedin import (
     ToolRefused,
     call_tool,
     describe_linkedin_offers,
+    read_linkedin_offer,
 )
 
 NOON = datetime(2026, 11, 20, 12, 0)
@@ -522,3 +524,47 @@ def test_a_linkedin_text_without_a_header_or_failed_read_leaves_manual_fields_un
         "Ingénieur IA générative",
         "Givre Énergie",
     )
+
+
+def test_an_offer_read_for_google_during_a_runs_call_waits_for_it(
+    engine: Engine, server: FictionalServer, monkeypatch: pytest.MonkeyPatch
+):
+    server.serve({"4000000001": _job(POSTING), "4000000002": _job("Lue pour Google.")})
+    _offer(engine, "4000000001")
+    with Session(engine) as session:
+        found = Offer(user_id=1, url="https://www.google.com/search?q=x", title="IA", company="X")
+        session.add(found)
+        session.commit()
+        found_id = found.id
+    texts: list[str] = []
+    calling, at_once = threading.Semaphore(1), threading.Event()
+
+    def read_for_google() -> None:
+        with Session(engine) as session:
+            url, later = (
+                "https://www.linkedin.com/jobs/view/4000000002",
+                NOON + timedelta(minutes=1),
+            )
+            offer = session.get_one(Offer, found_id)
+            texts.append(read_linkedin_offer(session, offer, url, later))
+
+    reading = threading.Thread(target=read_for_google)
+    call = LinkedInServer.call_tool
+
+    def overlap(self: LinkedInServer, tool: str, arguments: dict[str, Any]) -> str:
+        if not calling.acquire(blocking=False):
+            at_once.set()
+        elif reading.ident is None:
+            reading.start()
+            at_once.wait(0.5)  # time for the other read to reach the server, if it could
+        text = call(self, tool, arguments)
+        calling.release()
+        return text
+
+    monkeypatch.setattr(LinkedInServer, "call_tool", overlap)
+
+    assert _run(engine) == []
+    reading.join(30)
+
+    assert (at_once.is_set(), texts) == (False, ["Lue pour Google."])
+    assert len(server.calls()) == len(_read_times(engine)) == 2

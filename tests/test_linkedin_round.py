@@ -386,7 +386,9 @@ def test_a_scan_started_while_the_round_reads_an_offer_neither_reads_nor_triages
         while scanner_of(client).status().linkedin_progress is None:  # it has the offer to read
             assert time.monotonic() < deadline
             time.sleep(0.01)
-        time.sleep(0.3)  # time for its call, if it could make one
+        deadline = time.monotonic() + 1  # time for its call, if it could make one
+        while not server.calls() and time.monotonic() < deadline:
+            time.sleep(0.01)
 
     linkedin.on_view = scan_meanwhile
     tick(A)
