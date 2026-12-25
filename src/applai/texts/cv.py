@@ -71,8 +71,8 @@ def offer_contract(
     title: str, contract: str | None, headlines: Collection[str], targets: Sequence[str],
     description: str | None = None,
 ) -> str:  # fmt: skip
-    """The offer's contract in the profile's words: the offer's own, then its title's, then its
-    description's (when it names only one).
+    """The offer's contract in the profile's words: the first of contracts_named that
+    has a headline.
 
     Unknown or without a headline: the first of targets that has one. CvError when none does.
     """

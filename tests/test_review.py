@@ -105,11 +105,12 @@ def test_a_card_uses_received_at_before_created_at(engine: Engine, client: TestC
         ("Data engineer", "Contrat en alternance", "apprenticeship"),
         ("Stage - Data", None, "internship"),
         ("Data engineer", None, None),
-        ("Stage - Data", "CDI", "permanent"),  # the offer's own contract comes before its title
+        ("Stage - Data", "CDI", "internship"),  # a title's one traineeship comes first
+        ("CDI ou stage - Data", "Stage", "internship"),  # else the offer's own contract does
         ("Data engineer", "Freelance", None),  # a contract with no name here is none
     ],
 )
-def test_a_card_has_the_contract_type_found_in_the_contract_then_the_title(
+def test_a_card_has_the_contract_type_its_title_or_its_contract_names(
     engine: Engine, client: TestClient, title: str, contract: str | None, expected: str | None
 ):
     reviewed_offer(engine, "data-engineer", "triaged", score=82, title=title, contract=contract)
