@@ -31,8 +31,8 @@ _TITLE_WORDS = _CONTRACTS | {
 # machine learning.
 _NO_CONTRACT = re.compile(
     r"\b(?:(?:early|late|later|mid|growth|seed|series [a-f]|clinical|multi) stages?(?! de | \d)"
-    r"|(?:graduate|management) trainees?|apprentissage (?:automatique|profond|machine|federe"
-    r"|statistique|continu|par|(?:(?:auto|semi|non) )?supervise))\b"
+    r"|(?:graduate|management) trainees?|(?<!contrat d )apprentissage (?:automatique|profond"
+    r"|machine|federe|statistique|continu|par|(?:(?:auto|semi|non) )?supervise))\b"
 )
 # The folded phrases by which a description names the job's own traineeship. The words alone are
 # in permanent jobs' too: « culture de l'apprentissage », « hors stages et alternance ».
@@ -43,13 +43,16 @@ _DESCRIBED = {
         r"|\d+ months? internship|this internship)\b"
     ),
     "apprenticeship": re.compile(
-        r"\b(?:contrat (?:d |en )(?:apprentissage|alternance)|contrat (?:de professionnalisation"
-        r"|pro)|alternance (?:de |d une duree de )?\d+|cette alternance|this apprenticeship)\b"
+        r"\b(?:contrat (?:d |en )?(?:apprentissage|alternance)|contrat (?:de professionnalisation"
+        r"|pro)|(?:alternance|apprentissage) (?:de |d une duree de )?\d+ (?:(?:a|ou) \d+ )?"
+        r"(?:mois|ans?)|cette alternance|this apprenticeship)\b"
     ),
 }
 # LinkedIn's label for a traineeship of either kind, alone on its line of the page read as the
 # description: a sentence, or another offer's title, can hold its words.
 _LINKEDIN_TRAINEE = re.compile(r"^\s*Stagiaire / Alternant\s*$", re.MULTILINE)
+# With that label, the folded words that make it an apprenticeship, when no phrase names a stage.
+_LABELLED_APPRENTICE = re.compile(r"\b(?<!ou )(?<!experience )en (?:alternance|apprentissage)\b")
 # What separates a title's parts: « Growth - Stage » is an internship, « growth-stage » is not.
 _PARTS = re.compile(r"\s-|-\s|[\N{EN DASH}\N{EM DASH}()\[\]|:/,]")
 # Workday's abbreviation for stage opens a title: « STG » then a hyphen or an en dash.
@@ -69,13 +72,15 @@ def _named_in(text: str, words: Mapping[str, str]) -> list[str]:
 
 
 def _described(description: str) -> list[str]:
-    """The contracts a description names: with LinkedIn's label, an internship unless _DESCRIBED's
-    phrases name only an apprenticeship; else a permanent or fixed-term one by its word, next to no
-    word for a traineeship; else a traineeship by one of these phrases.
+    """The contracts a description names: with LinkedIn's label, an internship unless they
+    name only an apprenticeship; else a permanent or fixed-term one by its word, next to no
+    word for a traineeship; else a traineeship by one of _DESCRIBED's phrases.
     « stage » is no such word in an English text (« at every stage of the process »)."""
-    folded = _folded(description)
+    folded = _NO_CONTRACT.sub(" ", _folded(description))
     phrased = [contract for contract, phrase in _DESCRIBED.items() if phrase.search(folded)]
     if _LINKEDIN_TRAINEE.search(description):
+        if "internship" not in phrased and _LABELLED_APPRENTICE.search(folded):
+            return ["apprenticeship"]
         return phrased if phrased == ["apprenticeship"] else ["internship"]
     named = _named_in(description, _CONTRACTS)
     if "internship" in named and reads_english(description):
