@@ -568,3 +568,5 @@ def test_an_offer_read_for_google_during_a_runs_call_waits_for_it(
 
     assert (at_once.is_set(), texts) == (False, ["Lue pour Google."])
     assert len(server.calls()) == len(_read_times(engine)) == 2
+    # its time is taken after the wait, so the next call's 10 seconds run from its own
+    assert max(_read_times(engine)) >= NOON + timedelta(minutes=1, seconds=0.4)

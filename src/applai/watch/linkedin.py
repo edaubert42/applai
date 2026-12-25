@@ -250,7 +250,9 @@ def read_linkedin_offer(session: Session, offer: Offer, url: str, now: datetime)
     if match is None:
         raise LinkedInError("linkedin_no_job_id")
     session.commit()  # nothing is held in the database while another run reads
+    asked = time.monotonic()
     with READING:
+        now += timedelta(seconds=time.monotonic() - asked)  # the call's time, after the wait
         if not _may_read(session, offer.user_id, now):
             raise LinkedInError(LIMIT)
         session.add(LinkedInRead(user_id=offer.user_id, offer_id=offer.id, read_at=now))

@@ -258,6 +258,10 @@ def test_at_the_days_limit_the_round_ends_and_the_next_scan_reads_the_offers(
     assert (offers[B].state, offers[B].detail_error) == ("new", "linkedin_limit")
     assert (offers[C].state, offers[C].detail_error) == ("new", None)
     assert _errors(engine) == [f"linkedin_offer:{offers[B].id}:linkedin_limit"]
+    sites = {row["id"]: row for row in client.get("/api/services").json()["sites"]}
+    search = sites["search_linkedin"]  # the limit is applAI's own: no session to check
+    assert (search["state"] != "red", search["hint"] != "check_linkedin") == (True, True)
+    assert search["last_error"] is None
 
     linkedin.clock.now += timedelta(days=1)
     _scan(client)
