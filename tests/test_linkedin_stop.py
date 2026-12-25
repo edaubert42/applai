@@ -264,6 +264,23 @@ def test_a_warning_on_a_google_offer_read_alone_stops_the_scan_and_blames_linked
     assert (listed, errors, server.asked()) == ([], [kept], [SECOND])
 
 
+def test_a_warning_on_an_offer_of_the_public_search_shows_on_the_linkedin_row_only(
+    data_dir: Path, app: FastAPI, server: Server
+):
+    server.serve(_4000000001={"_error_code": "rate_limited"})
+    offer = _linkedin(FIRST)
+    offer.source = "search_linkedin"
+    seed_rows(data_dir, offer)
+
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        errors, rows = _scan_errors(client), _rows(client)
+
+    alert, search = rows["alert_linkedin"], rows["search_linkedin"]
+    assert errors == ["linkedin_rate_limited"]
+    assert (alert["state"], alert["hint"], alert["stop_id"]) == ("red", "linkedin_rate_limited", 1)
+    assert (search["state"], search["hint"], search["last_error"]) == ("green", None, None)
+
+
 @pytest.mark.parametrize("cards", [2])
 def test_resume_calls_nothing_the_next_scan_reads_and_a_new_warning_stops_with_its_own_time(
     data_dir: Path, app: FastAPI, server: Server, clock: Clock

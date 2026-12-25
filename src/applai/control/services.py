@@ -140,8 +140,8 @@ def _site_health(
     checks = [o.closed_checked_at for o in offers if o.closed_checked_at and not o.detail_error]
     read_at = max([*(reads[o.id] for o in offers if o.id in reads), *checks], default=None)
     offers = [o for o in offers if not offer_removed(o.detail_error)]  # the site's, not ours
-    if ext:  # a Google offer's LinkedIn link: the LinkedIn row's, the extension read its page
-        offers = [o for o in offers if o.detail_error not in WARNINGS.values()]
+    # A warning on the account is the LinkedIn row's alone: _sites shows its stop there.
+    offers = [o for o in offers if o.detail_error not in WARNINGS.values()]
     fail_at = max((w for o in offers if (w := fail_of(o))), default=None)
     active = [(w or datetime.min, o.detail_error) for o in offers if o.detail_error]
     msg = max(active, key=lambda x: x[0])[1] if active else None
