@@ -330,6 +330,8 @@ def test_the_offer_contract_is_mapped_to_the_profile_words(
         ("Startup en early stage depuis 6 mois.", "freelance"),
         ("Une culture de l'apprentissage. 5 ans d'expérience en Python.", "freelance"),
         ("Hors alternance, 5 ans d'expérience en Python.", "freelance"),
+        ("Après une période d'apprentissage de 3 mois, vous serez autonome.", "freelance"),
+        ("Un parcours d'apprentissage de 2 ans.", "freelance"),
         ("En growth stage depuis 18 mois.", "freelance"),
         ("Après un stage, 24 mois d'expérience en Python.", "freelance"),
         # LinkedIn's label, alone on its line, and its words elsewhere

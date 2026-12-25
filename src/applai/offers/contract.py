@@ -45,8 +45,8 @@ _DESCRIBED = {
     ),
     "apprenticeship": re.compile(
         r"\b(?:contrat (?:d |en )?(?:apprentissage|alternance)|contrat (?:de professionnalisation"
-        r"|pro)|(?:alternance|apprentissage) (?:de |d une duree de )?\d+ (?:(?:a|ou) \d+ )?"
-        r"(?:mois|ans?)(?! d experience)|cette alternance|this apprenticeship)\b"
+        r"|pro)|(?:alternance|(?<!\bd )apprentissage) (?:de |d une duree de )?\d+ "
+        r"(?:(?:a|ou) \d+ )?(?:mois|ans?)(?! d experience)|cette alternance|this apprenticeship)\b"
     ),
 }
 # LinkedIn's label for a traineeship of either kind, alone on its line of the page read as the
