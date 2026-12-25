@@ -3,7 +3,8 @@ themselves, applAI only generating its texts.
 
 add() finds the offer by its exact URL, as POST /api/offers does, or adds it, origin manual. An
 offer still new is described at once, from its page (watch.details.describe_offer) or from the
-text pasted; a page read only by the extension or LinkedIn's reader asks for its text. A pasted
+text pasted; a page read only by the extension (unless its ATS's API gives its text) or
+LinkedIn's reader asks for its text. A pasted
 offer with no logo, whose company has none in logos/, gets one from its company's site
 (company_site); none when the text names no such site or no download works. The offer
 is then accepted, no triage, no label, and its application marked by_hand_at, in one transaction.
@@ -60,6 +61,7 @@ from applai.watch.details import (
     read_by_extension,
 )
 from applai.watch.match.offer import offer_at
+from applai.watch.page.ats_api import ats_api
 from applai.watch.page.logos import LOGOS_DIR, cached_logo, download_logo, site_logos
 
 BY_HAND = "Candidature à la main : aucun agent d'applAI ne la prépare."
@@ -131,11 +133,12 @@ def add(
         if pasted is not None:
             offer.title, offer.company, offer.description = pasted
             _site_logo(offer, data_dir, http)
-        elif http is None or on_linkedin(url) or read_by_extension(url):
+        elif http is None or on_linkedin(url) or (read_by_extension(url) and not ats_api(url)):
             raise Unreadable(url)
         else:
+            html = "" if read_by_extension(url) else None  # its page not read: its ATS's API only
             try:
-                describe_offer(session, offer, data_dir, http, refuse_sign_in=True)
+                describe_offer(session, offer, data_dir, http, html, refuse_sign_in=True)
             except PageError:
                 raise Unreadable(url) from None
     if created:  # SQLite lets one writer through: a rival added meanwhile is seen from here on

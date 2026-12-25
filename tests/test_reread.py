@@ -135,6 +135,20 @@ def _read_again(client: TestClient, offer_id: int, html: str = PAGE.format(ASHBY
     assert sent.status_code == 204
 
 
+def test_a_link_read_again_says_why_its_atss_api_failed(env: Env, client: TestClient):
+    link = "https://job-boards.greenhouse.io/givre/jobs/41"
+    offer_id = env.offer()
+    env.pages[link], env.scores = 200, [72]  # its API answers 404
+
+    _read_again(client, offer_id, PAGE.format(link))
+
+    offer = env.stored(offer_id)[0]
+    assert (offer.description, offer.detail_error) == (
+        NEW_TEXT,
+        "the offer's API answered HTTP 404",
+    )
+
+
 def test_only_a_google_offer_described_from_its_alert_in_to_review_has_the_button(
     env: Env, client: TestClient
 ):

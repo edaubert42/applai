@@ -1,5 +1,6 @@
 """applai retriage reads the triaged offers' pages again and triages them again."""
 
+import json
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -58,10 +59,13 @@ class Setup:
         self.fetched: list[str] = []  # the URLs the network was asked for
         self.pages: dict[str, int] = {}  # the status each URL answers, 404 for the others
         self.texts: dict[str, str] = {}  # what a page says, NEW_TEXT for the others
+        self.bodies: dict[str, str] = {}  # what a URL answers as it is, with a 200
         self.backend = FakeBackend([])
 
         def serve(request: httpx2.Request) -> httpx2.Response:
             self.fetched.append(str(request.url))
+            if str(request.url) in self.bodies:
+                return httpx2.Response(200, text=self.bodies[str(request.url)])
             status = self.pages.get(str(request.url), 404)
             return httpx2.Response(
                 status, text=f"<main>{self.texts.get(str(request.url), NEW_TEXT)}</main>"
@@ -176,6 +180,73 @@ def test_a_page_saying_the_offer_is_closed_sets_it_aside_instead_of_triaging_it_
     assert setup.stored(open_one)[0].state == "later"
     assert len(setup.backend.specs) == 1  # only the open offer was triaged again
     assert "1 triaged again, 0 skipped, 0 failed, 1 closed" in capsys.readouterr().out
+
+
+LONG_TEXT = "Pivoine Analytics relie les catalogues des bibliothèques. " * 3
+
+
+def test_short_text_triages_only_the_offers_whose_text_got_longer(
+    setup: Setup, capsys: pytest.CaptureFixture[str]
+):
+    urls = [_url(name) for name in ("longer", "same", "long")]
+    texts = ("Court.", LONG_TEXT, "x" * 1000)
+    ids = [setup.offer(url, description=text) for url, text in zip(urls, texts, strict=True)]
+    ids.append(setup.offer(_url("1", "apply.workable.com")))
+    setup.pages |= dict.fromkeys(urls, 200)
+    setup.texts |= {urls[0]: LONG_TEXT, urls[1]: LONG_TEXT.strip()}
+    setup.answer(77)
+
+    setup.retriage("--short-text")
+    setup.retriage("--short-text")
+
+    assert [setup.stored(offer_id)[1].score for offer_id in ids] == [77, 40, 40, 40]
+    assert len(setup.backend.specs) == 1 and urls[2] not in setup.fetched
+    printed = capsys.readouterr().out
+    assert "1 triaged again, 2 skipped, 0 failed" in printed
+    assert "0 triaged again, 3 skipped, 0 failed" in printed
+
+
+@pytest.mark.parametrize("options", [[], ["--short-text"]])
+def test_a_failing_ats_api_keeps_the_longer_text_until_a_retry_reads_it(
+    setup: Setup, options: list[str]
+):
+    url = "https://job-boards.greenhouse.io/pivoine/jobs/41"
+    api = "https://boards-api.greenhouse.io/v1/boards/pivoine/jobs/41"
+    offer_id = setup.offer(url, description=LONG_TEXT)
+    setup.pages[url], setup.texts[url] = 200, "Formulaire."
+
+    setup.retriage(*options)
+
+    offer = setup.stored(offer_id)[0]
+    assert offer.description == LONG_TEXT
+    assert offer.detail_error == "the offer's API answered HTTP 404"
+    assert offer.detail_failed_at is not None and setup.backend.specs == []
+
+    setup.bodies[api] = json.dumps({"content": LONG_TEXT * 2})
+    setup.answer(77)
+    setup.retriage(*options)
+
+    offer, triage = setup.stored(offer_id)
+    assert (triage.score, offer.detail_error, setup.fetched.count(api)) == (77, None, 2)
+
+
+def test_two_overlapping_short_text_runs_keep_the_first_longer_text(setup: Setup):
+    offer_id = setup.offer(_url("1"), description="Court.")
+    setup.pages[_url("1")], setup.texts[_url("1")] = 200, LONG_TEXT
+    setup.answer(71, 72)
+    fake, started = setup.backend, list[int]()
+
+    class SecondRunMeanwhile:
+        def run(self, spec: AgentSpec) -> AgentResult:
+            if not started:
+                started.append(1)
+                main(["retriage", "--short-text"], http=setup.http, runner=AgentRunner(fake))
+            return fake.run(spec)
+
+    main(["retriage", "--short-text"], http=setup.http, runner=AgentRunner(SecondRunMeanwhile()))
+
+    offer, triage = setup.stored(offer_id)
+    assert (offer.description, triage.score) == (LONG_TEXT.strip(), 71)
 
 
 def test_an_accepted_offer_is_not_read_or_triaged_again(setup: Setup):
