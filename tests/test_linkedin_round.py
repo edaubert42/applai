@@ -34,14 +34,15 @@ from applai.app import create_app
 from applai.control import supervisor
 from applai.models import LinkedInRead, Offer, Scan
 from applai.offers.triage import AGENT as TRIAGE
-from applai.pipeline import linkedin_search
+from applai.pipeline import linkedin_round, linkedin_search
 from applai.profile import load_profile
 from applai.watch.linkedin import COMMAND_VARIABLE, LinkedInServer
-from applai.watch.scan import Watch
+from applai.watch.scan import Watch, read_linkedin
 
 A, B, C, D = 4100000001, 4100000002, 4100000003, 4100000004
 TEXT = "Pivoine Analytics\nrecrute.\nPython et SQL.\nRAG"
 JOB = {"sections": {"job_posting": "Lu avec le compte."}}
+WARNED = {"_error_code": "rate_limited"}
 TEN = timedelta(seconds=10)
 REFUSED = httpx2.Response(429)
 REMOVED = "https://www.linkedin.com/jobs/ai-engineer-jobs?trk=expired_jd_redirect"
@@ -162,9 +163,9 @@ def _during_calls(monkeypatch: pytest.MonkeyPatch, run: Callable[[int], object])
     """Run it during each call to the MCP server, given the call's job."""
     call = LinkedInServer.call_tool
 
-    def held(self: LinkedInServer, tool: str, arguments: dict[str, Any]) -> str:
+    def held(self: LinkedInServer, tool: str, arguments: dict[str, Any], *check: Any) -> str:
         run(int(arguments["job_id"]))
-        return call(self, tool, arguments)
+        return call(self, tool, arguments, *check)
 
     monkeypatch.setattr(LinkedInServer, "call_tool", held)
 
@@ -300,6 +301,112 @@ def test_after_3_failed_calls_in_a_row_the_round_stops_and_the_next_one_leaves_t
     server.serve({str(job): JOB for job in (A, B, C)})
     _scan(client)
     assert _states(engine) == dict.fromkeys((A, B, C, D), "triaged")
+
+
+def test_a_warning_ends_the_round_and_until_the_resume_only_public_pages_are_read(
+    engine: Engine, linkedin: LinkedIn, server: FictionalServer, tick: Tick, client: TestClient
+):
+    server.serve({str(A): WARNED} | {str(job): JOB for job in (B, C)})
+    linkedin.offers[A] = REFUSED
+
+    tick(A, B, C)
+
+    kept = "linkedin_rate_limited"
+    offers = _offers(engine)
+    assert [(offers[job].state, offers[job].detail_error) for job in (A, B, C)] == [
+        ("new", kept),
+        ("new", None),
+        ("new", None),
+    ]
+    assert (_called(server), _errors(engine)) == ([A], [kept])
+
+    linkedin.clock.now += timedelta(hours=1)
+    linkedin.offers[C] = REFUSED
+    tick()  # B's public page needs no account, C waits for it
+    assert _states(engine) == {A: "new", B: "triaged", C: "new"}
+    assert (_offers(engine)[C].detail_error, _called(server), _errors(engine)) == (
+        None,
+        [A],
+        [kept],
+    )
+
+    assert client.post("/api/linkedin/stops/1/resume").status_code == 204
+    assert _errors(engine) == []
+    server.serve({str(job): JOB for job in (A, C)})
+    linkedin.clock.now += timedelta(hours=1)
+    tick()
+    assert _called(server) == [A, A, C]
+    assert _states(engine) == dict.fromkeys((A, B, C), "triaged")
+
+
+def test_a_round_that_waited_for_a_scans_warned_call_calls_nothing(
+    engine: Engine,
+    linkedin: LinkedIn,
+    server: FictionalServer,
+    tick: Tick,
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    server.serve({str(A): WARNED, str(B): JOB})
+    with Session(engine) as session, session.begin():  # a job alert's, which the scan reads
+        url = f"https://www.linkedin.com/jobs/view/{A}"
+        session.add(Offer(user_id=1, url=url, title="AI Engineer", company="Cèdre"))
+    linkedin.offers[B] = REFUSED
+    a_round = threading.Thread(target=tick, args=(B,))
+
+    def overlap(_job: int) -> None:
+        if a_round.ident is None:
+            a_round.start()
+            a_round.join(0.5)  # time for its call, if it could make one
+
+    _during_calls(monkeypatch, overlap)
+    _scan(client)
+    a_round.join(30)
+
+    assert _called(server) == [A]
+    assert (_states(engine), _offers(engine)[B].detail_error) == ({A: "new", B: "new"}, None)
+    assert _errors(engine) == ["linkedin_rate_limited"]
+
+
+def test_a_resume_before_the_round_ends_leaves_no_error_that_says_to_resume(
+    engine: Engine,
+    linkedin: LinkedIn,
+    server: FictionalServer,
+    tick: Tick,
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    server.serve({str(A): WARNED})
+    linkedin.offers[A] = REFUSED
+
+    def then_resume(*args: Any) -> None:
+        read_linkedin(*args)
+        assert client.post("/api/linkedin/stops/1/resume").status_code == 204
+
+    monkeypatch.setattr(linkedin_round, "read_linkedin", then_resume)
+    tick(A)
+
+    assert (_called(server), _errors(engine)) == ([A], [])
+    assert (_states(engine), _offers(engine)[A].detail_error) == ({A: "new"}, None)
+
+
+def test_a_warning_on_an_offer_the_candidate_takes_meanwhile_stops_the_account_not_the_offer(
+    engine: Engine,
+    linkedin: LinkedIn,
+    server: FictionalServer,
+    tick: Tick,
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    server.serve({str(A): WARNED, str(B): JOB})
+    linkedin.offers[A] = REFUSED
+    _during_calls(monkeypatch, lambda job: _by_hand(client, job))
+
+    tick(A, B)
+
+    assert _states(engine) == {A: "accepted", B: "new"}
+    assert _offers(engine)[A].detail_error is None
+    assert (_called(server), _errors(engine)) == ([A], ["linkedin_rate_limited"])
 
 
 def test_one_failed_call_leaves_its_offer_new_and_the_round_goes_on(

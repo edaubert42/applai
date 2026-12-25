@@ -43,4 +43,5 @@ export const watchApi = {
   scanStatus: () => request<ScanStatus>("GET", "/api/scan"),
   startScan: () => request<unknown>("POST", "/api/scan"),
   stopScan: () => requestEmpty("POST", "/api/scan/stop"),
+  endLinkedInStop: (stop: number) => requestEmpty("POST", `/api/linkedin/stops/${stop}/resume`),
 };

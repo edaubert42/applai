@@ -34,6 +34,7 @@ from applai.models.watch import (
     CompanyRating,
     LinkedInRead,
     LinkedInSearch,
+    LinkedInStop,
     MailRead,
     Scan,
 )
@@ -56,6 +57,7 @@ __all__ = [
     "Label",
     "LinkedInRead",
     "LinkedInSearch",
+    "LinkedInStop",
     "MailRead",
     "Offer",
     "OfferOrigin",

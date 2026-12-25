@@ -58,13 +58,17 @@ class Offer(Base):
     detail_error: Mapped[
         str | None
     ]  # why the offer's page could not be read (applai.watch.details)
-    detail_failed_at: Mapped[datetime | None]  # the last of them, never cleared
+    detail_failed_at: Mapped[
+        datetime | None
+    ]  # the last of them; watch.account.linkedin_stop.end_stop alone clears it
     closed_checked_at: Mapped[datetime | None]  # when its page was last read for being closed
     closed_at: Mapped[
         datetime | None
     ]  # when the site was found to have closed it (applai.offers.closed)
     page_failures: Mapped[int] = mapped_column(server_default="0")  # by the extension
     page_failed_at: Mapped[datetime | None]  # the last of them (applai.api.browser)
+    # A Google offer only LinkedIn could give, its account stopped then (applai.watch.google).
+    linkedin_waited_at: Mapped[datetime | None]
     reread_requested_at: Mapped[
         datetime | None
     ]  # the button: set until it ends (applai.offers.reread)

@@ -1,5 +1,6 @@
 """A Google offer whose text was not read is read again by a button (applai.offers.reread)."""
 
+import shlex
 from collections.abc import Iterator
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -16,9 +17,10 @@ from sqlalchemy.orm import Session
 from applai.agents import AgentResult, AgentRunner, AgentSpec, Usage
 from applai.app import create_app
 from applai.database import open_database
-from applai.models import AgentRun, Offer, Triage
+from applai.models import AgentRun, LinkedInStop, Offer, Triage
 from applai.offers.triage import TRIAGE_MODEL
 from applai.watch.details import ALERT_ONLY
+from applai.watch.linkedin import COMMAND_VARIABLE
 from applai.watch.scan import Watch
 
 DEMO_DIR = Path(__file__).parents[1] / "demo" / "candidate"
@@ -209,6 +211,25 @@ def test_links_that_fail_again_leave_the_offer_unchanged_and_say_why_until_the_n
     assert triage.agent_run_id == before[1].agent_run_id and env.specs == []
     client.post(f"/api/offers/{offer_id}/reread")
     assert _card_of(client, offer_id)["reread_error"] is None
+
+
+def test_a_read_through_linkedin_while_its_account_is_stopped_calls_nothing_and_says_why(
+    env: Env, client: TestClient, monkeypatch: pytest.MonkeyPatch
+):
+    started = env.root / "started"
+    monkeypatch.setenv(COMMAND_VARIABLE, shlex.join(["touch", str(started)]))
+    offer_id = env.offer()
+    engine = open_database(env.root)
+    with Session(engine) as s, s.begin():
+        s.add(LinkedInStop(user_id=1, code="linkedin_auth_required", stopped_at=ASKED_AT))
+    engine.dispose()
+
+    _read_again(client, offer_id, PAGE.format("https://fr.linkedin.com/jobs/view/4000000001"))
+
+    card = _card_of(client, offer_id)
+    assert (card["reread_error"], card["can_reread"]) == ("linkedin_auth_required", True)
+    assert env.stored(offer_id)[0].detail_error is None
+    assert not started.exists()
 
 
 def test_a_page_the_extension_could_not_fetch_or_with_no_allowed_link_says_why(

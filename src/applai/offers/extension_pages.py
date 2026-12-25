@@ -43,6 +43,7 @@ from applai.offers.triage import retriage_offer, triage_offer
 from applai.orchestrator import TransitionError
 from applai.profile import Profile, ProfileError, load_profile
 from applai.watch import details
+from applai.watch.account.linkedin_stop import current_stop
 from applai.watch.details import (
     MAX_PAGE_FAILURES,
     PageError,
@@ -88,8 +89,9 @@ def read_in_tab(offer: Offer) -> bool:
 
 
 def _waiting(offer: Offer, last_scan: datetime | None) -> bool:
-    """New, read by the extension, and not failed since the last scan started."""
-    failed = offer.page_failed_at
+    """New, read by the extension, and neither failed nor left waiting for LinkedIn's account
+    since the last scan started."""
+    failed = max(filter(None, (offer.page_failed_at, offer.linkedin_waited_at)), default=None)
     return (
         offer.user_id == LOCAL_USER_ID
         and offer.state == OfferState.NEW
@@ -126,7 +128,10 @@ def listed(state: State) -> list[Page]:
         again = {o.id for o in asked}  # a page asked again is read for its text, not for closing
         checked = closed.due_in_browser(session, utc(state.clock()))
         checked = [o for o in checked if o.id not in again]
-        return [Page(o.id, o.url, read_in_tab(o)) for o in [*waiting, *asked, *checked]]
+        pages = [*waiting, *asked, *checked]
+        if current_stop(session, LOCAL_USER_ID):  # the extension's fetch would use the account
+            pages = [o for o in pages if not on_linkedin(o.url)]
+        return [Page(o.id, o.url, read_in_tab(o)) for o in pages]
 
 
 def received(state: State, offer_id: int, html: str) -> Later | None:

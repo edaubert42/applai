@@ -93,6 +93,23 @@ class LinkedInRead(Base):
     read_at: Mapped[datetime] = mapped_column(index=True)
 
 
+class LinkedInStop(Base):
+    """A warning LinkedIn gave on the candidate's account.
+
+    Its codes are applai.watch.account.linkedin_stop.WARNINGS. While one has no resumed_at,
+    nothing uses the account. Two runs warned at once each add theirs; only the candidate's
+    « Reprendre » sets resumed_at.
+    """
+
+    __tablename__ = "linkedin_stops"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int]
+    code: Mapped[str]  # the page words it: message.<code>, settings.hint.<code>
+    stopped_at: Mapped[datetime]
+    resumed_at: Mapped[datetime | None]
+
+
 class Scan(Base):
     """One run of the watch (applai.pipeline.scan): the new offers it found and each step's error.
 

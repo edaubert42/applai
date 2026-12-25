@@ -253,12 +253,14 @@ def test_an_offer_moved_during_its_own_call_keeps_its_state_and_the_run_goes_on(
 
     call = LinkedInServer.call_tool
 
-    def call_while_screened_out(self: LinkedInServer, tool: str, arguments: dict[str, Any]) -> str:
+    def call_while_screened_out(
+        self: LinkedInServer, tool: str, arguments: dict[str, Any], *check: Any
+    ) -> str:
         if arguments["job_id"] == "4000000001":  # the rest of applAI writes during the call
             with Session(engine) as session:
                 move(session, session.get_one(Offer, first), OfferState.SCREENED_OUT, Actor.WATCH)
                 session.commit()
-        return call(self, tool, arguments)
+        return call(self, tool, arguments, *check)
 
     monkeypatch.setattr(LinkedInServer, "call_tool", call_while_screened_out)
 
@@ -551,13 +553,13 @@ def test_an_offer_read_for_google_during_a_runs_call_waits_for_it(
     reading = threading.Thread(target=read_for_google)
     call = LinkedInServer.call_tool
 
-    def overlap(self: LinkedInServer, tool: str, arguments: dict[str, Any]) -> str:
+    def overlap(self: LinkedInServer, tool: str, arguments: dict[str, Any], *check: Any) -> str:
         if not calling.acquire(blocking=False):
             at_once.set()
         elif reading.ident is None:
             reading.start()
             at_once.wait(0.5)  # time for the other read to reach the server, if it could
-        text = call(self, tool, arguments)
+        text = call(self, tool, arguments, *check)
         calling.release()
         return text
 

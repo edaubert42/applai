@@ -24,6 +24,7 @@ from applai.orchestrator import TransitionError
 from applai.pipeline.scan import Triaging, cancellable_sleep, ignore_service, scan_plain
 from applai.pipeline.scan_reads import add_errors
 from applai.profile import Profile
+from applai.watch.account.linkedin_stop import without_ended
 from applai.watch.details import describe_offer
 from applai.watch.linkedin import MIN_INTERVAL, READING
 from applai.watch.page.linkedin_offer import read_offer
@@ -66,7 +67,7 @@ class Round:
                 )
         finally:
             with SCAN_ERRORS_LOCK, Session(self.engine) as session, session.begin():
-                add_errors(session, errors)
+                add_errors(session, without_ended(session, LOCAL_USER_ID, errors))
 
     def _read_public(
         self,
