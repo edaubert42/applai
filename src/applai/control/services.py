@@ -32,6 +32,7 @@ from applai.watch.account.linkedin_stop import WARNINGS, current_stop
 from applai.watch.alerts import SOURCES
 from applai.watch.details import api_failed, offer_removed, on_linkedin, read_by_extension
 from applai.watch.linkedin import COMMAND_VARIABLE as LINKEDIN_VAR
+from applai.watch.linkedin import LIMIT
 from applai.watch.mail import CLIENT_ID_VARIABLE as MAIL_VAR
 from applai.watch.mail import TOKEN_FILE
 from applai.watch.notion import TOKEN_VARIABLE as NOTION_VAR
@@ -139,7 +140,8 @@ def _site_health(
     # A closed check that read the page (no error left) is a read too.
     checks = [o.closed_checked_at for o in offers if o.closed_checked_at and not o.detail_error]
     read_at = max([*(reads[o.id] for o in offers if o.id in reads), *checks], default=None)
-    offers = [o for o in offers if not offer_removed(o.detail_error)]  # the site's, not ours
+    # A removed page is the site's doing, the reading limit applAI's own: neither is a failure.
+    offers = [o for o in offers if not offer_removed(o.detail_error) and o.detail_error != LIMIT]
     # A warning on the account is the LinkedIn row's alone: _sites shows its stop there.
     offers = [o for o in offers if o.detail_error not in WARNINGS.values()]
     fail_at = max((w for o in offers if (w := fail_of(o))), default=None)

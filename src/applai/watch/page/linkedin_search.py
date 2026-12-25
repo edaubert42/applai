@@ -97,13 +97,18 @@ def take_next(
     return query, f"{_PAGE}?{urlencode(asks)}"
 
 
-def read_search(http: httpx2.Client, url: str) -> tuple[list[Match], bool]:
-    """The offers of a search's page, and whether it is full; else SearchError. One request, with
-    no cookie: a redirect, LinkedIn's way to its sign-in page, is not followed."""
+def get_signed_out(http: httpx2.Client, url: str) -> httpx2.Response:
+    """LinkedIn's answer to one request with no cookie: a redirect, its way to its sign-in page,
+    is not followed."""
     request = http.build_request("GET", url)
     request.headers.pop("Cookie", None)  # the client keeps the cookies of the sites it reads
+    return http.send(request, follow_redirects=False)
+
+
+def read_search(http: httpx2.Client, url: str) -> tuple[list[Match], bool]:
+    """The offers of a search's page, and whether it is full; else SearchError."""
     try:
-        response = http.send(request, follow_redirects=False)
+        response = get_signed_out(http, url)
     except httpx2.HTTPError:
         raise SearchError(NOT_LOADED) from None
     if response.is_redirect:

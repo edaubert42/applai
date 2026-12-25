@@ -682,7 +682,7 @@
   "message.linkedin_no_text": "LinkedIn n’a donné aucun texte pour l’offre.",
   "message.linkedin_no_job_id": "L’adresse LinkedIn n’a pas d’identifiant d’offre.",
   "message.linkedin_limit": "La limite quotidienne de LinkedIn ou l’intervalle entre deux lectures est atteint.",
-  "message.linkedin_scan_stopped": "{detail} appels ont échoué de suite : la recherche a cessé de lire LinkedIn, qui limite peut-être le compte.",
+  "message.linkedin_scan_stopped": "{detail} appels ont échoué de suite : applAI a cessé pour l’instant de lire LinkedIn, qui limite peut-être le compte.",
   "message.linkedin_reads_stopped": "LinkedIn : les lectures se sont arrêtées ({detail}).",
   "message.linkedin_search_refused": "Recherche LinkedIn : LinkedIn a répondu HTTP {detail} à {reason}, aucune offre n’a été lue. La prochaine recherche LinkedIn attend au moins une heure.",
   "message.linkedin_search_not_loaded": "Recherche LinkedIn : la page n’a pas pu être chargée à {detail} (pas de réponse à temps, ou pas de connexion). La prochaine recherche LinkedIn attend au moins une heure.",

@@ -3,17 +3,29 @@ and the real database; only LinkedIn's answers are fixtures."""
 
 import threading
 import time
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator
 from datetime import datetime, timedelta
 from pathlib import Path
 
 import httpx2
 import pytest
-import yaml
-from demo_profile import profile_without_cv_sources
 from fake_microsoft import CLIENT_ID, FakeMicrosoft, alert_mail, signed_in_mailbox
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from linkedin_fakes import (
+    AI,
+    AI_QUERY,
+    AUTHWALL,
+    DATA,
+    DATA_QUERY,
+    EMPTY,
+    SIGN_IN,
+    Answer,
+    LinkedIn,
+)
+from linkedin_fakes import card as _card
+from linkedin_fakes import results as _page
+from linkedin_fakes import write_searches as _write_profile
 from scan_setup import NOON, PARIS, Clock, scanner_of, seed_rows
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
@@ -26,71 +38,15 @@ from applai.pipeline import linkedin_search
 from applai.profile import ProfileError, load_profile
 from applai.watch.scan import Watch
 
-AI, DATA = ["AI Engineer", "AI Developer"], ["Data engineer"]
-AI_QUERY, DATA_QUERY = '"AI Engineer" OR "AI Developer"', '"Data engineer"'
 FULL = f"linkedin_search_full:{AI_QUERY}"
-EMPTY = '<html><body><section class="no-results"><h1>Aucun résultat</h1></section></body></html>'
 # The « no-results » block of a page that says it has offers, but whose cards are not read.
 NEW_LAYOUT = f'<span class="results-context-header__job-count">1,000+</span>{EMPTY}'
-SIGN_IN = "<html><body><form><h1>Sign in</h1></form></body></html>"
-AUTHWALL = httpx2.Response(302, headers={"Location": "https://www.linkedin.com/authwall"})
-
-type Answer = httpx2.Response | Exception
 type Tick = Callable[..., None]
 
 
-def _card(job: int | str, title: str = "AI Engineer", company: str = "Pivoine Analytics") -> str:
-    """One offer as LinkedIn's public page lays it out."""
-    return (
-        f'<li><div class="base-card base-search-card" data-entity-urn="urn:li:jobPosting:{job}">'
-        f'<a href="https://fr.linkedin.com/jobs/view/x-{job}?trk=x"><span class="sr-only">Offre'
-        f'</span></a><h3 class="base-search-card__title">\n {title}\n </h3>'
-        f'<h4 class="base-search-card__subtitle"><a href="#">\n {company}\n </a></h4>'
-        '<span class="job-search-card__location">\n Paris\n </span><time>2 h</time></div></li>'
-    )
-
-
-def _page(*cards: str) -> httpx2.Response:
-    return httpx2.Response(200, text=f"<html><body><ul>{''.join(cards)}</ul></body></html>")
-
-
-def _write_profile(
-    directory: Path, *searches: list[str], place: str | None = "Paris", words: Sequence[str] = ()
-) -> None:
-    profile = yaml.safe_load(profile_without_cv_sources())
-    profile["targets"]["linkedin_searches"] = list(searches)
-    if place is not None:
-        profile["targets"]["linkedin_place"] = place
-    profile["triage"]["linkedin_title_words"] = list(words)
-    (directory / "profile.yaml").write_text(yaml.safe_dump(profile, allow_unicode=True))
-
-
-class LinkedIn:
-    """LinkedIn's public page: the next answer given, else an empty list, a cookie with each."""
-
-    def __init__(self) -> None:
-        self.answers: list[Answer] = []
-        self.requests: list[httpx2.Request] = []
-        agent, network = {"User-Agent": "applAI/test"}, httpx2.MockTransport(self)
-        client = httpx2.Client(transport=network, headers=agent, follow_redirects=True)
-        self.watch = Watch(http=client, runner=AgentRunner(FakeBackend([])), ms_client_id=None)
-
-    def __call__(self, request: httpx2.Request) -> httpx2.Response:
-        self.requests.append(request)
-        answer = self.answers.pop(0) if self.answers else httpx2.Response(200, text=EMPTY)
-        if isinstance(answer, Exception):
-            raise answer
-        answer.headers["Set-Cookie"] = "bcookie=x; Domain=.linkedin.com; Path=/"
-        return answer
-
-    def asked(self) -> list[tuple[str, str]]:
-        """Each request's keywords and period."""
-        return [(r.url.params["keywords"], r.url.params["f_TPR"]) for r in self.requests]
-
-
 @pytest.fixture
-def linkedin() -> LinkedIn:
-    return LinkedIn()
+def linkedin(clock: Clock) -> LinkedIn:
+    return LinkedIn(clock)
 
 
 @pytest.fixture
@@ -123,7 +79,7 @@ def tick(engine: Engine, data_dir: Path, linkedin: LinkedIn, clock: Clock) -> Ti
 
     def run(minutes: float = 0) -> None:
         clock.now += timedelta(minutes=minutes)
-        linkedin_search.tick(engine, data_dir, linkedin.watch, clock)
+        linkedin_search.tick(engine, data_dir, linkedin.watch, clock, threading.Event())
 
     return run
 
@@ -199,7 +155,7 @@ def test_a_page_adds_each_unknown_offer_whose_title_holds_a_word_and_screens_it(
     assert "Cookie" not in second.headers  # LinkedIn's own, which the client keeps
     found = _offers(engine)
     assert [url for url, *_ in found] == [_view(4100000000 + n) for n in (1, 3, 4)]
-    assert [state for *_, state in found] == ["new", "screened_out", "new"]
+    assert [state for *_, state in found] == ["triaged", "screened_out", "triaged"]
     assert found[0][1:3] == ("Applied AI Engineer & Builder", "Givre Énergie")
     with Session(engine) as session:
         offer = session.scalars(select(Offer)).first()
@@ -325,14 +281,19 @@ def test_a_full_page_adds_its_offers_and_says_to_split_the_search_until_a_page_i
     engine: Engine, linkedin: LinkedIn, client: TestClient, tick: Tick
 ):
     cards = [_card(4100000000 + n, company=f"Maison {n}") for n in range(60)]
-    linkedin.answers = [_page(*cards), httpx2.Response(429), _page(*cards), _page(*cards[:59])]
+    linkedin.answers = [
+        _page(*cards),
+        httpx2.Response(429),
+        _page(*cards),
+        _page(*cards[:59]),
+    ]
 
     tick()
     assert len(_offers(engine)) == 60
     assert (_row_errors(engine), _scan_errors(client)) == ({AI_QUERY: FULL}, [FULL])
 
     tick(60)  # a refusal says nothing of the page's size
-    refused = "linkedin_search_refused:429:13:00"
+    refused = "linkedin_search_refused:429:13:09"  # reading the 60 offers took 9 minutes
     assert (_row_errors(engine), _scan_errors(client)) == ({AI_QUERY: refused}, [FULL, refused])
     tick(60)
     assert (_row_errors(engine), _scan_errors(client)) == ({AI_QUERY: FULL}, [FULL, refused])

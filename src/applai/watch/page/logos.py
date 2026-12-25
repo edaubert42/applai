@@ -19,7 +19,14 @@ LOGOS_DIR = "logos"
 MAX_LOGO_BYTES = 1_000_000
 _LOGOS_LOCK = threading.Lock()  # a logo is looked for, then written, by one thread at a time
 # Sites whose og:image and favicon are theirs on every page, Google's consent page among them.
-_BOARD_IMAGES = ("hellowork.com", "lesjeudis.com", "lever.co", "google.com", "google.fr")
+_BOARD_IMAGES = (
+    "hellowork.com",
+    "lesjeudis.com",
+    "lever.co",
+    "google.com",
+    "google.fr",
+    "linkedin.com",
+)
 # Raster images only: an SVG can hold scripts.
 IMAGE_TYPES = {
     "image/png": ".png",

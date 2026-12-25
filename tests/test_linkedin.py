@@ -1,8 +1,6 @@
-import json
 import os
-import shlex
 import signal
-import sys
+import threading
 import time
 from collections.abc import Callable
 from contextlib import closing
@@ -11,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from linkedin_fakes import FictionalServer
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
@@ -25,9 +24,9 @@ from applai.watch.linkedin import (
     ToolRefused,
     call_tool,
     describe_linkedin_offers,
+    read_linkedin_offer,
 )
 
-SERVER = Path(__file__).parent / "fixtures" / "linkedin_mcp_server.py"
 NOON = datetime(2026, 11, 20, 12, 0)
 POSTING = "Pivoine Analytics recrute un data engineer.\nPython, SQL."
 
@@ -44,32 +43,6 @@ def _job(text: str, error: dict[str, str] | None = None) -> dict[str, Any]:
         },
         "section_errors": {"job_posting": error} if error else {},
     }
-
-
-class FictionalServer:
-    """The fictional LinkedIn MCP server's jobs, the tool calls it received, and its starts."""
-
-    def __init__(self, directory: Path) -> None:
-        self.jobs_file = directory / "jobs.json"
-        self.calls_file = directory / "calls.jsonl"
-        self.starts_file = directory / "starts.txt"
-        self.jobs_file.write_text("{}")
-        files = (self.jobs_file, self.calls_file, self.starts_file)
-        self.command = shlex.join([sys.executable, str(SERVER), *map(str, files)])
-
-    def serve(self, jobs: dict[str, Any]) -> None:
-        self.jobs_file.write_text(json.dumps(jobs))
-
-    def calls(self) -> list[dict[str, Any]]:
-        if not self.calls_file.exists():
-            return []
-        return [json.loads(line) for line in self.calls_file.read_text().splitlines()]
-
-    def starts(self) -> list[int]:
-        """The process id of each server started, in order."""
-        if not self.starts_file.exists():
-            return []
-        return [int(line) for line in self.starts_file.read_text().splitlines()]
 
 
 def _alive(pid: int) -> bool:
@@ -280,12 +253,14 @@ def test_an_offer_moved_during_its_own_call_keeps_its_state_and_the_run_goes_on(
 
     call = LinkedInServer.call_tool
 
-    def call_while_screened_out(self: LinkedInServer, tool: str, arguments: dict[str, Any]) -> str:
+    def call_while_screened_out(
+        self: LinkedInServer, tool: str, arguments: dict[str, Any], *check: Any
+    ) -> str:
         if arguments["job_id"] == "4000000001":  # the rest of applAI writes during the call
             with Session(engine) as session:
                 move(session, session.get_one(Offer, first), OfferState.SCREENED_OUT, Actor.WATCH)
                 session.commit()
-        return call(self, tool, arguments)
+        return call(self, tool, arguments, *check)
 
     monkeypatch.setattr(LinkedInServer, "call_tool", call_while_screened_out)
 
@@ -551,3 +526,49 @@ def test_a_linkedin_text_without_a_header_or_failed_read_leaves_manual_fields_un
         "Ingénieur IA générative",
         "Givre Énergie",
     )
+
+
+def test_an_offer_read_for_google_during_a_runs_call_waits_for_it(
+    engine: Engine, server: FictionalServer, monkeypatch: pytest.MonkeyPatch
+):
+    server.serve({"4000000001": _job(POSTING), "4000000002": _job("Lue pour Google.")})
+    _offer(engine, "4000000001")
+    with Session(engine) as session:
+        found = Offer(user_id=1, url="https://www.google.com/search?q=x", title="IA", company="X")
+        session.add(found)
+        session.commit()
+        found_id = found.id
+    texts: list[str] = []
+    calling, at_once = threading.Semaphore(1), threading.Event()
+
+    def read_for_google() -> None:
+        with Session(engine) as session:
+            url, later = (
+                "https://www.linkedin.com/jobs/view/4000000002",
+                NOON + timedelta(minutes=1),
+            )
+            offer = session.get_one(Offer, found_id)
+            texts.append(read_linkedin_offer(session, offer, url, later))
+
+    reading = threading.Thread(target=read_for_google)
+    call = LinkedInServer.call_tool
+
+    def overlap(self: LinkedInServer, tool: str, arguments: dict[str, Any], *check: Any) -> str:
+        if not calling.acquire(blocking=False):
+            at_once.set()
+        elif reading.ident is None:
+            reading.start()
+            at_once.wait(0.5)  # time for the other read to reach the server, if it could
+        text = call(self, tool, arguments, *check)
+        calling.release()
+        return text
+
+    monkeypatch.setattr(LinkedInServer, "call_tool", overlap)
+
+    assert _run(engine) == []
+    reading.join(30)
+
+    assert (at_once.is_set(), texts) == (False, ["Lue pour Google."])
+    assert len(server.calls()) == len(_read_times(engine)) == 2
+    # its time is taken after the wait, so the next call's 10 seconds run from its own
+    assert max(_read_times(engine)) >= NOON + timedelta(minutes=1, seconds=0.4)

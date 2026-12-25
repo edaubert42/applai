@@ -316,57 +316,76 @@ def test_resume_calls_nothing_the_next_scan_reads_and_a_new_warning_stops_with_i
 def test_a_scan_sees_the_stop_another_run_kept_while_it_waited_before_its_next_call(
     data_dir: Path, app: FastAPI, server: Server, clock: Clock
 ):
-    server.serve(_4000000001={}, _4000000002={}, _4000000003={"_error_code": "rate_limited"})
+    server.serve(_4000000001={}, _4000000002={})
     with TestClient(app, base_url="http://127.0.0.1") as client:
         _scan_errors(client)
-        first, second, google = seed_rows(data_dir, _linkedin(FIRST), _linkedin(SECOND), _google())
+        first, second = seed_rows(data_dir, _linkedin(FIRST), _linkedin(SECOND))
 
-        def read_google() -> None:  # the extension's read, while the scan waits its 10 s
+        def warned() -> None:  # another applAI on this database, while the scan waits its 10 s
             clock.on_sleep = lambda: None
-            clock.now += timedelta(seconds=10)
-            _send_page(client, google, _job_page(THIRD))
+            seed_rows(data_dir, _stop("rate_limited"))
 
-        clock.on_sleep = read_google
+        clock.on_sleep = warned
         errors = _scan(client)
 
-    assert (server.asked(), errors) == ([FIRST, THIRD], ["linkedin_rate_limited"])
+    assert (server.asked(), errors) == ([FIRST], ["linkedin_rate_limited"])
     stored = _stored(data_dir)
     assert (stored[first][0], stored[second]) == ("triaged", ("new", None))
 
 
-def test_two_runs_warned_at_the_same_time_each_keep_their_stop(
-    data_dir: Path, app: FastAPI, server: Server, clock: Clock, tmp_path: Path
+@pytest.mark.parametrize("warned", ["scan", "read_alone"])
+def test_a_run_that_waited_for_the_call_of_a_warned_one_calls_nothing(
+    data_dir: Path, app: FastAPI, server: Server, clock: Clock, tmp_path: Path, warned: str
 ):
-    answer = tmp_path / "answer"
-    server.serve(
-        _4000000001={"_error_code": "rate_limited", "_until": str(answer)},
-        _4000000002={"_error_code": "account_restricted"},
-    )
+    answer, kept = tmp_path / "answer", "linkedin_rate_limited"
+    held = {"_error_code": "rate_limited", "_until": str(answer)}
+    server.serve(_4000000001=held, _4000000002=held)
     with TestClient(app, base_url="http://127.0.0.1") as client:
         _scan_errors(client)
         linkedin, google = seed_rows(data_dir, _linkedin(FIRST), _google())
-        client.post("/api/scan", params={"force": True})
-        _until(lambda: server.asked() == [FIRST])
-        clock.now += timedelta(seconds=10)
-        _send_page(client, google, _job_page(SECOND))
-        answer.touch()
-        errors = _scan_errors(client)
-        noon = NOON.replace(tzinfo=None) - timedelta(hours=1)  # UTC
-        assert _stops(data_dir) == [
-            ("linkedin_account_restricted", noon + timedelta(seconds=10), False),
-            ("linkedin_rate_limited", noon, False),
-        ]
-        assert errors == ["linkedin_rate_limited"]
-        assert _stored(data_dir) == {
-            linkedin: ("new", "linkedin_rate_limited"),
-            google: ("new", "linkedin_account_restricted"),
+        runs = {
+            "scan": Thread(target=_scan, args=(client,)),
+            "read_alone": Thread(target=_send_page, args=(client, google, _job_page(SECOND))),
         }
-        _resume(client, 1)  # the candidate saw the first only: the account stays stopped
+        runs.pop(warned).start()
+        _until(lambda: len(server.asked()) == 1)
+        clock.now += timedelta(seconds=10)
+        (other,) = runs.values()
+        other.start()
+        other.join(0.5)  # time for its call, if it could make one
+        assert other.is_alive()
+        answer.touch()
+        other.join(30)
+        assert _scan_errors(client) == [kept]
+        assert client.get("/api/scan").json()["linkedin_reads_today"] == 1  # none for the other
+
+    first, second = (linkedin, google) if warned == "scan" else (google, linkedin)
+    assert server.asked() == [FIRST if warned == "scan" else SECOND]
+    assert [stop[0] for stop in _stops(data_dir)] == [kept]
+    assert _stored(data_dir) == {first: ("new", kept), second: ("new", None)}
+
+
+def test_the_resume_of_the_stop_shown_leaves_a_later_one_the_candidate_did_not_see(
+    data_dir: Path, app: FastAPI, server: Server
+):
+    offer = _linkedin(FIRST)
+    offer.detail_error = "linkedin_auth_required"
+    seed_rows(data_dir, _stop("rate_limited"), _stop("auth_required"))
+    (offer_id,) = seed_rows(data_dir, offer)
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        _scan_errors(client)
+        _resume(client, 1)
         assert _rows(client)["alert_linkedin"]["stop_id"] == 2
+        assert _stored(data_dir) == {offer_id: ("new", "linkedin_auth_required")}
         _resume(client, 2)
         assert "stop_id" not in _rows(client)["alert_linkedin"]
 
-    assert _stored(data_dir) == {linkedin: ("new", None), google: ("new", None)}
+    assert (_stored(data_dir), server.asked()) == ({offer_id: ("new", None)}, [])
+
+
+def _stop(code: str) -> LinkedInStop:
+    noon = NOON.replace(tzinfo=None) - timedelta(hours=1)  # UTC
+    return LinkedInStop(user_id=1, code=f"linkedin_{code}", stopped_at=noon)
 
 
 def _until(done: Callable[[], bool]) -> None:
@@ -402,42 +421,29 @@ def test_a_stop_kept_while_a_server_starts_is_seen_before_the_call(
     data_dir: Path,
     app: FastAPI,
     server: Server,
-    clock: Clock,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     slow: str,
 ):
-    jobs: dict[str, Any] = {"_4000000001": {}, "_4000000002": {}}
-    warned = SECOND if slow == "scan" else FIRST
-    jobs[f"_{warned}"] = {"_error_code": "rate_limited"}
-    server.serve(**jobs)
+    server.serve(_4000000001={}, _4000000002={})
     started, release = tmp_path / "started", tmp_path / "release"
     wait = f"touch {started}; while [ ! -e {release} ]; do sleep 0.01; done; exec {server.command}"
     with TestClient(app, base_url="http://127.0.0.1") as client:
         _scan_errors(client)
         linkedin, google = seed_rows(data_dir, _linkedin(FIRST), _google())
         monkeypatch.setenv(COMMAND_VARIABLE, shlex.join(["sh", "-c", wait]))
-        read_alone = Thread(target=_send_page, args=(client, google, _job_page(SECOND)))
-        if slow == "scan":
-            client.post("/api/scan", params={"force": True})
-        else:
-            read_alone.start()
+        run = {
+            "scan": Thread(target=_scan, args=(client,)),
+            "read_alone": Thread(target=_send_page, args=(client, google, _job_page(SECOND))),
+        }[slow]
+        run.start()
         _until(started.exists)
-        monkeypatch.setenv(COMMAND_VARIABLE, server.command)
-        clock.now += timedelta(seconds=10)
-        if slow == "scan":
-            _send_page(client, google, _job_page(SECOND))
-        else:
-            _scan(client)
+        seed_rows(data_dir, _stop("rate_limited"))  # by another applAI on this database
         release.touch()
-        if slow == "scan":
-            _scan_errors(client)
-        else:
-            read_alone.join()
+        run.join(30)
 
-    assert server.asked() == [warned]
-    assert len(_stops(data_dir)) == 1
-    assert _stored(data_dir)[linkedin if slow == "scan" else google] == ("new", None)
+    assert (server.asked(), len(_stops(data_dir))) == ([], 1)
+    assert _stored(data_dir) == {linkedin: ("new", None), google: ("new", None)}
 
 
 def test_after_the_resume_no_screen_still_says_applai_is_stopped(

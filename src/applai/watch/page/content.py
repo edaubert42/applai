@@ -6,7 +6,8 @@ and more (a posting often stops before the profile and the key facts), else the 
 rest comes from the JSON-LD: the work mode (remote only: schema.org has no hybrid), the years
 required (monthsOfExperience ÷ 12, rounded down) and the salary (baseSalary, else
 estimatedSalary). The company is the JSON-LD's, else the name in the page's hiringOrganization
-microdata (SmartRecruiters), when it has only one. page_images(html) gives the page's icon links,
+microdata (SmartRecruiters), when it has only one. LinkedIn's public page marks the offer's text
+(linkedin_text), which is then the whole description. page_images(html) gives the page's icon links,
 then its og:images.
 """
 
@@ -27,6 +28,7 @@ _CONSENT_WALLS = (
     "avant d'accéder à google",
     "avant de continuer sur google",
 )
+_LINKEDIN_TEXT = "show-more-less-html__markup"  # the class of the offer's text on LinkedIn's page
 _RIGHT_QUOTE = "\N{RIGHT SINGLE QUOTATION MARK}"
 # What a page says when it no longer takes applications, folded (applai.text.fold).
 _CLOSED_MARKERS = tuple(
@@ -117,7 +119,7 @@ def read_page(html: str) -> Details:
     if posting is None:
         text = page.text()
         return Details(
-            text,
+            page.linkedin_text() or text,
             title=title,
             company=hiring,
             page_logos=(*page.og_images, *page.icons),
@@ -128,7 +130,8 @@ def read_page(html: str) -> Details:
     logo = json_at(organization, "logo")
     location_type = posting.get("jobLocationType")
     return Details(
-        _description(page.text(), html_text(str(posting.get("description") or ""))),
+        page.linkedin_text()
+        or _description(page.text(), html_text(str(posting.get("description") or ""))),
         posting=True,
         title=_string(posting.get("title")) or title,
         company=_string(json_at(organization, "name")) or _string(organization) or hiring,
@@ -142,6 +145,11 @@ def read_page(html: str) -> Details:
         page_logos=(*page.og_images, *page.icons),
         closed=_closed(page.text(), posting.get("validThrough")),
     )
+
+
+def linkedin_text(html: str) -> str:
+    """The offer's text on its public LinkedIn page; empty on another page, a sign-in one say."""
+    return _Page.of(html).linkedin_text()
 
 
 def page_images(html: str) -> tuple[list[str], list[str]]:
@@ -204,6 +212,8 @@ class _Page(HTMLParser):
         self._open: list[tuple[str, str]] = []
         self._all: list[str] = []
         self._main: list[str] = []
+        self._linkedin: list[str] = []  # LinkedIn's text of the offer
+        self._linkedin_at: float | None = None  # how deep its element is; inf once it ended
         self._skipped = self._in_main = 0
         self._in_json = self._in_title = False
 
@@ -216,9 +226,11 @@ class _Page(HTMLParser):
 
     def text(self) -> str:
         """The main element's text if it has any, else the page's; one line per block."""
-        chunks = self._main if "".join(self._main).strip() else self._all
-        lines = "".join(chunks).split("\n")
-        return "\n".join(" ".join(line.split()) for line in lines if line.strip())
+        return _lines(self._main if "".join(self._main).strip() else self._all)
+
+    def linkedin_text(self) -> str:
+        """The text LinkedIn's public page marks as the offer's, one line per block."""
+        return _lines(self._linkedin)
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         values = {name: value or "" for name, value in attrs}
@@ -238,6 +250,8 @@ class _Page(HTMLParser):
         self._skipped += tag in _SKIPPED
         self._in_main += tag == "main"
         self._break(tag)
+        if self._linkedin_at is None and _LINKEDIN_TEXT in values.get("class", "").split():
+            self._linkedin_at = len(self._open)
         self._microdata(tag, values)
 
     def handle_endtag(self, tag: str) -> None:
@@ -245,6 +259,8 @@ class _Page(HTMLParser):
             if self._open[index][0] == tag:  # it also ends the elements left open in it
                 del self._open[index:]
                 break
+        if self._linkedin_at is not None and len(self._open) <= self._linkedin_at:
+            self._linkedin_at = math.inf  # the first one only
         self._in_json = self._in_json and tag != "script"
         self._in_title = self._in_title and tag != "title"
         self._skipped = max(0, self._skipped - (tag in _SKIPPED))
@@ -263,6 +279,8 @@ class _Page(HTMLParser):
                 self._all.append(data)
                 if self._in_main:
                     self._main.append(data)
+                if self._linkedin_at is not None and len(self._open) > self._linkedin_at:
+                    self._linkedin.append(data)
 
     def _microdata(self, tag: str, values: dict[str, str]) -> None:
         """Follow the hiringOrganization microdata. An itemprop="name" is a property of the
@@ -286,6 +304,12 @@ class _Page(HTMLParser):
         if tag in _BLOCKS:
             self._all.append("\n")
             self._main.append("\n")
+            self._linkedin.append("\n")
+
+
+def _lines(chunks: list[str]) -> str:
+    lines = "".join(chunks).split("\n")
+    return "\n".join(" ".join(line.split()) for line in lines if line.strip())
 
 
 def _json(block: str) -> Any:
