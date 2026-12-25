@@ -42,9 +42,10 @@ def offer_logo(
     http: httpx2.Client, company: str, url: str, details: Details, logos: Path
 ) -> str | None:
     """The company's logo file in logos, for an offer whose page at url says details: the
-    posting's logos, then, off a job board, the page's og:images, icons and /favicon.ico."""
+    posting's logos, then, off a job board, the page's og:images, icons and /favicon.ico.
+    No url (no page was read): only the company's logo already kept."""
     # A job board's og:image and icons are the board's, not the company's.
-    site = () if _on_board(url) else (*details.page_logos, "/favicon.ico")
+    site = () if not url or _on_board(url) else (*details.page_logos, "/favicon.ico")
     candidates = [urljoin(url, found) for found in (*details.logos, *site)]
     return download_logo(http, company, candidates, logos)
 

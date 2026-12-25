@@ -101,6 +101,12 @@ class Details:
     page_logos: tuple[str, ...] = ()
     closed: bool = False  # the posting ended (validThrough) or the page says it is closed
     sign_in: bool = False  # no posting, and a password field outside header, nav and footer
+    posting: bool = False  # the page has a JobPosting
+
+
+def html_text(html: str) -> str:
+    """The text of a piece of HTML, one line per block."""
+    return _Page.of(html).text()
 
 
 def read_page(html: str) -> Details:
@@ -125,7 +131,8 @@ def read_page(html: str) -> Details:
     location_type = posting.get("jobLocationType")
     return Details(
         page.linkedin_text()
-        or _description(page.text(), _Page.of(str(posting.get("description") or "")).text()),
+        or _description(page.text(), html_text(str(posting.get("description") or ""))),
+        posting=True,
         title=_string(posting.get("title")) or title,
         company=_string(json_at(organization, "name")) or _string(organization) or hiring,
         location="; ".join(filter(None, map(_place, _list(posting.get("jobLocation"))))) or None,
@@ -180,10 +187,11 @@ def _description(page: str, posting: str) -> str:
     """The page's text when it holds the posting's description and more, else the posting's.
 
     A posting's description often stops before the profile and the key facts the page shows;
-    a page drawn by script has no such text, and the posting is all there is.
+    a page drawn by script has no such text, and the posting is all there is. Spaces are left
+    out: a posting may glue the words of two blocks together.
     """
-    squeezed = " ".join(page.split())
-    return page if posting and " ".join(posting.split()) in squeezed else posting
+    squeezed = "".join(page.split())
+    return page if posting and "".join(posting.split()) in squeezed else posting
 
 
 class _Page(HTMLParser):
