@@ -41,14 +41,14 @@ export async function frontsAsked(browser) {
 }
 
 // Bring the application's tab to the front with its window: the last copilot one locked for it (never
-// the form_reader's), else the one just opened. False when it has none.
+// the form_reader's), else the one just opened, else one whose lock ended. False when it has none.
 export async function showTab(applicationId, browser, known) {
   const tabs = await lockedTabs(browser, known).catch(() => ({}));
-  const locked = Object.keys(tabs).filter((id) => {
+  const kept = (flag) => Object.keys(tabs).filter((id) => {
     const entry = lockEntry(tabs[id]);
-    return entry?.copilot && entry.applicationId === applicationId;
-  }).reverse();
-  for (const id of [...locked.map(Number), opened.get(applicationId)]) {
+    return entry?.[flag] && entry.applicationId === applicationId;
+  }).reverse().map(Number);
+  for (const id of [...kept("copilot"), opened.get(applicationId), ...kept("wasCopilot")]) {
     try {
       const { windowId } = await browser.tabs.get(id);
       await browser.tabs.update(id, { active: true });

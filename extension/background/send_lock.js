@@ -18,12 +18,13 @@ const hostsOf = (hosts, key = "hosts") =>
 // Copilot (ADR 0014): while an agent reads or fills in the tab (working), the tab shows the frame;
 // code_fill.js fills only the candidate's tab (copilot). group: the agent's tab group, where a copilot
 // tab is until it is filled, and a filling agent's tab while locked; its blank tab is closed with it.
+// wasCopilot: a copilot tab whose lock failed or was lifted, which code no longer fills (fronts.js shows it).
 export const lockEntry = (raw) => (typeof raw === "number" ? { applicationId: raw, reads: false }
   : raw && typeof raw.applicationId === "number"
     ? { applicationId: raw.applicationId, reads: Boolean(raw.reads), ...hostsOf(raw.hosts),
       ...hostsOf(raw.allowedHosts, "allowedHosts"), ...(raw.copilot === true ? { copilot: true } : {}),
       ...(raw.working === true ? { working: true } : {}), ...(Number.isInteger(raw.group) ? { group: raw.group } : {}),
-      ...(raw.lifted === true ? { lifted: true } : {}), ...(blanksOf(raw.blanks) ? { blanks: raw.blanks } : {}) }
+      ...(raw.lifted === true ? { lifted: true } : {}), ...(raw.wasCopilot === true ? { wasCopilot: true } : {}), ...(blanksOf(raw.blanks) ? { blanks: raw.blanks } : {}) }
     : null);
 // Chrome shows a tab's URL only with the "tabs" permission or host permissions for its page: with
 // <all_urls>, a tab whose URL it hides shows no web page. It runs no script in a blank tab nor in a
@@ -101,6 +102,7 @@ export async function syncLocks(fetch = globalThis.fetch, browser = globalThis.c
     const { working, ...entry } = lockEntry(raw) ?? {};
     if (entry.applicationId === undefined) continue;
     if (working) unframe.push(Number(tabId));
+    const past = entry.copilot || entry.wasCopilot ? { wasCopilot: true } : {};
     const lock = await applaiFetch(fetch, browser, `/api/browser/locks/${entry.applicationId}`)
       .then((asked) => (asked.ok ? asked.json() : null)).catch(() => null);
     const open = await browser.tabs.get(Number(tabId)).then(Boolean, () => false); // closed: dropped
@@ -109,10 +111,10 @@ export async function syncLocks(fetch = globalThis.fetch, browser = globalThis.c
     else if (lock?.status === "lifted") {
       const { applicationId, group, blanks } = entry;
       locked[tabId] = { applicationId, reads: false, lifted: true, ...(group === undefined ? {} : { group }),
-        ...(blanks ? { blanks } : {}) };
+        ...(blanks ? { blanks } : {}), ...past };
       if (!entry.lifted) lifted.push(Number(tabId));
     } else {
-      locked[tabId] = !lock || entry.lifted ? entry : { applicationId: entry.applicationId, reads: false };
+      locked[tabId] = !lock || entry.lifted ? entry : { applicationId: entry.applicationId, reads: false, ...past };
       if (lock && entry.reads) relock.push(Number(tabId));
     }
   }

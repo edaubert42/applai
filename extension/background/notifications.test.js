@@ -7,7 +7,7 @@ import { READ } from "../background.js";
 import { openAskedTabs } from "../code_fill.js";
 import manifest from "../manifest.json" with { type: "json" };
 import { APPLAI } from "./connection.js";
-import { lastLocks } from "./send_lock.js";
+import { lastLocks, syncLocks } from "./send_lock.js";
 
 const OFFER = (id, more = {}) => ({ id, title: `Data engineer ${id}`, company: "Pivoine Analytics", score: 82, earlier_application: null, ...more });
 const FORM = (id) => `https://jobs.lever.co/pivoine-analytics/${id}/apply`;
@@ -21,7 +21,7 @@ let started = 0, tabIds = 100;
 // a click on a notification, on its button or, with none, on itself.
 async function env(state = {}) {
   state = { offers: [], asked: [], review: REVIEW, accept: (id) => Response.json({ application_id: id + 30 }), tabStatus: 202, windows: [3], panels: [], ...state };
-  const posts = [], shown = new Map(), tabs = new Map(), focused = [], panel = [], session = {}, listeners = {};
+  const posts = [], shown = new Map(), tabs = new Map(), focused = [], panel = [], session = {}, local = {}, listeners = {};
   const on = (name) => ({ addListener: (listener) => { listeners[name] = listener; } });
   const fetch = async (url, { body } = {}) => {
     const path = url.replace(APPLAI, "");
@@ -35,6 +35,8 @@ async function env(state = {}) {
     }
     if (last === "accept") return state.accept(Number(id));
     if (path === "/api/browser/code-fills") return Response.json(state.asked);
+    if (path === "/api/browser/locks") return Response.json(state.locks ?? []);
+    if (/locks\/\d+$/.test(path)) return Response.json({ status: state.lock });
     if (last === "tab") {
       if (state.tabStatus === 202) state.asked = state.asked.filter((asked) => asked.application_id !== Number(id));
       return Response.json({}, { status: state.tabStatus });
@@ -58,7 +60,7 @@ async function env(state = {}) {
     },
     storage: {
       session: { get: async () => structuredClone(session), set: async (items) => { Object.assign(session, structuredClone(items)); }, remove: async (key) => { delete session[key]; } },
-      local: { get: async () => ({}), set: async () => {} },
+      local: { get: async () => structuredClone(local), set: async (items) => { Object.assign(local, structuredClone(items)); } },
     },
     scripting: { executeScript: async () => [] },
     tabGroups: { query: async () => [{ id: 5 }] },
@@ -224,6 +226,29 @@ test("the form_reader's tab is not the application's: not brought to the front, 
     await fake.minute();
     assert.deepEqual([fake.focused, fake.tabs.get(7).active, fake.state.toasts], [[], false, ["tab:42"]]);
   } finally { mock.timers.reset(); }
+});
+
+test("a copilot tab whose lock failed or was lifted, still open, comes to the front after a worker restart; one locked since goes first", async () => {
+  const LOCK = (application_id, tab_id, copilot = true) => ({ application_id, tab_id, set: true, copilot });
+  for (const lock of ["failed", "lifted"]) {
+    const fake = await env({ locks: [LOCK(42, 7), LOCK(43, 8), LOCK(42, 9, false)], lock }); // 9: the form_reader's
+    for (const id of [6, 7, 8, 9]) fake.tabs.set(id, { id, url: FORM(id), windowId: 3, active: false, groupId: -1 });
+    const front = async () => {
+      await fake.start();
+      for (const tab of fake.tabs.values()) tab.active = false;
+      await fake.click("offers:12:3", POSTULER);
+      return [...fake.tabs.values()].filter(({ active }) => active).map(({ id }) => id);
+    };
+    await syncLocks();
+    fake.state.locks = [];
+    for (const _ of [1, 2]) await syncLocks(); // kept from one sync to the next
+    assert.deepEqual(Object.values(lastLocks.tabs).map(({ copilot }) => copilot), [undefined, undefined, undefined]); // code types in none
+    assert.deepEqual([await front(), fake.session], [[7], {}], lock);
+
+    fake.state.locks = [LOCK(42, 6)]; // « Remplir avec applAI » in another tab
+    await syncLocks();
+    assert.deepEqual(await front(), [6], lock);
+  }
 });
 
 test("no Chrome window open: « Voir l'offre » and « Postuler » open one", async () => {
