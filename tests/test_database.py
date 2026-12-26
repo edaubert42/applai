@@ -520,6 +520,34 @@ def test_the_refusal_seen_migration_marks_every_refusal_already_recorded_as_seen
         assert client.get("/api/refusals/unseen").json() == []
 
 
+def test_the_account_search_migration_keeps_the_reads_and_searches_and_downgrades(
+    tmp_path: Path, open_db: Opener
+):
+    from applai.models import LinkedInRead, LinkedInSearch
+
+    noon = datetime(2026, 11, 20, 12)
+    engine = open_db(tmp_path)
+    with Session(engine) as session, session.begin():
+        offer = _offer()
+        session.add_all([offer, LinkedInSearch(user_id=1, query="AI", asked_at=noon, refusals=3)])
+        session.flush()
+        session.add(LinkedInRead(user_id=1, offer_id=offer.id, read_at=noon))
+        session.add(LinkedInRead(user_id=1, read_at=noon))  # a search's
+    with engine.begin() as connection:
+        command.downgrade(alembic_config(connection), "0076")
+    engine.dispose()
+    with closing(sqlite3.connect(tmp_path / "applai.db")) as conn:
+        assert conn.execute("SELECT id, offer_id FROM linkedin_reads").fetchall() == [(1, 1)]
+        notnull = {row[1]: row[3] for row in conn.execute("PRAGMA table_info(linkedin_reads)")}
+        assert notnull["offer_id"] == 1
+
+    with Session(open_db(tmp_path)) as session:
+        read = session.scalars(select(LinkedInRead)).one()
+        assert (read.offer_id, read.read_at) == (1, noon)
+        search = session.scalars(select(LinkedInSearch)).one()
+        assert (search.asked_at, search.refusals, search.account_error) == (noon, 0, None)
+
+
 def test_migrations_head_names_the_last_migration():
     # Two PRs that each add a migration both edit this file, so Git shows the second one
     # in conflict instead of letting both merge into two heads.
