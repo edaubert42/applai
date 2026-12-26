@@ -5,8 +5,8 @@ Every filled field was recorded as one the candidate emptied. Such a send is now
 Only a send copilot recorded, from filled or answers_checked: the extension's, from validated,
 kept no read, so nothing proves its read was empty.
 
-Revision ID: 0077
-Revises: 0076
+Revision ID: 0078
+Revises: 0077
 """
 
 from typing import Any
@@ -14,8 +14,8 @@ from typing import Any
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0077"
-down_revision: str | None = "0076"
+revision = "0078"
+down_revision: str | None = "0077"
 branch_labels: str | None = None
 depends_on: str | None = None
 

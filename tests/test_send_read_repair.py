@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from applai.database import open_database
 from applai.models import Application, DraftAnswer, Label, SendCorrection, StateChange
 
-BEFORE = "0076"  # the revision before the repair
+BEFORE = "0077"  # the revision before the repair
 # A read none of whose fields the form has: every filled field is recorded as emptied, as a read
 # that listed no field was.
 OTHER = {"fields": [{"label": "Rechercher", "value": ""}]}
