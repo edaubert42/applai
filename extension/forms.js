@@ -10,8 +10,9 @@
 // A section's add button is clicked as these are, once, to read one add-another block's fields.
 // A file input taking several files is multiple. With values, each field also gives what it shows: its
 // value, a file input its files' names; read before a send (background.js), with open false: no click.
-// Chrome sends its source alone into the page, so everything it uses is inside it. Tested on
-// fictional forms: frontend/src/extension-forms.test.ts, extension-lists.test.ts, extension-blocks.test.ts.
+// Open shadow roots are read as shown; no script reads a closed one.
+// Chrome sends its source alone into the page, so everything it uses is inside it. Tested on fictional
+// forms: frontend/src/extension-forms.test.ts, extension-lists.test.ts, extension-blocks.test.ts, extension-shadow.test.ts.
 export async function readForm(root, open = true, values = false) {
   root ??= document; // Chrome passes null for a root it cannot send
   const TYPES = { email: "email", tel: "phone", file: "file", radio: "radio", checkbox: "checkbox", password: "password" };
@@ -29,33 +30,55 @@ export async function readForm(root, open = true, values = false) {
   const CAPTCHA = 'iframe[src*="captcha"], iframe[src*="turnstile"], .g-recaptcha, .h-captcha';
   const RESPONSES = ["g-recaptcha-response", "h-captcha-response", "cf-turnstile-response"];
   const ROWS = '[data-automation-id="activeListContainer"]'; // a list's rows, their checkboxes none of the form's
-  const captcha = (c) => RESPONSES.includes(c.name) || RESPONSES.includes(c.id) || Boolean(c.closest(CAPTCHA));
   const win = root.defaultView ?? globalThis;
-  const words = (node) => (node?.textContent ?? "").replace(/\s+/g, " ").trim();
-  const ownWords = (label) => {
-    const copy = label.cloneNode(true); // detached: the page sees nothing
-    copy.querySelectorAll("input, select, textarea").forEach((control) => control.remove());
-    return words(copy);
+  // The page as the candidate sees it, through open shadow roots: a root's nodes at its host's place,
+  // those a slot shows at the slot's, each once. fill.js and panel/page.js have the same lines.
+  const slotted = (node) => (node.localName === "slot" ? node.assignedNodes() : []);
+  const inside = (node) => [...(slotted(node).length ? slotted(node) : (node.shadowRoot ?? node).childNodes)];
+  const all = (node, selector, found = []) => {
+    for (const el of node ? inside(node).filter(({ nodeType }) => nodeType === 1) : []) {
+      if (el.matches(selector)) found.push(el);
+      all(el, selector, found);
+    }
+    return found;
   };
-  const named = (node) => {
-    const ids = node?.getAttribute("aria-labelledby")?.split(/\s+/) ?? [];
-    const by = ids.map((id) => words(root.getElementById(id))).join(" ").trim();
-    return node?.getAttribute("aria-label")?.trim() || by;
+  const one = (node, selector) => all(node, selector)[0];
+  const up = (node) => node.assignedSlot ?? node.parentElement ?? node.getRootNode().host ?? null;
+  // closest, through slots and hosts; then an id in the node's own root, else in those around it.
+  const around = (node, selector) => (!node || node.matches(selector) ? node ?? null : around(up(node), selector));
+  const byId = (node, id) => (node ? node.getRootNode().getElementById?.(id) ?? byId(up(node), id) : root.getElementById(id));
+  const textOf = (node, skip) => node.nodeType === 3 ? node.data : node.nodeType !== 1 || node.matches(skip) ? ""
+    : inside(node).map((child) => textOf(child, skip)).join("");
+  const wordsBut = (node, skip) => (node ? textOf(node, skip) : "").replace(/\s+/g, " ").trim();
+  const words = (node) => wordsBut(node, "style, script");
+  const ownWords = (label) => wordsBut(label, "style, script, input, select, textarea");
+  const named = (node) => node?.getAttribute("aria-label")?.trim() ||
+    (node?.getAttribute("aria-labelledby")?.split(/\s+/) ?? []).map((id) => words(byId(node, id))).join(" ").trim();
+  const shown = (el) => !el.hidden && !around(el, '[hidden], [aria-hidden="true"]') && el.checkVisibility?.() !== false;
+  // What names a control its own root does not: its nearest host with a name, or the labels wrapping
+  // that host or for its id (for the control's, when slotted in it). None once a host holds another
+  // field shown, or any other for a hidden control: the name may be that one's.
+  const hostLabels = (control, at = up(control)) => {
+    const others = at?.shadowRoot ? all(at, "input, select, textarea").filter((c) => c !== control && !SKIPPED.includes(c.type)) : [];
+    if (!at || others.some((c) => shown(c) || !shown(control))) return [];
+    const labels = !at.shadowRoot ? [] : named(at) ? [at] : [[at.shadowRoot, control.id], [at.getRootNode(), at.id]].flatMap(([tree, id]) =>
+      [...tree.querySelectorAll("label")].filter((l) => (l.htmlFor ? l.htmlFor === id : l === around(control, "label"))));
+    return labels.length ? labels : hostLabels(control, up(at));
   };
+  const hostLabelOf = (control) => hostLabels(control).map((l) => (l.shadowRoot ? named(l) : ownWords(l))).join(" ").trim();
+  const captcha = (c) => RESPONSES.includes(c.name) || RESPONSES.includes(c.id) || Boolean(around(c, CAPTCHA));
   const labelOf = (control) =>
-    named(control) || [...(control.labels ?? [])].map(ownWords).join(" ").trim() ||
+    named(control) || [...(control.labels ?? [])].map(ownWords).join(" ").trim() || hostLabelOf(control) ||
     control.getAttribute("placeholder")?.trim() || control.name || control.type;
-  const groupLabelOf = (control) =>
-    words(control.closest("fieldset")?.querySelector("legend")) ||
-    named(control.closest('[role="radiogroup"], [role="group"]')) || control.name;
+  const groupLabelOf = (control) => words(one(around(control, "fieldset"), "legend")) ||
+    named(around(control, '[role="radiogroup"], [role="group"]')) || control.name;
 
   // A file input alone in its fieldset or group is named by that group (its legend, name or first
   // heading): its own label is often the attach button's text (Greenhouse's « Joindre »).
   const fileLabelOf = (control) => {
-    const group = control.closest('fieldset, [role="group"]');
-    const alone = group && group.querySelectorAll('input[type="file"]').length === 1;
-    return (alone && (words(group.querySelector("legend")) || named(group) ||
-      words(group.querySelector("h1, h2, h3, h4, h5, h6")))) || labelOf(control);
+    const group = around(control, 'fieldset, [role="group"]');
+    const alone = group && all(group, 'input[type="file"]').length === 1;
+    return (alone && (words(one(group, "legend")) || named(group) || words(one(group, "h1, h2, h3, h4, h5, h6")))) || labelOf(control);
   };
 
   // Workday's month/year pair is one "month" field, at its month input; its year input is none.
@@ -66,43 +89,45 @@ export async function readForm(root, open = true, values = false) {
       : null;
   const monthLabelOf = (control) =>
     [...(control.labels ?? [])].map(ownWords).join(" ").trim() ||
-    words(control.closest("fieldset")?.querySelector("legend")) || labelOf(control);
+    words(one(around(control, "fieldset"), "legend")) || labelOf(control);
 
   // A visible dropdown button, or search-select with its input; a widget in another is part of it.
   const fold = (text) =>
     (text ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z]+/g, " ").trim();
-  const shown = (el) =>
-    !el.hidden && !el.closest('[hidden], [aria-hidden="true"]') && el.checkVisibility?.() !== false;
-  const shownControl = (c) => shown(c) || [...(c.labels ?? [])].some(shown);
+  // Hidden behind a box, a button or a dropzone, a control is shown by its label; around its host, only these types.
+  const shownControl = (c) => shown(c) || [...(c.labels ?? [])].some(shown) ||
+    (["file", "radio", "checkbox"].includes(c.type) && hostLabels(c).some(shown));
   const widgetOf = (node) => {
-    if (!node.matches(`${LISTBOX}, ${COMBOBOX}`) || node.parentElement?.closest(`${LISTBOX}, ${COMBOBOX}`)) return null;
-    const input = node.matches(LISTBOX) ? null : node.matches("input") ? node : node.querySelector("input");
+    if (!node.matches(`${LISTBOX}, ${COMBOBOX}`) || around(up(node), `${LISTBOX}, ${COMBOBOX}`)) return null;
+    const input = node.matches(LISTBOX) ? null : node.matches("input") ? node : one(node, "input");
     if ((!input && !node.matches(LISTBOX)) || !shown(node) || node.disabled || input?.disabled) return null;
     return { node, input };
   };
   const widgetLabelOf = ({ node, input }) =>
-    [...((input ?? node).labels ?? [])].map(ownWords).join(" ").trim() || named(node) ||
-    (input ? named(input) || input.getAttribute("placeholder")?.trim() || input.name : words(node));
+    [...((input ?? node).labels ?? [])].map(ownWords).join(" ").trim() || named(node) || named(input) ||
+    hostLabelOf(input ?? node) || (input ? input.getAttribute("placeholder")?.trim() || input.name : words(node));
   const listOf = ({ node, input }) =>
-    root.getElementById(node.getAttribute("aria-controls") || input?.getAttribute("aria-controls") || "");
-  const press = (el, key) => el.dispatchEvent(new (win.KeyboardEvent ?? KeyboardEvent)("keydown", { key, bubbles: true }));
+    byId(input ?? node, node.getAttribute("aria-controls") || input?.getAttribute("aria-controls") || "");
+  const press = (el, key) =>
+    el.dispatchEvent(new (win.KeyboardEvent ?? KeyboardEvent)("keydown", { key, bubbles: true, composed: true }));
   // A click is never on an element whose own label holds a send word, and any submit
-  // it starts cancelled (ADR 0003).
+  // it starts cancelled (ADR 0003): a submit in a shadow root is heard there only.
   const click = (el, pressed = false) => {
-    if (!shown(el) || [el.textContent, el.getAttribute("aria-label"), el.getAttribute("title")].some((l) => SEND.test(fold(l)))) {
+    if (!shown(el) || [words(el), el.getAttribute("aria-label"), el.getAttribute("title")].some((l) => SEND.test(fold(l)))) {
       return false;
     }
     const FormProto = (win.HTMLFormElement ?? HTMLFormElement).prototype;
     const cancel = (event) => event.preventDefault();
     const submit = FormProto.submit;
-    win.addEventListener("submit", cancel, true);
+    const trees = [win, ...all(root, "*").map(({ shadowRoot }) => shadowRoot).filter(Boolean)];
+    for (const tree of trees) tree.addEventListener("submit", cancel, true);
     FormProto.submit = () => {};
     try {
       // Some selects (react-select, Greenhouse's) open on the mouse press, not on the click.
-      if (pressed) el.dispatchEvent(new (win.MouseEvent ?? MouseEvent)("mousedown", { bubbles: true, cancelable: true, button: 0 }));
+      if (pressed) el.dispatchEvent(new (win.MouseEvent ?? MouseEvent)("mousedown", { bubbles: true, composed: true, cancelable: true, button: 0 }));
       el.click();
     } finally {
-      win.removeEventListener("submit", cancel, true);
+      for (const tree of trees) tree.removeEventListener("submit", cancel, true);
       FormProto.submit = submit;
     }
     return true;
@@ -120,7 +145,7 @@ export async function readForm(root, open = true, values = false) {
     let pressAt = widget.input ? Date.now() + KEY_WITHIN_MS : Infinity;
     while (true) {
       const list = listOf(widget);
-      options = list && shown(list) ? [...list.querySelectorAll('[role="option"]')].filter(shown) : [];
+      options = list && shown(list) ? all(list, '[role="option"]').filter(shown) : [];
       if (options.length || Date.now() >= until) break;
       if (Date.now() >= pressAt) {
         pressAt = Infinity;
@@ -139,16 +164,16 @@ export async function readForm(root, open = true, values = false) {
   const ADD = ["ajouter", "ajouter un autre", "add", "add another"];
   const SECTION = 'fieldset, section, [role="group"], [role="region"]';
   const labelsOf = (el) =>
-    [el.tagName === "INPUT" ? el.value : el.textContent, el.getAttribute("aria-label"), el.getAttribute("title")]
+    [el.tagName === "INPUT" ? el.value : words(el), el.getAttribute("aria-label"), el.getAttribute("title")]
       .map(fold).filter(Boolean);
-  const adds = () => [...root.querySelectorAll('button, input[type="button"], [role="button"]')].filter((b) =>
-    shown(b) && !b.disabled && b.getAttribute("aria-disabled") !== "true" && b.closest(SECTION) &&
+  const adds = () => all(root, 'button, input[type="button"], [role="button"]').filter((b) =>
+    shown(b) && !b.disabled && b.getAttribute("aria-disabled") !== "true" && around(b, SECTION) &&
     labelsOf(b).length && labelsOf(b).every((label) => ADD.includes(label)));
-  const hasField = (section) => [...section.querySelectorAll(`input, select, textarea, ${LISTBOX}, ${COMBOBOX}`)]
+  const hasField = (section) => all(section, `input, select, textarea, ${LISTBOX}, ${COMBOBOX}`)
     .some((c) => c.matches(LISTBOX) || !SKIPPED.includes(c.type));
   const added = new Set();
   for (const add of open ? adds() : []) {
-    const section = add.closest(SECTION);
+    const section = around(add, SECTION);
     if (added.has(section) || hasField(section)) continue;
     added.add(section);
     if (!click(add)) continue;
@@ -158,22 +183,22 @@ export async function readForm(root, open = true, values = false) {
   }
   // A field's section: the closest section around it that is an add button's, named by its
   // legend, aria-label or labelledby, else its first heading; else null.
-  const holders = new Set(adds().map((b) => b.closest(SECTION)));
+  const holders = new Set(adds().map((b) => around(b, SECTION)));
   const nameOf = (section) => (words(section.querySelector(":scope > legend")) || named(section) ||
-    words(section.querySelector("h1, h2, h3, h4, h5, h6"))).slice(0, MAX_LABEL) || null;
+    words(one(section, "h1, h2, h3, h4, h5, h6"))).slice(0, MAX_LABEL) || null;
   const sectionOf = (control) => {
-    let section = control.closest(SECTION);
-    while (section && !holders.has(section)) section = section.parentElement?.closest(SECTION) ?? null;
+    let section = around(control, SECTION);
+    while (section && !holders.has(section)) section = around(up(section), SECTION);
     return section ? nameOf(section) : null;
   };
 
-  const found = [...root.querySelectorAll(`input, select, textarea, ${LISTBOX}, ${COMBOBOX}`)]
-    .filter((control) => !captcha(control) && !control.closest(ROWS));
+  const found = all(root, `input, select, textarea, ${LISTBOX}, ${COMBOBOX}`)
+    .filter((control) => !captcha(control) && !around(control, ROWS));
   const widgets = new Map(found.map((node) => [node, widgetOf(node)]).filter(([, widget]) => widget));
   const usable = found.filter((control) => widgets.has(control) || (control.matches("input, select, textarea") &&
-    !control.closest(COMBOBOX) && !control.disabled && !SKIPPED.includes(control.type) && shownControl(control)));
+    !around(control, COMBOBOX) && !control.disabled && !SKIPPED.includes(control.type) && shownControl(control)));
   const years = new Set(usable.map(yearOf));
-  const formOf = (control) => control.form ?? control.closest("form");
+  const formOf = (control) => control.form ?? around(control, "form");
   const visible = usable.filter((control) => !years.has(control));
   const forms = new Set(visible.map(formOf).filter(Boolean));
   const withFile = [...forms].filter((f) => visible.some((c) => formOf(c) === f && c.tagName === "INPUT" && c.type === "file"));
@@ -182,7 +207,7 @@ export async function readForm(root, open = true, values = false) {
     : control.tagName === "INPUT" ? (yearOf(control) ? "month" : TYPES[control.type] ?? "text") : control.tagName.toLowerCase();
   // Workday names a checkbox alike in every block: a group is its name in its closest box.
   const BOX = 'fieldset, [role="radiogroup"], [role="group"], [data-automation-id^="formField-"]', boxes = new Map();
-  const boxOf = (c) => boxes.get(c.closest(BOX)) ?? boxes.set(c.closest(BOX), boxes.size).get(c.closest(BOX));
+  const boxOf = (c) => boxes.get(around(c, BOX)) ?? boxes.set(around(c, BOX), boxes.size).get(around(c, BOX));
   const keyOf = (control) => `${kindOf(control)} ${control.name} ${boxOf(control)}`;
   const sharing = new Map(); // how many radios or checkboxes share each name
   for (const control of controls) sharing.set(keyOf(control), (sharing.get(keyOf(control)) ?? 0) + 1);

@@ -18,7 +18,7 @@
 // send or next word (lock.js's); while it runs, such a click and every submit are cancelled (ADR
 // 0003, 0011), and a fill started meanwhile waits for it. Chrome sends its source alone, so
 // everything it uses is inside it. Tested: extension-fill.test.ts, extension-fill-workday.test.ts,
-// extension-fill-blocks.test.ts.
+// extension-fill-blocks.test.ts, extension-shadow.test.ts.
 export async function fillFields(root, actions, files) {
   root ??= document; // Chrome passes null for a root it cannot send
   [actions, files] = [actions ?? [], files ?? {}];
@@ -32,70 +32,91 @@ export async function fillFields(root, actions, files) {
   const COMBOBOX = `[role="combobox"], ${SEARCH}`; // Workday's search list has no role
   const CAPTCHA = 'iframe[src*="captcha"], iframe[src*="turnstile"], .g-recaptcha, .h-captcha';
   const RESPONSES = ["g-recaptcha-response", "h-captcha-response", "cf-turnstile-response"];
-  const captcha = (c) => RESPONSES.includes(c.name) || RESPONSES.includes(c.id) || Boolean(c.closest(CAPTCHA));
   const win = root.defaultView ?? globalThis;
-  const words = (node) => (node?.textContent ?? "").replace(/\s+/g, " ").trim();
-  const ownWords = (label) => {
-    const copy = label.cloneNode(true);
-    copy.querySelectorAll("input, select, textarea").forEach((control) => control.remove());
-    return words(copy);
+  const slotted = (node) => (node.localName === "slot" ? node.assignedNodes() : []);
+  const inside = (node) => [...(slotted(node).length ? slotted(node) : (node.shadowRoot ?? node).childNodes)];
+  const all = (node, selector, found = []) => {
+    for (const el of node ? inside(node).filter(({ nodeType }) => nodeType === 1) : []) {
+      if (el.matches(selector)) found.push(el);
+      all(el, selector, found);
+    }
+    return found;
   };
+  const one = (node, selector) => all(node, selector)[0];
+  const up = (node) => node.assignedSlot ?? node.parentElement ?? node.getRootNode().host ?? null;
+  const around = (node, selector) => (!node || node.matches(selector) ? node ?? null : around(up(node), selector));
+  const byId = (node, id) => (node ? node.getRootNode().getElementById?.(id) ?? byId(up(node), id) : root.getElementById(id));
+  const textOf = (node, skip) => node.nodeType === 3 ? node.data : node.nodeType !== 1 || node.matches(skip) ? ""
+    : inside(node).map((child) => textOf(child, skip)).join("");
+  const wordsBut = (node, skip) => (node ? textOf(node, skip) : "").replace(/\s+/g, " ").trim();
+  const words = (node) => wordsBut(node, "style, script");
+  const ownWords = (label) => wordsBut(label, "style, script, input, select, textarea");
   const named = (node) => node?.getAttribute("aria-label")?.trim() ||
-    (node?.getAttribute("aria-labelledby")?.split(/\s+/) ?? []).map((id) => words(root.getElementById(id))).join(" ").trim();
+    (node?.getAttribute("aria-labelledby")?.split(/\s+/) ?? []).map((id) => words(byId(node, id))).join(" ").trim();
+  const shown = (el) => !el.hidden && !around(el, '[hidden], [aria-hidden="true"]') && el.checkVisibility?.() !== false;
+  const hostLabels = (control, at = up(control)) => {
+    const others = at?.shadowRoot ? all(at, "input, select, textarea").filter((c) => c !== control && !SKIPPED.includes(c.type)) : [];
+    if (!at || others.some((c) => shown(c) || !shown(control))) return [];
+    const labels = !at.shadowRoot ? [] : named(at) ? [at] : [[at.shadowRoot, control.id], [at.getRootNode(), at.id]].flatMap(([tree, id]) =>
+      [...tree.querySelectorAll("label")].filter((l) => (l.htmlFor ? l.htmlFor === id : l === around(control, "label"))));
+    return labels.length ? labels : hostLabels(control, up(at));
+  };
+  const hostLabelOf = (control) => hostLabels(control).map((l) => (l.shadowRoot ? named(l) : ownWords(l))).join(" ").trim();
+  const captcha = (c) => RESPONSES.includes(c.name) || RESPONSES.includes(c.id) || Boolean(around(c, CAPTCHA));
   const labelOf = (control) => named(control) || [...(control.labels ?? [])].map(ownWords).join(" ").trim() ||
-    control.getAttribute("placeholder")?.trim() || control.name || control.type;
-  const groupLabelOf = (control) => words(control.closest("fieldset")?.querySelector("legend")) ||
-    named(control.closest('[role="radiogroup"], [role="group"]')) || control.name;
+    hostLabelOf(control) || control.getAttribute("placeholder")?.trim() || control.name || control.type;
+  const groupLabelOf = (control) => words(one(around(control, "fieldset"), "legend")) ||
+    named(around(control, '[role="radiogroup"], [role="group"]')) || control.name;
   const fileLabelOf = (control) => {
-    const group = control.closest('fieldset, [role="group"]');
-    const alone = group && group.querySelectorAll('input[type="file"]').length === 1;
-    return (alone && (words(group.querySelector("legend")) || named(group) ||
-      words(group.querySelector("h1, h2, h3, h4, h5, h6")))) || labelOf(control);
+    const group = around(control, 'fieldset, [role="group"]');
+    const alone = group && all(group, 'input[type="file"]').length === 1;
+    return (alone && (words(one(group, "legend")) || named(group) || words(one(group, "h1, h2, h3, h4, h5, h6")))) || labelOf(control);
   };
   const fold = (text) => (text ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z]+/g, " ").trim();
-  const shown = (el) => !el.hidden && !el.closest('[hidden], [aria-hidden="true"]') && el.checkVisibility?.() !== false;
-  const shownControl = (c) => shown(c) || [...(c.labels ?? [])].some(shown);
+  const shownControl = (c) => shown(c) || [...(c.labels ?? [])].some(shown) ||
+    (["file", "radio", "checkbox"].includes(c.type) && hostLabels(c).some(shown));
   const widgetOf = (node) => {
-    if (!node.matches(`${LISTBOX}, ${COMBOBOX}`) || node.parentElement?.closest(`${LISTBOX}, ${COMBOBOX}`)) return null;
-    const input = node.matches(LISTBOX) ? null : node.matches("input") ? node : node.querySelector("input");
+    if (!node.matches(`${LISTBOX}, ${COMBOBOX}`) || around(up(node), `${LISTBOX}, ${COMBOBOX}`)) return null;
+    const input = node.matches(LISTBOX) ? null : node.matches("input") ? node : one(node, "input");
     if ((!input && !node.matches(LISTBOX)) || !shown(node) || node.disabled || input?.disabled) return null;
     return { node, input };
   };
   const widgetLabelOf = ({ node, input }) => [...((input ?? node).labels ?? [])].map(ownWords).join(" ").trim() ||
-    named(node) || (input ? named(input) || input.getAttribute("placeholder")?.trim() || input.name : words(node));
+    named(node) || named(input) || hostLabelOf(input ?? node) ||
+    (input ? input.getAttribute("placeholder")?.trim() || input.name : words(node));
   // Workday's search list controls none: its rows are in the last list container shown, whose
   // checkboxes are none of the form's fields.
   const ROWS = '[data-automation-id="activeListContainer"]';
   const listOf = ({ node, input }) =>
-    root.getElementById(node.getAttribute("aria-controls") || input?.getAttribute("aria-controls") || "") ??
-    (input?.matches(SEARCH) ? [...root.querySelectorAll(ROWS)].filter(shown).at(-1) ?? null : null);
+    byId(input ?? node, node.getAttribute("aria-controls") || input?.getAttribute("aria-controls") || "") ??
+    (input?.matches(SEARCH) ? all(root, ROWS).filter(shown).at(-1) ?? null : null);
   const clean = (label, control) => (label.replace(MARK, "").trim() || control.name || control.type).slice(0, MAX_LABEL);
   // Workday's month/year pair is one "month" field, at its month input; its year input is none.
   const yearOf = (control) => control.getAttribute("data-automation-id") === "dateSectionMonth-input"
     ? control.closest('[data-automation-id="dateInputWrapper"]')?.querySelector('input[data-automation-id="dateSectionYear-input"]') ?? null
     : null;
   const monthLabelOf = (control) => [...(control.labels ?? [])].map(ownWords).join(" ").trim() ||
-    words(control.closest("fieldset")?.querySelector("legend")) || labelOf(control);
+    words(one(around(control, "fieldset"), "legend")) || labelOf(control);
   // Workday's search list: the rows it holds are the selected items of its container.
   const MULTI = '[data-automation-id="multiSelectContainer"]', CHOSEN = '[data-automation-id="selectedItem"]';
   // A section's add button, as readForm finds it: the fields of its closest section are its blocks.
   const ADD = ["ajouter", "ajouter un autre", "add", "add another"];
   const SECTION = 'fieldset, section, [role="group"], [role="region"]';
   const FIELDS = `input, select, textarea, ${LISTBOX}, ${COMBOBOX}`;
-  const labelsOf = (el) => [el.tagName === "INPUT" ? el.value : el.textContent, el.getAttribute("aria-label"),
+  const labelsOf = (el) => [el.tagName === "INPUT" ? el.value : words(el), el.getAttribute("aria-label"),
     el.getAttribute("title")].map(fold).filter(Boolean);
-  const adds = () => [...root.querySelectorAll('button, input[type="button"], [role="button"]')].filter((b) =>
-    shown(b) && !b.disabled && b.getAttribute("aria-disabled") !== "true" && b.closest(SECTION) &&
+  const adds = () => all(root, 'button, input[type="button"], [role="button"]').filter((b) =>
+    shown(b) && !b.disabled && b.getAttribute("aria-disabled") !== "true" && around(b, SECTION) &&
     labelsOf(b).length && labelsOf(b).every((label) => ADD.includes(label)));
 
   const read = () => { // readForm's fields: {label, type, node, widget, options, multi}
-    const found = [...root.querySelectorAll(FIELDS)].filter((c) => !captcha(c) && !c.closest(ROWS));
+    const found = all(root, FIELDS).filter((c) => !captcha(c) && !around(c, ROWS));
     const widgets = new Map(found.map((node) => [node, widgetOf(node)]).filter(([, widget]) => widget));
     const usable = found.filter((control) => widgets.has(control) || (control.matches("input, select, textarea") &&
-      !control.closest(COMBOBOX) && !control.disabled && !SKIPPED.includes(control.type) && shownControl(control)));
+      !around(control, COMBOBOX) && !control.disabled && !SKIPPED.includes(control.type) && shownControl(control)));
     const years = new Set(usable.map(yearOf));
     const visible = usable.filter((control) => !years.has(control));
-    const formOf = (control) => control.form ?? control.closest("form");
+    const formOf = (control) => control.form ?? around(control, "form");
     const forms = new Set(visible.map(formOf).filter(Boolean));
     const withFile = [...forms].filter((f) => visible.some((c) => formOf(c) === f && c.tagName === "INPUT" && c.type === "file"));
     const controls = forms.size > 1 && withFile.length === 1 ? visible.filter((c) => formOf(c) === withFile[0]) : visible;
@@ -103,7 +124,7 @@ export async function fillFields(root, actions, files) {
       : control.tagName === "INPUT" ? (yearOf(control) ? "month" : TYPES[control.type] ?? "text") : control.tagName.toLowerCase();
     // Workday names a checkbox alike in every block: a group is its name in its closest box.
     const BOX = 'fieldset, [role="radiogroup"], [role="group"], [data-automation-id^="formField-"]', boxes = new Map();
-    const boxOf = (c) => boxes.get(c.closest(BOX)) ?? boxes.set(c.closest(BOX), boxes.size).get(c.closest(BOX));
+    const boxOf = (c) => boxes.get(around(c, BOX)) ?? boxes.set(around(c, BOX), boxes.size).get(around(c, BOX));
     const keyOf = (control) => `${kindOf(control)} ${control.name} ${boxOf(control)}`;
     const sharing = new Map();
     for (const control of controls) sharing.set(keyOf(control), (sharing.get(keyOf(control)) ?? 0) + 1);
@@ -113,7 +134,7 @@ export async function fillFields(root, actions, files) {
       if (!(["radio", "checkbox"].includes(type) && control.name && sharing.get(keyOf(control)) > 1)) {
         const label = widget ? widgetLabelOf(widget) : type === "month" ? monthLabelOf(control)
           : type === "file" ? fileLabelOf(control) : labelOf(control);
-        const multi = widget?.input?.closest(MULTI) ?? null;
+        const multi = around(widget?.input, MULTI);
         entries.push({ label: clean(label, control), type, node: control, widget, options: null, multi });
         continue;
       }
@@ -128,10 +149,10 @@ export async function fillFields(root, actions, files) {
   // The runs of fields of one add-another section: a block starts at each return of the run's first
   // label (applai.form.sections's). The template is its largest block, of size fields from template.
   const runsOf = (entries) => {
-    const holders = new Set(adds().map((b) => b.closest(SECTION))), runs = [];
+    const holders = new Set(adds().map((b) => around(b, SECTION))), runs = [];
     const holderOf = (node) => {
-      let section = node.closest(SECTION);
-      while (section && !holders.has(section)) section = section.parentElement?.closest(SECTION) ?? null;
+      let section = around(node, SECTION);
+      while (section && !holders.has(section)) section = around(up(section), SECTION);
       return section;
     };
     entries.forEach((entry, i) => {
@@ -183,7 +204,7 @@ export async function fillFields(root, actions, files) {
 
   // What a field shows, and what an action wants it to show, in one form: equal, it holds.
   const shownOf = ({ node, widget, options, type, multi }) => {
-    if (multi) return [...multi.querySelectorAll(CHOSEN)].map(words).sort();
+    if (multi) return all(multi, CHOSEN).map(words).sort();
     if (widget) return words(widget.node);
     if (type === "month") {
       const [month, year] = [node.value ?? "", yearOf(node)?.value ?? ""];
@@ -223,18 +244,19 @@ export async function fillFields(root, actions, files) {
   const typeIn = (el, text, events = ["input", "change", "blur"]) => {
     const set = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), "value")?.set;
     if (set) set.call(el, text); else el.value = text;
-    for (const type of events) el.dispatchEvent(new Ev(type, { bubbles: type !== "blur" }));
+    // As Chrome's own: out of a shadow root goes every event but change.
+    for (const type of events) el.dispatchEvent(new Ev(type, { bubbles: type !== "blur", composed: type !== "change" }));
   };
-  const blocked = (el) => [el.tagName === "INPUT" ? el.value : el.textContent, el.getAttribute("aria-label"),
+  const blocked = (el) => [el.tagName === "INPUT" ? el.value : words(el), el.getAttribute("aria-label"),
     el.getAttribute("title")].some((label) => SEND.test(fold(label)) || NEXT.test(fold(label)));
   const click = (el) => !blocked(el) && (el.click(), true);
   const press = (el, key) => ["keydown", "keyup"].forEach((type) => // Workday searches on keyup
-    el.dispatchEvent(new (win.KeyboardEvent ?? KeyboardEvent)(type, { key, bubbles: true })));
+    el.dispatchEvent(new (win.KeyboardEvent ?? KeyboardEvent)(type, { key, bubbles: true, composed: true })));
   const wait = () => new Promise((resolve) => setTimeout(resolve, 100));
   const listShown = (widget) => Boolean(listOf(widget) && shown(listOf(widget)));
   const optionsOf = async (widget) => { // the options its list shows, once drawn
     for (const until = Date.now() + LOADED_WITHIN_MS; ;) { // real time: an inactive tab's timers are slow
-      const options = listShown(widget) ? [...listOf(widget).querySelectorAll('[role="option"]')].filter(shown) : [];
+      const options = listShown(widget) ? all(listOf(widget), '[role="option"]').filter(shown) : [];
       if (options.length || Date.now() >= until) return options;
       await wait();
     }
@@ -254,9 +276,9 @@ export async function fillFields(root, actions, files) {
   // picked it (one match), or they stay the same 300 ms (Workday shows near rows, or « No Items. »);
   // the row clicked, held once its container shows it. Not found, the text cleared.
   const search = async (widget, label) => {
-    const nodes = () => listShown(widget) ? [...listOf(widget).querySelectorAll('[role="option"]')].filter(shown) : [];
+    const nodes = () => listShown(widget) ? all(listOf(widget), '[role="option"]').filter(shown) : [];
     const rows = () => nodes().map(words);
-    const chosen = () => [...(widget.input.closest(MULTI)?.querySelectorAll(CHOSEN) ?? [])].some((c) => words(c) === label);
+    const chosen = () => all(around(widget.input, MULTI), CHOSEN).some((c) => words(c) === label);
     widget.input.click();
     widget.input.focus();
     typeIn(widget.input, label, ["input"]);
@@ -307,7 +329,7 @@ export async function fillFields(root, actions, files) {
   const lengthOf = (holder) => runsOf(read()).find((run) => run.holder === holder)?.length ?? 0;
   const addBlocks = async ({ holder, length, size }, wanted) => {
     for (let count = length; count < wanted; count += size) {
-      const add = adds().find((b) => b.closest(SECTION) === holder);
+      const add = adds().find((b) => around(b, SECTION) === holder);
       if (!add || !click(add)) return;
       for (const until = Date.now() + LOADED_WITHIN_MS; lengthOf(holder) < count + size; await wait()) {
         if (Date.now() >= until) return;
@@ -333,19 +355,21 @@ export async function fillFields(root, actions, files) {
   // labelled to save or add, never one that submits a form nor one labelled as a send or next.
   const SAVE = /\b(enregistrer|save|ajouter|add)\b/, NEVER = /\b(valider|send)\b/;
   const nodeOf = (entry) => entry.node ?? entry.options[0].node;
-  const follows = (a, b) => Boolean(a.compareDocumentPosition(b) & 4); // DOCUMENT_POSITION_FOLLOWING
-  const saveOf = (entries, block, next) => [...root.querySelectorAll('button, input[type="button"], [role="button"]')]
-    .find((b) => shown(b) && !b.disabled && b.getAttribute("aria-disabled") !== "true" && !blocked(b) &&
+  const saveOf = (entries, block, next) => {
+    const order = all(root, "*"); // as shown: document order does not compare two shadow roots
+    const [after, before] = [entries[block.end - 1], entries[next.start]].map((entry) => order.indexOf(nodeOf(entry)));
+    return after < 0 ? undefined : order.slice(after, Math.max(before, 0)).find((b) => b.matches('button, input[type="button"], [role="button"]') &&
+      shown(b) && !b.disabled && b.getAttribute("aria-disabled") !== "true" && !blocked(b) &&
       !(b.type === "submit" && (b.form || b.hasAttribute("type"))) &&
-      follows(nodeOf(entries[block.end - 1]), b) && follows(b, nodeOf(entries[next.start])) &&
       labelsOf(b).some((label) => SAVE.test(label)) && !labelsOf(b).some((label) => NEVER.test(label)));
+  };
   const attach = (el, payloads) => {
     const made = payloads.map(({ name, type, base64 }) =>
       new (win.File ?? File)([Uint8Array.from(atob(base64 ?? ""), (c) => c.charCodeAt(0))], name, { type: type || "application/pdf" }));
     const DT = win.DataTransfer ?? globalThis.DataTransfer;
     if (typeof DT !== "function") Object.defineProperty(el, "files", { value: made, configurable: true }); // jsdom has none
     else el.files = made.reduce((transfer, file) => (transfer.items.add(file), transfer), new DT()).files;
-    for (const type of ["input", "change"]) el.dispatchEvent(new Ev(type, { bubbles: true }));
+    for (const type of ["input", "change"]) el.dispatchEvent(new Ev(type, { bubbles: true, composed: type === "input" }));
   };
   // The action carried out: null, else why it is not (option_missing, not_held).
   const act = async (entry, action, wanted) => {
@@ -394,9 +418,13 @@ export async function fillFields(root, actions, files) {
   // While it runs, every submit and any click on a send or next control is cancelled, before the
   // page's own handlers (ADR 0003): a page's script reacting to a fill clicks none.
   const cancel = (event) => {
-    const control = event.type === "submit" ? null : event.target?.closest?.(CONTROL);
+    const control = event.type === "submit" ? null : event.composedPath().find((el) => el.matches?.(CONTROL)); // as lock.js's
     if (event.type === "submit" || (control && blocked(control))) { event.preventDefault(); event.stopImmediatePropagation(); }
   };
+  // A submit in a shadow root is heard there only: each is guarded, one drawn meanwhile before the next action.
+  const guarded = new Set();
+  const guardRoots = () => all(root, "*").filter((el) => el.shadowRoot).forEach(({ shadowRoot }) => guarded.add(shadowRoot) &&
+    shadowRoot.addEventListener("submit", cancel, true)); // once each: the same listener again is none
   const FormProto = (win.HTMLFormElement ?? HTMLFormElement).prototype;
   // Fills may overlap: the real submit is kept once, and put back when the last fill ends. Each
   // fill waits for the one before, so a section's blocks are counted once they are added.
@@ -408,6 +436,7 @@ export async function fillFields(root, actions, files) {
   for (const type of ["submit", "click"]) win.addEventListener(type, cancel, true);
   FormProto.submit = () => {};
   try {
+    guardRoots();
     await before;
     let entries = read(), runs = runsOf(entries);
     const planned = plannedOf(entries, runs);
@@ -418,10 +447,14 @@ export async function fillFields(root, actions, files) {
     // not held, the phone is typed with the select's code.
     const results = actions.map(({ field }) => ({ field, result: null }));
     // Workday draws a section again once a field changes (a box may also hide a field): a field
-    // drawn again keeps its id, and is found by it in a new read.
+    // drawn again keeps its id, and is found by it in a new read: with its hosts' ids, as each shadow
+    // root may name its own field alike, and only when no other field has the same.
     const nodeOf = (entry) => (entry?.options?.[0] ?? entry)?.node;
-    const ids = actions.map(({ field }) => nodeOf(entries[locate(field, runs, planned)])?.id);
-    const fresh = (now, i) => (ids[i] ? now.find((entry) => nodeOf(entry)?.id === ids[i]) : undefined);
+    const path = (node) => (node ? [node.id, ...path(node.getRootNode().host)] : []);
+    const idOf = (entry) => path(nodeOf(entry)).join("/");
+    const lone = (list, id, same = list.filter((entry) => idOf(entry) === id)) => (/[^/]/.test(id) && same.length === 1 ? same[0] : undefined);
+    const ids = actions.map(({ field }) => idOf(lone(entries, idOf(entries[locate(field, runs, planned)]))));
+    const fresh = (now, i) => lone(now, ids[i]);
     const drawn = (entry) => nodeOf(entry)?.isConnected !== false;
     const blocks = flatOf(entries), saved = new Set();
     for (const action of [...actions].sort((a, b) => (a.dial != null) - (b.dial != null))) {
@@ -430,6 +463,7 @@ export async function fillFields(root, actions, files) {
       const typed = code ? { ...action, value: `${code} ${action.value}` } : action;
       const at = locate(action.field, runs, planned);
       const entry = drawn(entries[at]) ? entries[at] : fresh(read(), actions.indexOf(action)) ?? entries[at];
+      guardRoots();
       let result = await carry(entry, typed).catch(() => "not_held");
       // A flat block refusing its values: the block before it saved, once a fill, then the value
       // tried again every 100 ms, the page read again, until it holds or 5 s have passed.
@@ -459,6 +493,7 @@ export async function fillFields(root, actions, files) {
   } finally {
     done();
     for (const type of ["submit", "click"]) win.removeEventListener(type, cancel, true);
+    for (const tree of guarded) tree.removeEventListener("submit", cancel, true);
     if (--guard.running === 0) { FormProto.submit = guard.submit; delete win.__applaiFill; }
   }
 }
