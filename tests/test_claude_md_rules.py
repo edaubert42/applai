@@ -1,5 +1,6 @@
 """CLAUDE.md's rules on tests: what a change to a state, to a form-page matcher, to a reader of
-page text, to code that finds an item again or to a message shown to the candidate must cover."""
+page text, to code that finds an item again, to code that decides from the words of an ad or a mail
+or to a message shown to the candidate must cover."""
 
 from pathlib import Path
 
@@ -31,6 +32,10 @@ def _found_again_rule() -> str:
 
 def _message_rule() -> str:
     return _rule("a message shown to the candidate")
+
+
+def _free_text_rule() -> str:
+    return _rule("words of an ad or a mail")
 
 
 def test_a_message_lists_every_case_that_shows_it_and_every_screen_that_reads_it():
@@ -81,6 +86,29 @@ def test_when_unsure_the_control_is_left_alone_and_nothing_reads_as_success():
     rule = _matcher_rule()
     assert "When unsure, the code leaves the control alone" in rule
     assert "the result does not read as success" in rule
+
+
+def test_code_that_decides_from_the_words_of_an_ad_or_a_mail_has_a_rule():
+    rule = _free_text_rule()
+    assert "decides something from the words of an ad or a mail" in rule
+    assert "first lists, and tests through the public interface" in rule
+
+
+def test_the_same_words_in_another_sense_or_about_something_else_are_tested():
+    rule = _free_text_rule()
+    assert "the same words used in another sense" in rule
+    assert "the same words about someone or something else" in rule
+
+
+def test_written_variants_of_the_wanted_phrase_are_tested():
+    rule = _free_text_rule()
+    assert "the ways the wanted phrase is written" in rule
+    for variant in ("order", "accents", "middle dot", "line break", "non-breaking space"):
+        assert variant in rule
+
+
+def test_code_unsure_of_what_the_words_say_decides_nothing():
+    assert "When unsure, the code decides nothing" in _free_text_rule()
 
 
 def test_the_rule_names_retry_reopen_restart_and_the_lock_as_paths_to_test():
