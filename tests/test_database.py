@@ -523,16 +523,17 @@ def test_the_refusal_seen_migration_marks_every_refusal_already_recorded_as_seen
 def test_the_account_search_migration_keeps_the_reads_and_searches_and_downgrades(
     tmp_path: Path, open_db: Opener
 ):
-    from applai.models import LinkedInRead, LinkedInSearch
+    from applai import models
 
     noon = datetime(2026, 11, 20, 12)
     engine = open_db(tmp_path)
     with Session(engine) as session, session.begin():
         offer = _offer()
-        session.add_all([offer, LinkedInSearch(user_id=1, query="AI", asked_at=noon, refusals=3)])
+        refused = models.LinkedInSearch(user_id=1, query="AI", asked_at=noon, refusals=3)
+        session.add_all([offer, refused])
         session.flush()
-        session.add(LinkedInRead(user_id=1, offer_id=offer.id, read_at=noon))
-        session.add(LinkedInRead(user_id=1, read_at=noon))  # a search's
+        session.add(models.LinkedInRead(user_id=1, offer_id=offer.id, read_at=noon))
+        session.add(models.LinkedInRead(user_id=1, read_at=noon))  # a search's
     with engine.begin() as connection:
         command.downgrade(alembic_config(connection), "0076")
     engine.dispose()
@@ -542,9 +543,9 @@ def test_the_account_search_migration_keeps_the_reads_and_searches_and_downgrade
         assert notnull["offer_id"] == 1
 
     with Session(open_db(tmp_path)) as session:
-        read = session.scalars(select(LinkedInRead)).one()
+        read = session.scalars(select(models.LinkedInRead)).one()
         assert (read.offer_id, read.read_at) == (1, noon)
-        search = session.scalars(select(LinkedInSearch)).one()
+        search = session.scalars(select(models.LinkedInSearch)).one()
         assert (search.asked_at, search.refusals, search.account_error) == (noon, 0, None)
 
 
