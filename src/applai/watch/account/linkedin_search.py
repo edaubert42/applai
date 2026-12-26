@@ -94,8 +94,8 @@ def _offers(answer: str) -> list[Match]:
     if not isinstance(given, list) or not isinstance(page, str) or not page.strip():
         raise LinkedInError(UNREADABLE)
     ids = [str(each) for each in cast(list[object], given)]
-    failed = not ids and json_at(found, "section_errors", "search_results")
-    if failed or not all(re.fullmatch(r"[0-9]+", each) for each in ids):
+    # No id is never a read search: the page may be a sign-in one, or hold results.
+    if not ids or not all(re.fullmatch(r"[0-9]+", each) for each in ids):
         raise LinkedInError(UNREADABLE)
     offers = _results(page)
     if len(offers) != len(ids):

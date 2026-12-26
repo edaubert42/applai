@@ -254,6 +254,8 @@ ONCE = "AI Developer\nCèdre\nParis\n\n"  # a title written once: which line it 
         ({"sections": {}, "job_ids": [str(A)]}, "linkedin_search_unreadable"),
         ({"sections": {"search_results": BEFORE}}, "linkedin_search_unreadable"),
         (_found(text=" "), "linkedin_search_unreadable"),
+        (_found(), "linkedin_search_unreadable"),  # its page says "25 résultats"
+        (_found(text=SIGN_IN), "linkedin_search_unreadable"),
         (
             _found() | {"section_errors": {"search_results": {"error_type": "x"}}},
             "linkedin_search_unreadable",
@@ -302,15 +304,6 @@ def test_an_account_that_gives_no_offers_says_why_and_the_public_page_is_asked_a
     assert (row.refusals, row.error, row.account_error) == (0, None, None)
     assert _errors(engine) == refusals  # they say when; the account's error is over
     assert list(_offers(engine)) == [C]
-
-
-def test_an_answer_with_no_offer_is_read_without_the_accounts_error(
-    engine: Engine, server: FictionalServer, tick: Tick
-):
-    server.serve({"search": _found()})
-    tick(REFUSED, REFUSED)
-    row = _row(engine)
-    assert (row.read_at, row.account_error) == (UTC_NOON + timedelta(hours=1), None)
 
 
 @pytest.mark.parametrize(
