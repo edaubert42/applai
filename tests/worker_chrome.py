@@ -42,9 +42,11 @@ ROUND = """async () => {
 CODE_FILL = """async ([applicationId, tabId]) => {
   const { codeFill } = await import("/__extension/code_fill.js");
   const { syncLocks } = await import("/__extension/background/send_lock.js");
-  await codeFill(applicationId, tabId, fetch, chrome, () => new Promise((done) => setTimeout(done, 5)));
+  let left = 50; // then the fill stops, as on any error: applAI's clock may never end a wait
+  const soon = () => new Promise((done, stop) => setTimeout(left-- ? done : stop, 5));
+  await codeFill(applicationId, tabId, fetch, chrome, soon);
   await syncLocks(fetch, chrome);
-}"""  # noqa: E501
+}"""
 MESSAGE = """async ([tabId, message]) => {
   const { lockAnswer } = await import("/__extension/background/send_lock.js");
   const { copilotSend } = await import("/__extension/background/sends.js");

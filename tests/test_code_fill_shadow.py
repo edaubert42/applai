@@ -11,6 +11,8 @@ from chrome_reading import Chrome as Models
 from chrome_reading import get_application
 from code_filling import (
     FILLED,
+    IDENTITY,
+    PLANNED,
     TAB,
     URL,
     WHEN,
@@ -54,15 +56,7 @@ define("x-form", `<style>x-text { display: block }</style><h1>Data engineer</h1>
 document.querySelector("x-form").shadowRoot.querySelector("x-send").addEventListener("click",
   () => document.body.append("Merci pour votre candidature"));
 </script>""" % WHEN["label"]  # noqa: E501, UP031
-SHOWN = [
-    ("Prénom", "Jeanne"),
-    ("Nom", "Dupont"),
-    ("E-mail", "jeanne.dupont@example.org"),
-    ("Téléphone", "+33 6 00 00 00 00"),
-    ("CV", "CV_Jeanne_Dupont.pdf"),
-    ("Pourquoi Northwind ?", WHY_TEXT),
-    (WHEN["label"], WHEN_TEXT),
-]
+VALUES = [value for *_, value in IDENTITY] + ["CV_Jeanne_Dupont.pdf", WHY_TEXT, WHEN_TEXT]
 
 
 def _filled_then_sent(client: TestClient, aid: int, edit: Callable[[Page], None]) -> None:
@@ -106,10 +100,9 @@ def test_a_form_in_shadow_roots_is_filled_by_code_and_its_send_records_what_the_
         _filled_then_sent(client, aid, edit)
 
     application = get_application(engine, aid)
-    fields = application.form_fields or []
-    filled = [f["value"] or f["file"][0] for f in application.filled_fields or []]
-    assert list(zip([f["label"] for f in fields], filled, strict=True)) == SHOWN
-    assert all(field["required"] for field in fields)
+    read = [{k: v for k, v in field.items() if v is not None} for field in PLANNED]
+    assert application.form_fields == read
+    assert [f["value"] or f["file"][0] for f in application.filled_fields or []] == VALUES
     assert state_moves(engine, aid).count(FILLED) == 1
     assert agent_names(models) == ["drafting", "drafting_judge", "review"]  # no form_reader
     assert (application.state, application.send_read_error) == ("sent", None)

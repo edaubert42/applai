@@ -92,18 +92,10 @@ beforeEach(() => { draw(); widgets(); });
 const alone = <T extends (...args: never[]) => unknown>(func: T) => new Function(`return (${func.toString()})`)() as T;
 const [read, fill, slot, named] = [alone(readForm), alone(fillFields), alone(markSlot), alone(markField)];
 
-const ACTIONS: FillAction[] = [
-  { field: 0, label: "Nom complet", kind: "fill", value: "Camille Martin" },
-  { field: 1, label: "Ville", kind: "fill", value: "Lyon" },
-  { field: 2, label: "Téléphone", kind: "fill", value: "+33 6 00 00 00 00" },
-  { field: 4, label: "Employeur", kind: "fill", value: "Pivoine Analytics" },
-  { field: 5, label: "Compétences", kind: "choose", value: ["Python"] },
-  { field: 6, label: "Pays", kind: "choose", value: ["France"] },
-  { field: 7, label: "Disponibilité", kind: "choose", value: ["Immédiate"] },
-  { field: 8, label: "Contrat", kind: "choose", value: ["CDI"] },
-  { field: 9, label: "CV", kind: "attach", value: "cv" },
-  { field: 10, label: CONSENT, kind: "choose", value: [CONSENT] },
-];
+const act = (kind: FillAction["kind"]) => ([field, value]: [number, string | string[]]) => ({ field, label: LABELS[field]!, kind, value });
+const TEXTS: [number, string][] = [[0, "Camille Martin"], [1, "Lyon"], [2, "+33 6 00 00 00 00"], [4, "Pivoine Analytics"]];
+const CHOICES: [number, string[]][] = [[5, ["Python"]], [6, ["France"]], [7, ["Immédiate"]], [8, ["CDI"]], [10, [CONSENT]]];
+const ACTIONS: FillAction[] = [...TEXTS.map(act("fill")), ...CHOICES.map(act("choose")), act("attach")([9, "cv"])];
 const FILES = { cv: { name: "CV_Camille_Martin.pdf", type: "application/pdf", base64: btoa("%PDF-1.4\n") } };
 
 test("readForm gives each field in the order shown, with its label, type, required mark and options", async () => {
@@ -152,7 +144,7 @@ test("markSlot and markField mark the control readForm gives at that index, and 
     expect(slot(null, index, true, true)).toBe(true);
     expect(outlined()).toEqual([index]);
     nodes()[index]!.focus();
-    if (document.activeElement === app.host && !nodes()[index]!.hidden) expect(slot(null, null, false, true)).toBe(index); // the box clicked
+    if (index !== at("CV")) expect(slot(null, null, false, true)).toBe(index); // the box clicked
   }
   expect(slot(null, at("CV"), true)).toBe(true);
   expect(slot(null, at("Ville"), true)).toBe(false); // a text field is no slot
