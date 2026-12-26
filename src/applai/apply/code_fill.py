@@ -18,6 +18,7 @@ FormField's limits (else 422, nothing stored). The extension's origin only reach
   step once, the tab locked (applai.apply.code_step); a page read with no field at all waits up
   to 20 s after the click, or after that step, for the site to draw them; else the
   form_reader reads that tab (applai.texts.form_reader): its form, read now or before, is agent.
+  A read with a field that has no name yet (unnamed), a form's too, waits the same way.
 
 Round two: once the form code read is planned (applai.form.filling), its actions are the plan's,
 at their index in the fields to fill, a block the plan added included (the extension adds it to
@@ -115,6 +116,7 @@ class PageRead(BaseModel):
     google_sign_in: bool  # it offers « Sign in with Google »
     # Its first link outside any form labelled « Postuler » or « intéressé(e) », if any.
     apply_href: str | None = Field(None, max_length=2000, pattern=r"^https?://[^/\s]+")
+    unnamed: bool = False  # a field has no name yet: its label is only its control's type
 
 
 class CodeFill(BaseModel):
@@ -165,9 +167,13 @@ def code_fill(
             if not reading and (created or app.code_read) and _signs_in(body):
                 answer = _sign_in(app, body, utc(s.clock()))
             elif not reading and created and _holds_form(body):
-                _capture(session, app, body)
-                actions = known_actions(session, app, profile, s.data_dir)
-                answer, then = CodeFill(answer="fill", actions=actions), "draft"
+                if _drawing(session, app, body, utc(s.clock())):  # its names are not drawn yet
+                    assign_tab(app, body.tab_id)
+                    answer = CodeFill(answer="wait")
+                else:
+                    _capture(session, app, body)
+                    actions = known_actions(session, app, profile, s.data_dir)
+                    answer, then = CodeFill(answer="fill", actions=actions), "draft"
             elif not reading and created:
                 answer = _step(session, app, body, utc(s.clock()))
             elif app.code_read:
@@ -267,8 +273,7 @@ def _step(session: Session, app: Application, read: PageRead, now: datetime) -> 
     if code_step.waits(app):
         return CodeFill(answer="wait")
     url = code_step.step(session, app, read.url, read.apply_href, now)
-    draws = url is None and _draws(app, read, now)
-    draws = draws and code_step.on_lock_hosts(session, app, read.url)
+    draws = url is None and _drawing(session, app, read, now)
     if url is not None or draws:
         assign_tab(app, read.tab_id)
     if draws:
@@ -276,11 +281,14 @@ def _step(session: Session, app: Application, read: PageRead, now: datetime) -> 
     return CodeFill(answer="agent" if url is None else "follow", url=url)
 
 
-def _draws(app: Application, read: PageRead, now: datetime) -> bool:
-    """Whether a page with no field yet still draws them: up to DRAW_WAIT after the click, or
-    after code followed the URL step (Workday draws 5-7 s after load, SmartRecruiters 1-3 s)."""
+def _drawing(session: Session, app: Application, read: PageRead, now: datetime) -> bool:
+    """Whether a page with no field, or with a field with no name, still draws them: up to
+    DRAW_WAIT after the click, or after code followed the URL step (Workday draws 5-7 s after
+    load, SmartRecruiters 1-3 s, its labels up to 2 s after its fields). Only on the lock's
+    hosts: off them, the extension's loop never reads the tab again."""
     since = max(at for at in (app.copilot_at, app.copilot_step_at) if at is not None)
-    return not read.fields and now < since + DRAW_WAIT
+    drawing = (not read.fields or read.unnamed) and now < since + DRAW_WAIT
+    return drawing and code_step.on_lock_hosts(session, app, read.url)
 
 
 def _next(

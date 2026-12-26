@@ -11,6 +11,7 @@
 // A section's add button is clicked as these are, once, to read one add-another block's fields.
 // A file input taking several files is multiple. With values, each field also gives what it shows: its
 // value, a file input its files' names; read before a send (background.js), with open false: no click.
+// Without values, a field whose label is only its control's type, not drawn yet or never, is unnamed.
 // Open shadow roots are read as shown; no script reads a closed one.
 // Chrome sends its source alone into the page, so everything it uses is inside it. Tested on fictional
 // forms: frontend/src/extension-forms.test.ts, extension-lists.test.ts, extension-blocks.test.ts, extension-shadow.test.ts.
@@ -70,7 +71,7 @@ export async function readForm(root, open = true, values = false) {
   const captcha = (c) => RESPONSES.includes(c.name) || RESPONSES.includes(c.id) || Boolean(around(c, CAPTCHA));
   const labelOf = (control) =>
     named(control) || [...(control.labels ?? [])].map(ownWords).join(" ").trim() || hostLabelOf(control) ||
-    control.getAttribute("placeholder")?.trim() || control.name || control.type;
+    control.getAttribute("placeholder")?.trim() || control.name;
   const groupLabelOf = (control) => words(one(around(control, "fieldset"), "legend")) ||
     named(around(control, '[role="radiogroup"], [role="group"]')) || control.name;
 
@@ -216,8 +217,8 @@ export async function readForm(root, open = true, values = false) {
   const sharing = new Map(); // how many radios or checkboxes share each name
   for (const control of controls) sharing.set(keyOf(control), (sharing.get(keyOf(control)) ?? 0) + 1);
 
-  const clean = (label, control) =>
-    (label.replace(MARK, "").trim() || control.name || control.type).slice(0, MAX_LABEL);
+  const nameOfField = (label, control) => label.replace(MARK, "").trim() || control.name; // "": no name yet
+  const clean = (label, control) => (nameOfField(label, control) || control.type).slice(0, MAX_LABEL);
   // File inputs shown under one label (a dropzone's text) are told apart by their block's heading, each
   // by the one of its nearest ancestor holding any, if that holds no other heading nor file input shown.
   const filesIn = (node) => all(node, 'input[type="file"]').filter(shownControl);
@@ -257,7 +258,8 @@ export async function readForm(root, open = true, values = false) {
         : type === "select" ? [...control.options].filter((o) => o.value).map(words) : [];
       fields.push({ label: clean(label, control), type, required, options: options.slice(0, MAX_OPTIONS),
         section: sectionOf(control), ...(type === "file" && control.multiple ? { multiple: true } : {}),
-        ...(values ? shownValue(control, widget, type, clean(label, control)) : {}) });
+        ...(values ? shownValue(control, widget, type, clean(label, control))
+          : nameOfField(label, control) ? {} : { unnamed: true }) });
       continue;
     }
     if (!groups.has(keyOf(control))) {

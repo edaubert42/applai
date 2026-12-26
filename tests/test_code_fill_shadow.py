@@ -2,8 +2,10 @@
 and read again at the send by the extension's own scripts, in Chromium beside the real app; the
 models are mocked. The page scripts alone: frontend/src/extension-shadow.test.ts."""
 
+import json
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import pytest
 from chrome_reading import Chrome as Models
@@ -120,6 +122,58 @@ def test_a_form_in_shadow_roots_is_filled_by_code_and_its_send_records_what_the_
         labels = select(Label.decision).where(Label.answer_id.is_not(None)).order_by(Label.id)
         assert [(c.label, c.filled, c.sent) for c in changed] == corrections
         assert list(session.scalars(labels)) == decisions
+
+
+# The same form, its labels and headings drawn after its fields, as SmartRecruiters' (#1446).
+LABELS_LATE = """<script>
+const named = [...document.querySelector("x-form").shadowRoot.querySelectorAll(
+  "x-text, x-email, x-area, x-title")].map((el) => [el, el.textContent]);
+for (const [el] of named) el.textContent = "";
+window.draw = () => { for (const [el, text] of named) el.textContent = text; };
+</script>"""
+
+
+def test_fields_drawn_before_their_labels_are_captured_once_named_and_the_cv_skips_the_import(
+    tmp_path: Path, engine: Engine
+):
+    posted: list[tuple[bool, list[str], str]] = []
+    attached: list[list[str]] = []
+
+    with code_fill_client(tmp_path, Models(*drafted_answers())) as client:
+        aid = start_code_fill(client)
+        request = client.request
+
+        def run(browser: Browser) -> None:
+            chrome = Chrome(browser, client, {URL: TWO_ZONES + LABELS_LATE})
+            page = chrome.open(TAB, URL)
+
+            def recording(method: str, url: str, **options: Any) -> Any:
+                answer = request(method, url, **options)
+                if url == f"/api/browser/code-fills/{aid}":
+                    body = json.loads(options["content"])
+                    labels = [field["label"] for field in body["fields"]]
+                    posted.append((body.get("unnamed", False), labels, answer.json()["answer"]))
+                    page.evaluate("draw()")  # the labels come after the first read
+                return answer
+
+            client.request = recording  # type: ignore[method-assign]
+            try:
+                chrome.code_fill(aid, TAB)
+                names = "inputs => inputs.map((input) => [...input.files].map((file) => file.name))"
+                attached.extend(page.locator("input[type=file]").evaluate_all(names))
+            finally:
+                chrome.close()
+
+        run_in_chromium(run)
+
+    zone = "Choisissez un fichier ou déposez-le ici"
+    early = ["text", "text", "email", zone, zone, "textarea", "textarea"]
+    named = ["Prénom", "Nom", "E-mail", "Postulez facilement", "CV", "Pourquoi Northwind ?"]
+    assert posted[0] == (True, early, "wait")
+    assert posted[1] == (False, [*named, WHEN["label"]], "fill")
+    assert attached == [[], ["CV_Jeanne_Dupont.pdf"]]
+    stored = get_application(engine, aid).form_fields or []
+    assert [field["label"] for field in stored] == [*named, WHEN["label"]]
 
 
 def test_the_cv_goes_to_the_file_input_under_the_cv_heading_and_nothing_to_the_import(
