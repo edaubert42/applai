@@ -7,20 +7,42 @@
 export function markField(root, label, mark) {
   root ??= document; // Chrome passes null for a root it cannot send
   const MARK = /\s*[*✱]\s*$/, KEY = "applaiOutline";
-  const words = (node) => (node?.textContent ?? "").replace(/\s+/g, " ").trim();
-  const ownWords = (node) => {
-    const copy = node.cloneNode(true); // detached: the page sees nothing
-    copy.querySelectorAll("input, select, textarea").forEach((control) => control.remove());
-    return words(copy);
+  const SKIPPED = ["hidden", "submit", "button", "reset", "image"];
+  // forms.js's readers of the page through open shadow roots.
+  const slotted = (node) => (node.localName === "slot" ? node.assignedNodes() : []);
+  const inside = (node) => [...(slotted(node).length ? slotted(node) : (node.shadowRoot ?? node).childNodes)];
+  const all = (node, selector, found = []) => {
+    for (const el of node ? inside(node).filter(({ nodeType }) => nodeType === 1) : []) {
+      if (el.matches(selector)) found.push(el);
+      all(el, selector, found);
+    }
+    return found;
   };
-  const named = (c) => c.getAttribute("aria-label")?.trim() ||
-    (c.getAttribute("aria-labelledby")?.split(/\s+/) ?? []).map((id) => words(root.getElementById(id))).join(" ").trim();
-  const labelOf = (c) => named(c) || [...(c.labels ?? [])].map(ownWords).join(" ").trim() ||
+  const up = (node) => node.assignedSlot ?? node.parentElement ?? node.getRootNode().host ?? null;
+  const around = (node, selector) => (!node || node.matches(selector) ? node ?? null : around(up(node), selector));
+  const byId = (node, id) => (node ? node.getRootNode().getElementById?.(id) ?? byId(up(node), id) : root.getElementById(id));
+  const textOf = (node, skip) => node.nodeType === 3 ? node.data : node.nodeType !== 1 || node.matches(skip) ? ""
+    : inside(node).map((child) => textOf(child, skip)).join("");
+  const wordsBut = (node, skip) => (node ? textOf(node, skip) : "").replace(/\s+/g, " ").trim();
+  const words = (node) => wordsBut(node, "style, script");
+  const ownWords = (label) => wordsBut(label, "style, script, input, select, textarea");
+  const named = (node) => node?.getAttribute("aria-label")?.trim() ||
+    (node?.getAttribute("aria-labelledby")?.split(/\s+/) ?? []).map((id) => words(byId(node, id))).join(" ").trim();
+  const shown = (el) => !el.hidden && !around(el, '[hidden], [aria-hidden="true"]') && el.checkVisibility?.() !== false;
+  const hostLabels = (control, at = up(control)) => {
+    const others = at?.shadowRoot ? all(at, "input, select, textarea").filter((c) => c !== control && !SKIPPED.includes(c.type)) : [];
+    if (!at || others.some((c) => shown(c) || !shown(control))) return [];
+    const labels = !at.shadowRoot ? [] : named(at) ? [at] : [[at.shadowRoot, control.id], [at.getRootNode(), at.id]].flatMap(([tree, id]) =>
+      [...tree.querySelectorAll("label")].filter((l) => (l.htmlFor ? l.htmlFor === id : l === around(control, "label"))));
+    return labels.length ? labels : hostLabels(control, up(at));
+  };
+  const hostLabelOf = (control) => hostLabels(control).map((l) => (l.shadowRoot ? named(l) : ownWords(l))).join(" ").trim();
+  const labelOf = (c) => named(c) || [...(c.labels ?? [])].map(ownWords).join(" ").trim() || hostLabelOf(c) ||
     c.getAttribute("placeholder")?.trim() || c.name || c.type;
-  const field = [...root.querySelectorAll('textarea, input:not([type="hidden"])')].find((c) =>
-    [labelOf(c), words(c.closest("fieldset")?.querySelector("legend"))].some((l) => l.replace(MARK, "").trim() === label));
+  const field = all(root, 'textarea, input:not([type="hidden"])').find((c) =>
+    [labelOf(c), words(all(around(c, "fieldset"), "legend")[0])].some((l) => l.replace(MARK, "").trim() === label));
   if (mark) {
-    for (const old of root.querySelectorAll("[data-applai-outline]")) {
+    for (const old of all(root, "[data-applai-outline]")) {
       old.style.outline = old.dataset[KEY];
       delete old.dataset[KEY];
     }
@@ -44,38 +66,71 @@ export function markSlot(root, index, mark, any = false) {
   const LISTBOX = 'button[aria-haspopup="listbox"]', COMBOBOX = '[role="combobox"], input[data-uxi-widget-type="selectinput"]';
   const CAPTCHA = 'iframe[src*="captcha"], iframe[src*="turnstile"], .g-recaptcha, .h-captcha';
   const RESPONSES = ["g-recaptcha-response", "h-captcha-response", "cf-turnstile-response"];
-  const shown = (el) => !el.hidden && !el.closest('[hidden], [aria-hidden="true"]') && el.checkVisibility?.() !== false;
+  // forms.js's readers of the page through open shadow roots.
+  const slotted = (node) => (node.localName === "slot" ? node.assignedNodes() : []);
+  const inside = (node) => [...(slotted(node).length ? slotted(node) : (node.shadowRoot ?? node).childNodes)];
+  const all = (node, selector, found = []) => {
+    for (const el of node ? inside(node).filter(({ nodeType }) => nodeType === 1) : []) {
+      if (el.matches(selector)) found.push(el);
+      all(el, selector, found);
+    }
+    return found;
+  };
+  const up = (node) => node.assignedSlot ?? node.parentElement ?? node.getRootNode().host ?? null;
+  const around = (node, selector) => (!node || node.matches(selector) ? node ?? null : around(up(node), selector));
+  const byId = (node, id) => (node ? node.getRootNode().getElementById?.(id) ?? byId(up(node), id) : root.getElementById(id));
+  const textOf = (node, skip) => node.nodeType === 3 ? node.data : node.nodeType !== 1 || node.matches(skip) ? ""
+    : inside(node).map((child) => textOf(child, skip)).join("");
+  const words = (node) => (node ? textOf(node, "style, script") : "").replace(/\s+/g, " ").trim();
+  const named = (node) => node?.getAttribute("aria-label")?.trim() ||
+    (node?.getAttribute("aria-labelledby")?.split(/\s+/) ?? []).map((id) => words(byId(node, id))).join(" ").trim();
+  const shown = (el) => !el.hidden && !around(el, '[hidden], [aria-hidden="true"]') && el.checkVisibility?.() !== false;
+  const hostLabels = (control, at = up(control)) => {
+    const others = at?.shadowRoot ? all(at, "input, select, textarea").filter((c) => c !== control && !SKIPPED.includes(c.type)) : [];
+    if (!at || others.some((c) => shown(c) || !shown(control))) return [];
+    const labels = !at.shadowRoot ? [] : named(at) ? [at] : [[at.shadowRoot, control.id], [at.getRootNode(), at.id]].flatMap(([tree, id]) =>
+      [...tree.querySelectorAll("label")].filter((l) => (l.htmlFor ? l.htmlFor === id : l === around(control, "label"))));
+    return labels.length ? labels : hostLabels(control, up(at));
+  };
+  const shownControl = (c) => shown(c) || [...(c.labels ?? [])].some(shown) ||
+    (["file", "radio", "checkbox"].includes(c.type) && hostLabels(c).some(shown));
   const widgetOf = (node) => {
-    if (!node.matches(`${LISTBOX}, ${COMBOBOX}`) || node.parentElement?.closest(`${LISTBOX}, ${COMBOBOX}`)) return false;
-    const input = node.matches(LISTBOX) ? null : node.matches("input") ? node : node.querySelector("input");
+    if (!node.matches(`${LISTBOX}, ${COMBOBOX}`) || around(up(node), `${LISTBOX}, ${COMBOBOX}`)) return false;
+    const input = node.matches(LISTBOX) ? null : node.matches("input") ? node : all(node, "input")[0];
     return (input || node.matches(LISTBOX)) && shown(node) && !node.disabled && !input?.disabled;
   };
   const yearOf = (c) => c.getAttribute("data-automation-id") === "dateSectionMonth-input"
     ? c.closest('[data-automation-id="dateInputWrapper"]')?.querySelector('input[data-automation-id="dateSectionYear-input"]') ?? null : null;
-  const found = [...root.querySelectorAll(`input, select, textarea, ${LISTBOX}, ${COMBOBOX}`)]
-    .filter((c) => !(RESPONSES.includes(c.name) || RESPONSES.includes(c.id) || c.closest(CAPTCHA) ||
-      c.closest('[data-automation-id="activeListContainer"]')));
+  const found = all(root, `input, select, textarea, ${LISTBOX}, ${COMBOBOX}`)
+    .filter((c) => !(RESPONSES.includes(c.name) || RESPONSES.includes(c.id) || around(c, CAPTCHA) ||
+      around(c, '[data-automation-id="activeListContainer"]')));
   const widgets = new Set(found.filter(widgetOf));
-  const usable = found.filter((c) => widgets.has(c) || (c.matches("input, select, textarea") && !c.closest(COMBOBOX) && !c.disabled &&
-    !SKIPPED.includes(c.type) && (shown(c) || [...(c.labels ?? [])].some(shown))));
+  const usable = found.filter((c) => widgets.has(c) || (c.matches("input, select, textarea") && !around(c, COMBOBOX) && !c.disabled &&
+    !SKIPPED.includes(c.type) && shownControl(c)));
   const years = new Set(usable.map(yearOf)), visible = usable.filter((c) => !years.has(c));
-  const formOf = (c) => c.form ?? c.closest("form");
+  const formOf = (c) => c.form ?? around(c, "form");
   const forms = new Set(visible.map(formOf).filter(Boolean));
   const withFile = [...forms].filter((f) => visible.some((c) => formOf(c) === f && c.tagName === "INPUT" && c.type === "file"));
   const controls = forms.size > 1 && withFile.length === 1 ? visible.filter((c) => formOf(c) === withFile[0]) : visible;
   const BOX = 'fieldset, [role="radiogroup"], [role="group"], [data-automation-id^="formField-"]', boxes = new Map();
-  const boxOf = (c) => boxes.get(c.closest(BOX)) ?? boxes.set(c.closest(BOX), boxes.size).get(c.closest(BOX));
-  const keyOf = (c) => `${widgets.has(c) ? "select" : c.tagName === "INPUT" ? (yearOf(c) ? "month" : c.type) : c.tagName} ${c.name} ${boxOf(c)}`;
+  const numbered = (node) => boxes.get(node) ?? boxes.set(node, boxes.size).get(node);
+  // A radio or checkbox group is also its shadow root's: the first, going up the hosts, with two of its name.
+  const treeOf = (c, tree = c.getRootNode()) => tree.host &&
+    all(tree, `input[type="${c.type}"]`).filter((o) => o.name === c.name).length < 2 ? treeOf(c, tree.host.getRootNode()) : tree;
+  const kindOf = (c) => widgets.has(c) ? "select" : c.tagName === "INPUT" ? (yearOf(c) ? "month" : c.type) : c.tagName;
+  const keyOf = (c) => `${kindOf(c)} ${c.name} ${numbered(around(c, BOX))} ${numbered(treeOf(c))}`;
   const sharing = new Map(), seen = new Set();
   for (const c of controls) sharing.set(keyOf(c), (sharing.get(keyOf(c)) ?? 0) + 1);
   const entries = controls.filter((c) => { // a group of radios or checkboxes sharing a name is one field
     if (!(["radio", "checkbox"].includes(c.type) && !widgets.has(c) && c.name && sharing.get(keyOf(c)) > 1)) return true;
     return !seen.has(keyOf(c)) && Boolean(seen.add(keyOf(c)));
   });
-  const at = index ?? entries.indexOf(root.activeElement);
+  let active = root.activeElement;
+  while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement; // the document's is the host
+  const at = index ?? entries.indexOf(active);
   const slot = any || entries[at]?.matches('input[type="file"]') ? entries[at] ?? null : null;
   if (mark) {
-    for (const old of root.querySelectorAll("[data-applai-outline]")) {
+    for (const old of all(root, "[data-applai-outline]")) {
       old.style.outline = old.dataset[KEY];
       delete old.dataset[KEY];
     }
