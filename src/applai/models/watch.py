@@ -75,21 +75,26 @@ class LinkedInSearch(Base):
     user_id: Mapped[int]
     query: Mapped[str]
     asked_at: Mapped[datetime]  # the last request, answered or not
-    read_at: Mapped[datetime | None]  # the last request LinkedIn answered with its offers
-    error: Mapped[str | None]  # the last request's code, kept until the search is read again
+    read_at: Mapped[datetime | None]  # the last one answered with its offers, the account's too
+    error: Mapped[str | None]  # the last request's code, kept until the public page answers
+    # The public page's refusals since it last answered: from the second on, the candidate's
+    # account runs the search (applai.watch.account.linkedin_search).
+    refusals: Mapped[int] = mapped_column(default=0, server_default="0")
+    account_error: Mapped[str | None]  # why the account did not answer the last request instead
 
 
 class LinkedInRead(Base):
-    """One call to get_job_details on the candidate's LinkedIn MCP server (applai.watch.linkedin).
+    """One call to the candidate's LinkedIn MCP server (applai.watch.linkedin), for an offer, or
+    without one for a search (applai.watch.account.linkedin_search).
 
-    Counted per UTC day against the daily limit, failed calls included.
+    Counted per UTC day against the daily limits, failed calls included.
     """
 
     __tablename__ = "linkedin_reads"
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int]
-    offer_id: Mapped[int] = mapped_column(ForeignKey("offers.id"))
+    offer_id: Mapped[int | None] = mapped_column(ForeignKey("offers.id"))
     read_at: Mapped[datetime] = mapped_column(index=True)
 
 

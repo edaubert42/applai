@@ -2,7 +2,8 @@
 
 JOBS is a JSON file mapping a job id to what get_job_details returns; an id it lacks makes
 the tool fail, and {"_error_code": code} makes it fail with that code in its _meta, as the real
-server does since 4.30.0 (once the file "_until" exists, when given).
+server does since 4.30.0 (once the file "_until" exists, when given). The id "search" holds what
+search_jobs returns.
 Every tool call is appended to CALLS, one JSON line each, before it runs.
 Each start appends the server's process id to STARTS, when given, one line each.
 Like the candidate's real server, it also has a tool that acts on LinkedIn.
@@ -31,10 +32,10 @@ def _call_tool(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
     if name == "connect_with_person":
         _record("connect_with_person", {"profile_url": arguments.get("profile_url", "")})
         return {"content": [{"type": "text", "text": "connection request sent"}], "isError": False}
-    if name != "get_job_details":
+    if name not in ("get_job_details", "search_jobs"):
         return {"content": [{"type": "text", "text": f"unknown tool {name}"}], "isError": True}
-    job_id = str(arguments["job_id"])
-    _record("get_job_details", {"job_id": job_id})
+    job_id = str(arguments["job_id"]) if name == "get_job_details" else "search"
+    _record(name, arguments)
     jobs: dict[str, Any] = json.loads(jobs_file.read_text())
     if job_id not in jobs:
         return {"content": [{"type": "text", "text": f"no job {job_id}"}], "isError": True}
@@ -89,6 +90,7 @@ def _serve() -> None:
                 {
                     "tools": [
                         {"name": "get_job_details", "inputSchema": {"type": "object"}},
+                        {"name": "search_jobs", "inputSchema": {"type": "object"}},
                         {"name": "connect_with_person", "inputSchema": {"type": "object"}},
                     ]
                 },
