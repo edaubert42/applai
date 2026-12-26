@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { REASONS, VIEWS, ApiError, api, type Card, type Decision, type Quota, type View } from "../api";
+import { REASONS, VIEWS, ApiError, api, type Card, type Decision, type Place, type Quota, type View } from "../api";
 import ContractFilter, { Picker, matches, useContractChoice } from "../shared/ContractFilter";
 import DeclinePanel from "../shared/DeclinePanel";
 import { CardBody, Decisions, Header, Logo, OfferRow, useQuotaText, useSourceName } from "../shared/ReviewCard";
@@ -41,8 +41,17 @@ function asQuota(detail: unknown): Quota | null {
  * To review lists its offers as rows at the left and shows the selected offer's card in a panel at the right;
  * Later shows its cards. A view's offers load when its tab is first opened.
  * onScanEnded tells the page that a scan ended, so it asks for the services' state again.
+ * asked is the offer a link names: its card shows marked, or the screen says why it cannot, and onAskedShown is told.
  */
-export default function ReviewScreen({ onScanEnded }: { onScanEnded: () => void }) {
+export default function ReviewScreen({
+  onScanEnded,
+  asked,
+  onAskedShown,
+}: {
+  onScanEnded: () => void;
+  asked: string | null;
+  onAskedShown: () => void;
+}) {
   const { t } = useSettings();
   const quotaText = useQuotaText();
   const [view, setView] = useState<View>("to_review");
@@ -58,6 +67,8 @@ export default function ReviewScreen({ onScanEnded }: { onScanEnded: () => void 
   const [declining, setDeclining] = useState<number | null>(null);
   const [acceptingId, setAcceptingId] = useState<number | null>(null);
   const [chosen, setChosen] = useState<number | null>(null); // the row picked among those of To review
+  const [marked, setMarked] = useState<number | null>(null); // the card a link asked for
+  const [gone, setGone] = useState<Exclude<Place, View> | "unknown" | null>(null); // why that card does not show
   const deciding = useRef(false);
   const visible = useRef(new Map<number, number>()); // the share of each card on screen
 
@@ -75,8 +86,8 @@ export default function ReviewScreen({ onScanEnded }: { onScanEnded: () => void 
     if (loadedAt.current[view] === loads) return;
     let current = true;
     const before = changes.current;
-    Promise.all([api.cards(view), api.reviewCounts()]).then(
-      ([cards, count]) => {
+    Promise.all([api.cards(view), api.reviewCounts(), asked === null ? null : api.offerPlace(asked)]).then(
+      ([cards, count, place]) => {
         if (!current) return;
         if (changes.current !== before) return reload();
         changes.current += 1;
@@ -84,25 +95,43 @@ export default function ReviewScreen({ onScanEnded }: { onScanEnded: () => void 
         setLists((now) => ({ ...now, [view]: cards }));
         setCounts(count);
         setFailed(false);
+        if (place === null) return;
+        if (place === "to_review" || place === "later") {
+          // The offer's view loads, and asks again where the offer stands; so does a card decided in between.
+          if (place !== view) setView(place);
+          const card = place === view ? cards.find((other) => other.id === Number(asked)) : undefined;
+          if (!card) return reload();
+          setMarked(card.id);
+          setChosen(card.id);
+        } else setGone(place);
+        onAskedShown();
       },
       () => current && setFailed(true),
     );
     return () => {
       current = false;
     };
-  }, [loads, view, reload]);
+  }, [loads, view, reload, asked, onAskedShown]);
 
   const loaded = lists[view];
   const matching = useMemo(() => {
-    const cards = (loaded ?? []).filter((card) => matches(contract, card));
+    // The card asked for shows whatever contract type is chosen.
+    const cards = (loaded ?? []).filter((card) => card.id === marked || matches(contract, card));
     if (view === "screened_out") return cards;
     return [...cards].sort((a, b) =>
       sort === "date"
         ? new Date(b.seen_at).getTime() - new Date(a.seen_at).getTime()
         : (b.score ?? -1) - (a.score ?? -1),
     );
-  }, [loaded, view, sort, contract]);
+  }, [loaded, view, sort, contract, marked]);
   const shown = useMemo(() => matching.slice(0, limit), [matching, limit]);
+  // As many pages as it takes to reach the card asked for, then bring it on screen.
+  const markedAt = matching.findIndex((card) => card.id === marked);
+  if (markedAt >= limit) setLimit(Math.ceil((markedAt + 1) / PAGE) * PAGE); // kept once the card is decided
+  const markedShown = markedAt >= 0 && markedAt < limit;
+  useEffect(() => {
+    if (markedShown) document.querySelector(`[data-row-id="${marked}"], #offer-${marked}`)?.scrollIntoView?.({ block: "start" });
+  }, [marked, markedShown]);
   const decliningCard = shown.find((card) => card.id === declining);
   const asRows = view === "to_review";
   const wide = useWide();
@@ -239,17 +268,22 @@ export default function ReviewScreen({ onScanEnded }: { onScanEnded: () => void 
    */
   function fullCard(card: Card, panel = false) {
     const declined = card.id === decliningCard?.id;
-    const body = declined ? (
+    const body = (
       <>
-        <Header card={card} compact />
-        <DeclinePanel
-          reasons={REASONS}
-          onCancel={() => setDeclining(null)}
-          onSave={(reasons, note) => void decide(card, { decision: "not_interested", reasons, ...(note ? { note } : {}) })}
-        />
+        {card.id === marked && <p className="font-semibold text-link">{t("offerLink.mark")}</p>}
+        {declined ? (
+          <>
+            <Header card={card} compact />
+            <DeclinePanel
+              reasons={REASONS}
+              onCancel={() => setDeclining(null)}
+              onSave={(reasons, note) => void decide(card, { decision: "not_interested", reasons, ...(note ? { note } : {}) })}
+            />
+          </>
+        ) : (
+          <CardBody card={card} onReread={() => void reread(card)} />
+        )}
       </>
-    ) : (
-      <CardBody card={card} onReread={() => void reread(card)} />
     );
     const decisions = declined ? null : (
       <Decisions
@@ -320,6 +354,8 @@ export default function ReviewScreen({ onScanEnded }: { onScanEnded: () => void 
                   if (failed) reload();
                   setFailed(false);
                   select(null);
+                  setMarked(null);
+                  setGone(null);
                 }}
                 className={`min-h-11 cursor-pointer rounded-pill px-5 font-medium ${focus} ${
                   name === view ? "blue-pill hover:brightness-90" : "text-muted hover:text-text"
@@ -336,6 +372,7 @@ export default function ReviewScreen({ onScanEnded }: { onScanEnded: () => void 
               onChoose={(type) => {
                 setContract(type);
                 select(null);
+                setMarked(null);
               }}
             />
             {view !== "screened_out" && (
@@ -352,6 +389,7 @@ export default function ReviewScreen({ onScanEnded }: { onScanEnded: () => void 
       )}
       {failed && <p role="alert" className="text-minus">{t("review.error")}</p>}
       {!loaded && !failed && <p role="status" className="text-muted">{t("screen.loading")}</p>}
+      {gone && <p role="status" className="text-unknown">{t(`offerLink.${gone}`)}</p>}
       {problem && <p role="alert" className="text-minus">{t("decision.error")}</p>}
       {full && <p role="alert" className="text-minus">{quotaText(full)}</p>}
       {rereadFailed && <p role="alert" className="text-minus">{t("card.rereadRefused")}</p>}

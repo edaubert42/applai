@@ -34,6 +34,14 @@ function Shell() {
   const [scanEnds, setScanEnds] = useState(0); // each scan that ends asks for the services' state again
   const [board, setBoard] = useState<Applications | null>(null); // kept from tab to tab: shown at once, then read again
   const scanEnded = useCallback(() => setScanEnds((count) => count + 1), []);
+  // « /?offer=12 » asks for one offer's card: kept until it is shown, then dropped from the address.
+  const [asked, setAsked] = useState(() => new URLSearchParams(window.location.search).get("offer"));
+  const askedShown = useCallback(() => {
+    setAsked(null);
+    const url = new URL(window.location.href);
+    url.searchParams.delete("offer");
+    window.history.replaceState(window.history.state, "", url);
+  }, []);
 
   return (
     <div className="min-h-screen bg-background font-sans text-text">
@@ -66,7 +74,7 @@ function Shell() {
       <main className="mx-auto min-w-0 max-w-5xl overflow-x-clip p-6 has-[[data-wide]]:max-w-350">
         <h1 className="mb-4 text-2xl font-semibold">{t(`nav.${page}`)}</h1>
         {page === "review" ? (
-          <ReviewScreen onScanEnded={scanEnded} />
+          <ReviewScreen onScanEnded={scanEnded} asked={asked} onAskedShown={askedShown} />
         ) : page === "applications" ? (
           <ApplicationsScreen groups={board} onLoaded={setBoard} />
         ) : page === "generate" ? (
