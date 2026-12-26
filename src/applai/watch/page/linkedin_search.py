@@ -31,8 +31,13 @@ REFUSED = "linkedin_search_refused"  # with the HTTP status
 NOT_LOADED = "linkedin_search_not_loaded"
 NO_LIST = "linkedin_search_no_list"  # a sign-in page, or a layout applAI does not know
 FULL = "linkedin_search_full"  # read, with the search to split
+ACCOUNT = "linkedin_search_account"  # why the candidate's account did not answer instead, a code
+_BY_ACCOUNT = {  # a refusal, once the account answered instead
+    REFUSED: "linkedin_search_refused_account",
+    NO_LIST: "linkedin_search_no_list_account",
+}
+OFFER_URL = "https://www.linkedin.com/jobs/view/"
 _PAGE = "https://www.linkedin.com/jobs/search"
-_OFFER = "https://www.linkedin.com/jobs/view/"
 _CARD = re.compile(r"urn:li:jobPosting:(\d+)")
 _FIELDS = {  # the end of an element's class, and what it holds
     "search-card__title": "title",
@@ -51,6 +56,12 @@ def full(query: str) -> str:
     return f"{FULL}:{query}"
 
 
+def by_account(refusal: str) -> str:
+    """The code of a refusal after which the candidate's account ran the search."""
+    kind, _, detail = refusal.partition(":")
+    return f"{_BY_ACCOUNT[kind]}:{detail}"
+
+
 def queries(profile: Profile) -> list[str]:
     """The keywords of each search, in the profile's order; none without a place."""
     if not profile.targets.linkedin_place.strip():
@@ -62,10 +73,16 @@ def queries(profile: Profile) -> list[str]:
     return list(dict.fromkeys(searches))
 
 
-def without_gone(errors: list[str], profile: Profile) -> list[str]:
-    """The errors but the full pages of searches the profile no longer has."""
-    mine = {full(query) for query in queries(profile)}
-    return [error for error in errors if not error.startswith(f"{FULL}:") or error in mine]
+def without_gone(session: Session, errors: list[str], profile: Profile, user_id: int) -> list[str]:
+    """The errors but the full pages of searches the profile no longer has, and the account's
+    errors none of its searches holds any more."""
+    mine = queries(profile)
+    rows = select(LinkedInSearch.account_error).where(
+        LinkedInSearch.user_id == user_id, LinkedInSearch.query.in_(mine)
+    )
+    held = {full(query) for query in mine} | set(session.scalars(rows))
+    ends = (f"{FULL}:", f"{ACCOUNT}:")
+    return [error for error in errors if not error.startswith(ends) or error in held]
 
 
 def take_next(
@@ -142,7 +159,7 @@ class _Reader(HTMLParser):
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         attributes = {name: value or "" for name, value in attrs}
         if card := _CARD.fullmatch(attributes.get("data-entity-urn", "")):
-            self.cards.append(Match(url=f"{_OFFER}{card[1]}"))
+            self.cards.append(Match(url=f"{OFFER_URL}{card[1]}"))
         for name in attributes.get("class", "").split():
             self._no_results |= name.startswith("no-results")
             field = next((f for end, f in _FIELDS.items() if name.endswith(end)), None)

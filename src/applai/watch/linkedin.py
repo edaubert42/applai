@@ -12,7 +12,8 @@ again on a later run, after the offers never tried; after FAILURES_IN_A_ROW of t
 reading.
 
 The same server has tools that act on the candidate's account (connection requests, Easy
-Apply): call_tool() refuses every tool but get_job_details (ADR 0003). Reads are paced:
+Apply): call_tool() refuses every tool but get_job_details and search_jobs, which
+applai.watch.account.linkedin_search calls (ADR 0003). Reads, those searches among them, are paced:
 at most MAX_READS_PER_DAY per UTC day, at least MIN_INTERVAL apart, failed calls included;
 the run waits out the interval holding no transaction, and stops at the daily limit. An
 offer it did not reach stays new with no error, and is read on a later run. READING is held for
@@ -42,7 +43,7 @@ import anyio
 from anyio.from_thread import BlockingPortal, start_blocking_portal
 from mcp import ClientSession, MCPError, StdioServerParameters, stdio_client
 from mcp.types import CONNECTION_CLOSED, CallToolResult, TextContent
-from sqlalchemy import func, select
+from sqlalchemy import ColumnElement, func, select
 from sqlalchemy.orm import Session
 
 from applai.models import LOCAL_USER_ID, LinkedInRead, Offer, OfferState
@@ -53,7 +54,7 @@ from applai.watch.page.content import json_at
 from applai.watch.page.linkedin_offer import fill_header
 
 COMMAND_VARIABLE = "APPLAI_LINKEDIN_MCP"
-TOOL = "get_job_details"  # the only tool applAI calls on the server
+TOOL, SEARCH_TOOL = "get_job_details", "search_jobs"  # the only tools applAI calls on the server
 MAX_READS_PER_DAY = 50  # module constants until a settings issue
 MIN_INTERVAL = timedelta(seconds=10)
 FAILURES_IN_A_ROW = 3  # failed calls after which a run stops: LinkedIn may be limiting reads
@@ -62,7 +63,7 @@ LIMIT = "linkedin_limit"
 TIMEOUT = 120.0  # seconds for the server's start, and again for each call: it may open a browser
 _JOB_ID = re.compile(r"/jobs/view/(?:[^/]*-)?(\d+)/?$")
 
-READING = threading.Lock()  # held for a whole read of a LinkedIn offer, by any reader
+READING = threading.Lock()  # held for a whole read of an offer, or a search, by any reader
 
 type Progress = Callable[[int, int], None]  # offers a run went through, and offers it has
 
@@ -111,12 +112,13 @@ class LinkedInServer:
         """Call tool with arguments, starting the server if needed; return the text it gives.
         check, run once the server has started, stops the call by raising.
 
-        Refuses, before starting or calling anything, every tool but get_job_details. Raises
+        Refuses, before starting or calling anything, every tool but TOOL and SEARCH_TOOL. Raises
         LinkedInError when the server cannot be started, fails or does not answer in time,
         LinkedInStopped when it answers one of WARNINGS.
         """
-        if tool != TOOL:
-            raise ToolRefused(f"applAI calls only {TOOL} on the LinkedIn MCP server, not {tool}")
+        if tool not in (TOOL, SEARCH_TOOL):
+            only = f"{TOOL} and {SEARCH_TOOL}"
+            raise ToolRefused(f"applAI calls only {only} on the LinkedIn MCP server, not {tool}")
         try:
             argv = shlex.split(self._command)
         except ValueError:
@@ -179,7 +181,7 @@ def call_tool(
 ) -> str:
     """Call tool with arguments on the server overlapping runs share, and return the text.
 
-    Refuses, before starting anything, every tool but get_job_details. Raises LinkedInError
+    Refuses, before starting anything, every tool but TOOL and SEARCH_TOOL. Raises LinkedInError
     when the server cannot be started, fails or does not answer in time.
     """
     with shared_server(command) as server:
@@ -209,7 +211,7 @@ def _refuse_if_stopped(session: Session, user_id: int) -> None:
         raise LinkedInStopped(stopped.code)
 
 
-def _check(session: Session, user_id: int) -> None:
+def check_stop(session: Session, user_id: int) -> None:
     """_refuse_if_stopped, leaving no transaction open for the call that follows."""
     try:
         _refuse_if_stopped(session, user_id)
@@ -271,7 +273,7 @@ def describe_linkedin_offers(
                 job_id = match.group(1)
                 try:
                     with READING:
-                        now = _wait_turn(session, user_id, clock, sleep, stop)
+                        now = wait_turn(session, user_id, clock, sleep, stop)
                         session.refresh(offer)  # another part of applAI moves offers
                         new = offer.state == OfferState.NEW
                         if now is None:  # the daily limit or stopped: a later run reads the others
@@ -316,7 +318,7 @@ def read_linkedin_offer(session: Session, offer: Offer, url: str, now: datetime)
         session.add(LinkedInRead(user_id=offer.user_id, offer_id=offer.id, read_at=now))
         session.commit()
         try:
-            check = partial(_check, session, offer.user_id)
+            check = partial(check_stop, session, offer.user_id)
             return _posting(call_tool(command, TOOL, {"job_id": match.group(1)}, check))
         except LinkedInStopped as warning:
             if warning.warned:  # kept before another run may read
@@ -324,7 +326,7 @@ def read_linkedin_offer(session: Session, offer: Offer, url: str, now: datetime)
             raise
 
 
-def _wait_turn(
+def wait_turn(
     session: Session,
     user_id: int,
     clock: Callable[[], datetime],
@@ -362,7 +364,7 @@ def _describe(
     session.add(LinkedInRead(user_id=offer.user_id, offer_id=offer.id, read_at=now))
     session.commit()
     try:
-        check = partial(_check, session, offer.user_id)
+        check = partial(check_stop, session, offer.user_id)
         description = _posting(server.call_tool(TOOL, {"job_id": job_id}, check))
     except LinkedInStopped as warning:
         if not warning.warned:  # another run's: the offer waits with no new error
@@ -400,14 +402,17 @@ def _new_offers(
     ).all()
 
 
-def reads_today(session: Session, now: datetime, user_id: int = LOCAL_USER_ID) -> int:
-    """The reads made on now's UTC day, failed calls included; now has no time zone."""
+def reads_today(
+    session: Session, now: datetime, user_id: int = LOCAL_USER_ID, *which: ColumnElement[bool]
+) -> int:
+    """The reads, or those where which holds, made on now's UTC day, failed calls included; now
+    has no time zone."""
     day = now.replace(hour=0, minute=0, second=0, microsecond=0)
     return (
         session.scalar(
             select(func.count())
             .select_from(LinkedInRead)
-            .where(LinkedInRead.user_id == user_id, LinkedInRead.read_at >= day)
+            .where(LinkedInRead.user_id == user_id, LinkedInRead.read_at >= day, *which)
         )
         or 0
     )

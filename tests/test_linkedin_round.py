@@ -3,7 +3,7 @@ fictional MCP server; only LinkedIn's public pages and Triage's answers are fixt
 
 import threading
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from itertools import pairwise
 from pathlib import Path
@@ -13,7 +13,6 @@ import httpx2
 import pytest
 from fastapi.testclient import TestClient
 from linkedin_fakes import (
-    AI,
     AUTHWALL,
     SIGN_IN,
     TRIAGED,
@@ -23,16 +22,18 @@ from linkedin_fakes import (
     card,
     offer_page,
     results,
-    write_searches,
 )
-from scan_setup import NOON, Clock, scanner_of, seed_rows
+from linkedin_fakes import client as client  # fixture
+from linkedin_fakes import data_dir as data_dir  # fixture
+from linkedin_fakes import scan_errors as _errors
+from scan_setup import NOON, Clock, scanner_of
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
 from applai.agents import AgentError, AgentResult, AgentSpec, FailureKind, FakeBackend
 from applai.app import create_app
 from applai.control import supervisor
-from applai.models import LinkedInRead, Offer, Scan
+from applai.models import LinkedInRead, Offer
 from applai.offers.triage import AGENT as TRIAGE
 from applai.pipeline import linkedin_round, linkedin_search
 from applai.profile import load_profile
@@ -67,27 +68,11 @@ def linkedin(clock: Clock, triages: list[AgentResult | Exception]) -> LinkedIn:
 
 
 @pytest.fixture
-def data_dir(tmp_path: Path) -> Path:
-    write_searches(tmp_path, AI)
-    done = datetime(2026, 11, 20, 9, 31)  # the last slot's, in UTC: none starts with the app
-    seed_rows(tmp_path, Scan(user_id=1, by_hand=False, started_at=done, finished_at=done))
-    return tmp_path
-
-
-@pytest.fixture
 def server(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> FictionalServer:
     server = FictionalServer(tmp_path)
     server.serve({str(job): JOB for job in (A, B, C, D)})
     monkeypatch.setenv(COMMAND_VARIABLE, server.command)
     return server
-
-
-@pytest.fixture
-def client(data_dir: Path, linkedin: LinkedIn, clock: Clock) -> Iterator[TestClient]:
-    none = data_dir / "none"
-    app = create_app(data_dir, frontend_dir=none, watch=linkedin.watch, clock=clock)
-    with TestClient(app, base_url="http://127.0.0.1") as client:
-        yield client
 
 
 @pytest.fixture
@@ -139,13 +124,6 @@ def _seed_reads(engine: Engine, count: int) -> None:
 
 def _called(server: FictionalServer) -> list[int]:
     return [int(call["arguments"]["job_id"]) for call in server.calls()]
-
-
-def _errors(engine: Engine) -> list[str]:
-    with Session(engine) as session:
-        scan = session.scalars(select(Scan).order_by(Scan.id.desc())).first()
-        assert scan is not None
-        return [error for error in scan.errors if not error.startswith("Outlook")]
 
 
 def _scan(client: TestClient) -> None:
