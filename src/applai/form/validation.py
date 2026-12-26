@@ -401,8 +401,7 @@ def record_send_corrections(
     the tab showed with it (posted, as FieldShown), a file input by its file name; a difference
     is a SendCorrection, a field not found one with no value sent. A tab not read (posted None,
     fields that cannot be kept, shown_fields, or no field at all where some were filled, #1416):
-    send_read_error, and None.
-    kept: posted is that list already (joined pages), not capped again."""
+    send_read_error. kept: posted is that list already (joined pages), not capped again."""
     shown = posted if kept else shown_fields(posted)
     by_label: dict[str, list[dict[str, Any]]] = {}
     for seen in shown or []:
