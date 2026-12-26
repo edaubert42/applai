@@ -3,7 +3,7 @@ real app, the real database and the fictional MCP server; only LinkedIn's public
 answers are fixtures."""
 
 import threading
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from datetime import datetime, timedelta
 from itertools import pairwise
 from pathlib import Path
@@ -27,12 +27,14 @@ from linkedin_fakes import (
     results,
     write_searches,
 )
+from linkedin_fakes import client as client  # fixture
+from linkedin_fakes import data_dir as data_dir  # fixture
+from linkedin_fakes import scan_errors as _errors
 from scan_setup import NOON, Clock, scanner_of, seed_rows
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
-from applai.app import create_app
-from applai.models import LinkedInRead, LinkedInSearch, LinkedInStop, Offer, Scan
+from applai.models import LinkedInRead, LinkedInSearch, LinkedInStop, Offer
 from applai.pipeline import linkedin_search
 from applai.profile import load_profile
 from applai.watch.account.linkedin_search import account_search
@@ -78,27 +80,11 @@ def linkedin(clock: Clock) -> LinkedIn:
 
 
 @pytest.fixture
-def data_dir(tmp_path: Path) -> Path:
-    write_searches(tmp_path, AI)
-    done = datetime(2026, 11, 20, 9, 31)  # the last slot's, in UTC: none starts with the app
-    seed_rows(tmp_path, Scan(user_id=1, by_hand=False, started_at=done, finished_at=done))
-    return tmp_path
-
-
-@pytest.fixture
 def server(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> FictionalServer:
     server = FictionalServer(tmp_path)
     server.serve({"search": _found(A, B)})
     monkeypatch.setenv(COMMAND_VARIABLE, server.command)
     return server
-
-
-@pytest.fixture
-def client(data_dir: Path, linkedin: LinkedIn, clock: Clock) -> Iterator[TestClient]:
-    none = data_dir / "none"
-    app = create_app(data_dir, frontend_dir=none, watch=linkedin.watch, clock=clock)
-    with TestClient(app, base_url="http://127.0.0.1") as client:
-        yield client
 
 
 @pytest.fixture
@@ -130,13 +116,6 @@ def _offers(engine: Engine) -> dict[int, Offer]:
 def _row(engine: Engine, query: str = AI_QUERY) -> LinkedInSearch:
     with Session(engine) as session:
         return session.scalars(select(LinkedInSearch).where(LinkedInSearch.query == query)).one()
-
-
-def _errors(engine: Engine) -> list[str]:
-    with Session(engine) as session:
-        scan = session.scalars(select(Scan).order_by(Scan.id.desc())).first()
-        assert scan is not None
-        return [error for error in scan.errors if not error.startswith("Outlook")]
 
 
 def _reads(engine: Engine) -> list[datetime]:
@@ -267,14 +246,18 @@ ONCE = "AI Developer\nCèdre\nParis\n\n"  # a title written once: which line it 
 @pytest.mark.parametrize(
     ("answer", "why"),
     [
-        (_found(A, B, text=BEFORE + _result("AI Engineer", "Maison") + ONCE + AFTER),
-         "linkedin_search_titles:1:2"),
+        (
+            _found(A, B, text=BEFORE + _result("AI Engineer", "Maison") + ONCE + AFTER),
+            "linkedin_search_titles:1:2",
+        ),
         (_found(A, text=_result("AI Engineer", "Maison") * 2), "linkedin_search_titles:2:1"),
         ({"sections": {}, "job_ids": [str(A)]}, "linkedin_search_unreadable"),
         ({"sections": {"search_results": BEFORE}}, "linkedin_search_unreadable"),
         (_found(text=" "), "linkedin_search_unreadable"),
-        (_found() | {"section_errors": {"search_results": {"error_type": "x"}}},
-         "linkedin_search_unreadable"),
+        (
+            _found() | {"section_errors": {"search_results": {"error_type": "x"}}},
+            "linkedin_search_unreadable",
+        ),
         (_found(A) | {"job_ids": ["../feed"]}, "linkedin_search_unreadable"),
         ([], "linkedin_search_unreadable"),
         ("Update available: 4.31.0 is out.", "linkedin_not_json"),
@@ -283,7 +266,7 @@ ONCE = "AI Developer\nCèdre\nParis\n\n"  # a title written once: which line it 
         ("no command", "linkedin_not_set"),
         ("absent command", "linkedin_not_started"),
     ],
-)  # fmt: skip
+)
 def test_an_account_that_gives_no_offers_says_why_and_the_public_page_is_asked_again(
     engine: Engine,
     linkedin: LinkedIn,
@@ -399,9 +382,13 @@ def test_no_11th_search_in_a_utc_day_failed_ones_counted(
 
 @pytest.mark.parametrize("before", [49, 50])
 def test_a_search_counts_in_the_50_calls_of_the_day_and_none_runs_once_they_are_made(
-    engine: Engine, linkedin: LinkedIn, server: FictionalServer, client: TestClient, tick: Tick,
+    engine: Engine,
+    linkedin: LinkedIn,
+    server: FictionalServer,
+    client: TestClient,
+    tick: Tick,
     before: int,
-):  # fmt: skip
+):
     _seed(engine, before, UTC_NOON.replace(hour=0), _an_offer(engine))
     linkedin.offers = {A: REFUSED, B: REFUSED}
 
