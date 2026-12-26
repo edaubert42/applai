@@ -19,6 +19,7 @@ def test_the_extensions_loop_passes_its_tests():
         "code_fill.test.js",
         "background/connection.test.js",
         "background/copilot_edits.test.js",
+        "background/notifications.test.js",
         "background/reads.test.js",
         "background/scan_reads.test.js",
         "background/send_lock.test.js",
@@ -37,9 +38,10 @@ def test_the_extension_may_read_a_form_on_every_ats_the_finder_knows():
     assert allowed <= set(manifest["host_permissions"])
     # No tabs, cookies or debugger. storage: a click's unreported result survives a restart.
     # tabGroups: the tabs the extension uses are grouped as "ApplAI". sidePanel: the answers' panel.
-    # contextMenus: « applAI : rédiger la réponse » on a box of the page.
-    perms = ["alarms", "contextMenus", "scripting", "sidePanel", "storage", "tabGroups"]
-    assert manifest["permissions"] == perms
+    # contextMenus: « applAI : rédiger la réponse » on a box of the page. notifications: the good
+    # offers just found.
+    perms = ["alarms", "contextMenus", "notifications", "scripting", "sidePanel", "storage"]
+    assert manifest["permissions"] == [*perms, "tabGroups"]
 
 
 def test_the_extension_may_read_a_form_a_board_hosts_itself():

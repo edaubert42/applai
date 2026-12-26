@@ -20,6 +20,7 @@
 // minute's alarm and at once on a wake of applAI's page (« Intéressé », as final validation's ask).
 import { APPLAI, applaiFetch, send } from "./background/connection.js";
 import { READ, WAKE } from "./background.js";
+import { frontsAsked, opened, openIn, showFronts, showTab } from "./background/fronts.js";
 import { groupTab, loaded, sleep } from "./background/tabs.js";
 import { lastLocks, lockedTabs, lockEntry, onLockHosts, syncLocks } from "./background/send_lock.js";
 import { fillFields } from "./fill.js";
@@ -256,31 +257,38 @@ function onWeb(url) {
 
 // Each tab applAI asks for (« Intéressé », #1045) opens in the background, in the « ApplAI » group;
 // once loaded, it is posted as its application's copilot tab and its loop starts. A tab not loaded,
-// or applAI refused or did not take, is closed: applAI lists its application again.
+// or applAI refused or did not take, is closed: applAI lists its application again. Those asked for in
+// front (fronts.js) open first, in their window, and come to the front once posted. Gives the ids listed.
 async function openTabs(fetch, browser, wait, known) {
   let asked;
   try {
     const answer = await applaiFetch(fetch, browser, "/api/browser/code-fills");
-    if (!answer.ok) return;
-    asked = await answer.json();
+    asked = answer.ok ? await answer.json() : [];
   } catch {
-    return; // applAI unreachable: no tab opens
+    return new Set(); // applAI unreachable: no tab opens
   }
-  for (const { application_id: applicationId, url } of Array.isArray(asked) ? asked : []) {
+  if (!Array.isArray(asked)) return new Set();
+  const fronts = await frontsAsked(browser);
+  asked.sort((a, b) => fronts.has(b.application_id) - fronts.has(a.application_id));
+  for (const { application_id: applicationId, url } of asked) {
     if (!Number.isInteger(applicationId) || !onWeb(url)) continue;
     let tab = null;
     try {
-      tab = await browser.tabs.create({ url, active: false });
+      tab = await openIn(fronts.get(applicationId)?.windowId, { url, active: false }, browser);
       await groupTab(tab, browser);
       await loaded(tab, browser, wait); // a read of a page still loading would find no form
       const posted = await send(fetch, browser, `/api/browser/code-fills/${applicationId}/tab`, { tab_id: tab.id });
       if (posted?.ok) {
+        opened.set(applicationId, tab.id);
         startCodeFill(applicationId, tab.id, fetch, browser, wait, known);
+        // Read again: « Postuler » may come while the tab « Intéressé » asked for loads.
+        if ((await frontsAsked(browser)).has(applicationId)) await showTab(applicationId, browser, known);
         continue;
       }
     } catch { /* not opened, closed meanwhile, or not loaded */ }
     if (tab) await browser.tabs.remove(tab.id).catch(() => {}); // the candidate closed it already
   }
+  return new Set(asked.map((one) => one.application_id));
 }
 
 // One round of openings at a time: an alarm and a wake together open one tab per application, and
@@ -294,7 +302,8 @@ export function openAskedTabs(fetch = globalThis.fetch, browser = globalThis.chr
   opening = (async () => {
     do {
       again = false;
-      await openTabs(fetch, browser, wait, known);
+      const listed = await openTabs(fetch, browser, wait, known);
+      await showFronts(listed, fetch, browser, known).catch(() => {}); // Chrome's storage: the next round tries again
     } while (again);
   })().finally(() => { opening = null; });
   return opening;
