@@ -259,9 +259,7 @@ def test_postuler_does_what_interested_does_and_sends_nothing(tmp_path: Path, en
     assert (application.send_authorized_at, sends) == (None, [])
 
 
-def test_accepting_an_offer_the_triage_set_aside_is_a_correction(
-    engine: Engine, client: TestClient
-):
+def test_accepting_an_offer_set_aside_is_a_correction(engine: Engine, client: TestClient):
     offer_id = _found(engine, score=30)
 
     assert _accept(client, offer_id).status_code == 200
@@ -284,9 +282,7 @@ def test_accepted_twice_or_after_interested_gives_the_same_application(
     assert labels == labels_of_decided == [("interested", False)]
 
 
-def test_two_overlapping_accepts_give_one_application_and_one_label(
-    engine: Engine, client: TestClient
-):
+def test_two_overlapping_accepts_give_one_application(engine: Engine, client: TestClient):
     offer_id = _found(engine)
 
     answers = overlapping_calls(client, *[lambda: _accept(client, offer_id)] * 2)
@@ -322,9 +318,7 @@ def _refused(client: TestClient, data_dir: Path, offer_id: int) -> tuple[int, st
     return first.status_code, first.json()["detail"]
 
 
-def test_no_place_left_at_the_company_is_refused(
-    engine: Engine, client: TestClient, tmp_path: Path
-):
+def test_no_place_left_is_refused(engine: Engine, client: TestClient, tmp_path: Path):
     offer_id = _found(engine)
     _sent_at_pivoine(engine)
     (tmp_path / "company_limits.yaml").write_text(LIMIT)
@@ -366,9 +360,7 @@ def test_an_invalid_quota_file_refuses_and_is_named_then_a_retry_accepts(
     assert _accept(client, offer_id).status_code == 200
 
 
-def test_the_demo_lists_nothing_and_refuses_to_accept(
-    engine: Engine, tmp_path: Path, app_clock: Clock
-):
+def test_the_demo_lists_and_accepts_nothing(engine: Engine, tmp_path: Path, app_clock: Clock):
     offer_id = _found(engine)
     app = create_app(tmp_path, frontend_dir=tmp_path / "none", clock=app_clock, demo=True)
 

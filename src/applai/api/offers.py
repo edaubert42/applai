@@ -231,17 +231,8 @@ def look_for_form(application_id: int, s: State, later: BackgroundTasks) -> None
         return
     later.add_task(find_form, s.engine, application_id, watch.http)
     if s.address is not None:  # once found, or not, the form_reader reads it (ADR 0013)
-        read = form_reader.read_in_chrome
-        later.add_task(
-            read,
-            s.engine,
-            s.data_dir,
-            watch.runner,
-            application_id,
-            s.address,
-            s.clock,
-            draft_in_background,
-        )
+        later.add_task(form_reader.read_in_chrome, s.engine, s.data_dir, watch.runner,
+                       application_id, s.address, s.clock, draft_in_background)  # fmt: skip
 
 
 @router.post("/offers/{offer_id}/reread", status_code=202)
