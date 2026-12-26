@@ -25,10 +25,12 @@ from applai.offers.review import (
     Decision,
     DecisionRequest,
     OfferNotFound,
+    Place,
     View,
     cards,
     counts,
     decide,
+    place,
 )
 from applai.orchestrator import TransitionError
 from applai.pipeline.drafting import draft_in_background
@@ -155,6 +157,19 @@ def review_counts(session: _Session, min_score: _MinScore) -> Counts:
     """How many offers each view of the To review screen holds: it loads a view's cards only
     when the candidate opens it."""
     return counts(session, LOCAL_USER_ID, min_score)
+
+
+class OfferPlace(BaseModel):
+    place: Place
+
+
+@router.get("/offers/{offer_id}/place")
+def offer_place(offer_id: int, session: _Session, min_score: _MinScore) -> OfferPlace:
+    """Where the offer a link asks for stands on the To review screen; records nothing."""
+    try:
+        return OfferPlace(place=place(session, LOCAL_USER_ID, offer_id, min_score))
+    except OfferNotFound:
+        raise HTTPException(status_code=404, detail="no such offer") from None
 
 
 @router.post("/offers/{offer_id}/decision", status_code=201)

@@ -35,7 +35,7 @@ from applai.offers.earlier import earlier_offers
 from applai.offers.quota import Quota
 from applai.offers.reread import rereadable
 from applai.orchestrator import Actor, move
-from applai.watch.aside import UNREADABLE
+from applai.watch.aside import CLOSED, UNREADABLE
 from applai.watch.details import ALERT_ONLY, MAX_PAGE_FAILURES
 from applai.watch.glassdoor import Rating
 from applai.watch.match.offer import company_names
@@ -48,6 +48,18 @@ class View(StrEnum):
     TO_REVIEW = "to_review"
     LATER = "later"
     SCREENED_OUT = "screened_out"
+
+
+class Place(StrEnum):
+    """Where one offer stands: in a view where it waits for a decision, or why it does not."""
+
+    TO_REVIEW = "to_review"
+    LATER = "later"
+    ACCEPTED = "accepted"
+    DECLINED = "declined"
+    SET_ASIDE = "set_aside"
+    CLOSED = "closed"  # by its site
+    NOT_TRIAGED = "not_triaged"
 
 
 class Decision(StrEnum):
@@ -187,6 +199,27 @@ def counts(session: Session, user_id: int, min_score: int) -> Counts:
         .where(Offer.user_id == user_id)
     ).one()
     return Counts.model_validate(row)
+
+
+def place(session: Session, user_id: int, offer_id: int, min_score: int) -> Place:
+    """Where the offer stands, by the rules cards() lists it by. Raises OfferNotFound."""
+    offer = session.scalar(select(Offer).where(Offer.id == offer_id, Offer.user_id == user_id))
+    if offer is None:
+        raise OfferNotFound(offer_id)
+    # A rescued offer keeps its screened_rule: only closed_at says it is still closed.
+    set_aside_closed = offer.state == OfferState.SCREENED_OUT and offer.screened_rule == CLOSED
+    if offer.closed_at is not None or set_aside_closed:
+        return Place.CLOSED
+    match offer.state:
+        case OfferState.TRIAGED:
+            score = session.scalar(select(Triage.score).where(Triage.offer_id == offer_id))
+            return Place.TO_REVIEW if score is not None and score >= min_score else Place.SET_ASIDE
+        case OfferState.SCREENED_OUT:
+            return Place.SET_ASIDE
+        case OfferState.NEW | OfferState.DESCRIBED:
+            return Place.NOT_TRIAGED
+        case state:
+            return Place(state)
 
 
 def cards(
