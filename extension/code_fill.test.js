@@ -252,6 +252,14 @@ test("fill, wait, fill, done: two fills run in the tab, each reported to /filled
   assert.deepEqual(fake.of("wait"), [["wait", 2000]]);
 });
 
+test("a read with a field that has no name yet says so in its post, not in the field", async () => {
+  const fake = env({ answers: [WAIT, DONE], pages: [{ fields: [FIELDS[0], { ...FIELDS[1], unnamed: true }], controls: [] }] });
+  await fake.run();
+
+  const posted = fake.of("/api/browser/code-fills/42")[0][1];
+  assert.deepEqual([posted.unnamed, posted.fields], [true, FIELDS.slice(0, 2)]);
+});
+
 test("a file applAI cannot serve: nothing is typed nor posted as filled; the next start fills the form with it", async () => {
   const fake = env({ answers: [FILL(FIRST, CV), FILL(FIRST, CV), DONE] });
   fake.state.unserved = true;

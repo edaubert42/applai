@@ -141,7 +141,8 @@ export async function codeFill(
       const [signIn] = await google();
       const [href] = await browser.scripting.executeScript({ target: { tabId }, func: applyHref });
       if (!Array.isArray(read?.result)) return;
-      const seen = JSON.stringify(read.result); // a page is its fields, as applAI stores it
+      const fields = read.result.map(({ unnamed, ...field }) => field);
+      const seen = JSON.stringify(fields); // a page is its fields, as applAI stores it
       if (turned !== null) {
         if (seen === turned && waiting < LOADING) { // the next page may still load: not yet refused
           waiting++;
@@ -154,7 +155,8 @@ export async function codeFill(
         await handOver(applicationId, tabId, read.result.length, fetch, browser);
         return;
       }
-      const page = { tab_id: tabId, url: tab.url, fields: read.result, send: Boolean(sends?.result), google_sign_in: Boolean(signIn?.result) };
+      const page = { tab_id: tabId, url: tab.url, fields, send: Boolean(sends?.result), google_sign_in: Boolean(signIn?.result) };
+      if (read.result.some((field) => field.unnamed)) page.unnamed = true; // applAI waits for the labels
       if (typeof href?.result === "string") page.apply_href = href.result;
       const posted = await send(fetch, browser, `/api/browser/code-fills/${applicationId}`, page);
       if (!posted?.ok) return; // unreachable or refused

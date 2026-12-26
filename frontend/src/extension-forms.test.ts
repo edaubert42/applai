@@ -58,6 +58,18 @@ test("it lists only what applAI accepts: a label of 1000 characters at most, nev
   expect((await readForm(document)).map((field) => field.label.length)).toEqual(["code".length, 1000]);
 });
 
+test("it flags a field with no name yet, never one named by its name or placeholder, nor in a read of the values", async () => {
+  document.body.innerHTML = `<input name="email" type="email"><input placeholder="text"><input name="text">
+    <input><input type="email"><label for="a">*</label><input id="a"><textarea></textarea><input type="file">`;
+
+  expect((await readForm(document)).map(({ label, unnamed }) => [label, unnamed ?? false])).toEqual([
+    ["email", false], ["text", false], ["text", false],
+    ["text", true], ["email", true], ["text", true], ["textarea", true], ["file", true],
+  ]);
+  // Read before a send, applAI takes no other key (applai.form.validation.FieldShown).
+  expect((await readForm(document, false, true)).filter((field) => "unnamed" in field)).toEqual([]);
+});
+
 test("on a form with no dropdown, it never dispatches an input, click or submit event, and runs alone as Chrome sends it", async () => {
   document.body.innerHTML = FORM;
   const events: string[] = [];
