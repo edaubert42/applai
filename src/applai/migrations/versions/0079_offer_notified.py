@@ -1,14 +1,14 @@
 """Review: when the extension notified the candidate of an offer (#1434).
 
-Revision ID: 0078
-Revises: 0077
+Revision ID: 0079
+Revises: 0078
 """
 
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0078"
-down_revision: str | None = "0077"
+revision = "0079"
+down_revision: str | None = "0078"
 branch_labels: str | None = None
 depends_on: str | None = None
 
