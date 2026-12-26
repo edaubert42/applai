@@ -1,7 +1,6 @@
-"""A copilot form whose every field is in a shadow root, as SmartRecruiters' (#1416): code reads it,
-fills it and reads it again as the candidate sends it. The extension's own worker, lock.js and page
-scripts run in Chromium beside the real app, on a fictional form of web components; the models are
-mocked. The page scripts alone: frontend/src/extension-shadow.test.ts."""
+"""A copilot form whose every field is in a shadow root, as SmartRecruiters' (#1416), read, filled
+and read again at the send by the extension's own scripts, in Chromium beside the real app; the
+models are mocked. The page scripts alone: frontend/src/extension-shadow.test.ts."""
 
 from collections.abc import Callable
 from pathlib import Path

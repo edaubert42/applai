@@ -1,8 +1,6 @@
-// The applAI extension's reader (extension/forms.js), fill (fill.js) and marks (panel/page.js) on a
-// fictional Northwind form built of web components, as SmartRecruiters': every field is in a shadow
-// root, itself in the application's, with slots and <style>s (#1416). The three list the fields alone,
-// each sent alone into the page, so one index is one control. tests/test_code_fill_shadow.py runs
-// them in Chromium, with the real app.
+// The extension's reader (extension/forms.js), fill (fill.js) and marks (panel/page.js) on a fictional
+// Northwind form of web components, as SmartRecruiters' (#1416): each lists the fields on its own, and one
+// index is one control. In Chromium, with the real app: tests/test_code_fill_shadow.py.
 import { beforeEach, expect, test } from "vitest";
 
 import { fillFields, type FillAction } from "../../extension/fill.js";
