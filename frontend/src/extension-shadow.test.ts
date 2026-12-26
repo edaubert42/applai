@@ -17,6 +17,8 @@ const PARTS: Record<string, string> = {
   "x-box": `<label><input type="checkbox"><slot></slot></label>`,
   "x-radio": `<label><input type="radio" name="contract"><slot></slot></label>`,
   "x-drop": `${STYLE}<input type="file" hidden><p>Choisissez un fichier</p>`,
+  "x-title": `${STYLE}<h3><slot></slot></h3>`,
+  "x-zone": `${STYLE}<label><input type="file" hidden>Choisissez un fichier</label>`,
   "x-bare": "<input name='token'>",
   "x-search": `${STYLE}<label for="skills">Compétences</label><div data-automation-id="multiSelectContainer"><ul></ul>
     <input id="skills" data-uxi-widget-type="selectinput"></div>`,
@@ -131,6 +133,29 @@ test.each([["title", "not_held", ["", ""]], ["id", "held", ["", "Pivoine Analyti
     expect(filled.map((action) => action.result)).toEqual(["held", result]);
     expect([input("x-text", 1).value, input("x-text", 2).value]).toEqual(values);
   });
+
+const zone = (title: string, more = "") => `<div><x-title>${title}</x-title>${more}<div><x-zone></x-zone></div></div>`;
+const IMPORT = "Postulez facilement", EASY = zone(IMPORT), OWN = "Choisissez un fichier";
+test.each<[string, string, [string, boolean][]]>([
+  ["each under its heading", EASY + zone("CV *"), [[IMPORT, false], ["CV", true]]],
+  ["a hidden heading beside", EASY + zone("CV", "<h4 hidden>Import</h4>"), [[IMPORT, false], ["CV", false]]],
+  ["a hidden third", `${EASY}${zone("CV")}<div hidden>${EASY}</div>`, [[IMPORT, false], ["CV", false]]],
+  ["required by its own label", `<div><h3>CV</h3><label>Fichier * <input type="file"></label></div>
+    <div><h3>Lettre</h3><label>Fichier <input type="file"></label></div>`, [["CV", true], ["Lettre", false]]],
+  ["alone under a heading", zone("CV *"), [[OWN, false]]],
+  ["the other hidden", `<div hidden>${EASY}</div>${zone("CV *")}`, [[OWN, false]]],
+  ["labels that differ", `${EASY}<div><h3>Documents</h3><label>CV <input type="file"></label></div>`, [[OWN, false], ["CV", false]]],
+  ["two headings in one block", EASY + zone("CV *", "<h4>Formats</h4>"), [[IMPORT, false], [OWN, false]]],
+  ["two under one heading", "<h3>CV *</h3><x-zone></x-zone><x-zone></x-zone>", [[OWN, false], [OWN, false]]],
+])("file inputs sharing a label are named by their block's one heading, any other by its own label (%s)", async (_, html, expected) => {
+  draw(html);
+  const last = expected.length - 1;
+
+  expect((await read(null)).map(({ label, required }) => [label, required])).toEqual(expected);
+  const filled = await fill(null, [{ field: last, label: expected[last]![0], kind: "attach", value: "cv" }], FILES);
+  expect(filled).toEqual([{ field: last, result: "held" }]);
+  expect((await read(null, false, true)).map(({ file }) => file)).toEqual(expected.map((_, i) => (i === last ? FILES.cv.name : null)));
+});
 
 test("markSlot and markField mark the control readForm gives at that index, and clear the one before", () => {
   const outlined = () => LABELS.map((_, index) => nodes()[index]!.style.outline !== "").flatMap((on, index) => (on ? [index] : []));

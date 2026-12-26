@@ -10,21 +10,19 @@
 // (files[value]: {name, type, base64}). Workday's month and year pair is one field, given MM/YYYY; its
 // search list (multiselect) gets each value typed, Enter pressed once if no list shows, and the row
 // written as the value clicked; not found, each of its alternatives in order, up to the first found.
-// An add-another section the actions name more blocks of than it
-// shows gets its « Add » clicked until it holds them. A one-page form's flat experience or education
-// block that refuses its values gets the block before it saved first, once: the button between
-// them labelled to save or add (« Enregistrer »), never a submit nor one holding « valider »; with
-// none, nothing is clicked and the block is not_held. It never clicks a control whose label holds a
-// send or next word (lock.js's); while it runs, such a click and every submit are cancelled (ADR
-// 0003, 0011), and a fill started meanwhile waits for it. Chrome sends its source alone, so
-// everything it uses is inside it. Tested: extension-fill.test.ts, extension-fill-workday.test.ts,
-// extension-fill-blocks.test.ts, extension-shadow.test.ts.
+// An add-another section the actions name more blocks of than it shows gets its « Add » clicked until it
+// holds them. A one-page form's flat experience or education block that refuses its values gets the block
+// before it saved first, once: the button between them labelled to save or add (« Enregistrer »), never a
+// submit nor one holding « valider »; with none, nothing is clicked and the block is not_held. It never
+// clicks a control whose label holds a send or next word (lock.js's); while it runs, such a click and every
+// submit are cancelled (ADR 0003, 0011), and a fill started meanwhile waits for it. Chrome sends its source
+// alone, so everything it uses is inside it. Tested: extension-{fill,fill-workday,fill-blocks,shadow}.test.ts.
 export async function fillFields(root, actions, files) {
   root ??= document; // Chrome passes null for a root it cannot send
   [actions, files] = [actions ?? [], files ?? {}];
   // The fields readForm lists, in its order: its constants and helpers, as forms.js has them.
   const TYPES = { email: "email", tel: "phone", file: "file", radio: "radio", checkbox: "checkbox", password: "password" };
-  const SKIPPED = ["hidden", "submit", "button", "reset", "image"];
+  const SKIPPED = ["hidden", "submit", "button", "reset", "image"], HEADINGS = "h1, h2, h3, h4, h5, h6";
   const MARK = /\s*[*✱]\s*$/, MAX_LABEL = 1000, LOADED_WITHIN_MS = 5000; // options a list draws once open
   const SEND = /\b(envoyer|soumettre|postuler|submit|apply)\b/, NEXT = /\b(suivant|next|continuer|continue)\b/;
   const CONTROL = 'button, input[type="submit"], input[type="button"], input[type="image"], a, [role="button"]';
@@ -70,7 +68,7 @@ export async function fillFields(root, actions, files) {
   const fileLabelOf = (control) => {
     const group = around(control, 'fieldset, [role="group"]');
     const alone = group && all(group, 'input[type="file"]').length === 1;
-    return (alone && (words(one(group, "legend")) || named(group) || words(one(group, "h1, h2, h3, h4, h5, h6")))) || labelOf(control);
+    return (alone && (words(one(group, "legend")) || named(group) || words(one(group, HEADINGS)))) || labelOf(control);
   };
   const fold = (text) => (text ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z]+/g, " ").trim();
   const shownControl = (c) => shown(c) || [...(c.labels ?? [])].some(shown) ||
@@ -90,6 +88,12 @@ export async function fillFields(root, actions, files) {
     byId(input ?? node, node.getAttribute("aria-controls") || input?.getAttribute("aria-controls") || "") ??
     (input?.matches(SEARCH) ? all(root, ROWS).filter(shown).at(-1) ?? null : null);
   const clean = (label, control) => (label.replace(MARK, "").trim() || control.name || control.type).slice(0, MAX_LABEL);
+  // File inputs shown under one label are named by their block's heading.
+  const filesIn = (node) => all(node, 'input[type="file"]').filter(shownControl);
+  const headingOf = (at, heads = at ? all(at, HEADINGS).filter((h) => shown(h) && words(h)) : []) => at && !heads.length
+    ? headingOf(up(at)) : heads.length === 1 && filesIn(at).length === 1 ? words(heads[0]) : "";
+  const fileNameOf = (control, own = (c) => clean(fileLabelOf(c), c)) =>
+    (filesIn(root).filter((c) => own(c) === own(control)).length > 1 && headingOf(up(control))) || fileLabelOf(control);
   // Workday's month/year pair is one "month" field, at its month input; its year input is none.
   const yearOf = (control) => control.getAttribute("data-automation-id") !== "dateSectionMonth-input" ? null
     : control.closest('[data-automation-id="dateInputWrapper"]')?.querySelector('input[data-automation-id="dateSectionYear-input"]') ?? null;
@@ -99,8 +103,7 @@ export async function fillFields(root, actions, files) {
   // A section's add button, as readForm finds it: the fields of its closest section are its blocks.
   const ADD = ["ajouter", "ajouter un autre", "add", "add another"];
   const SECTION = 'fieldset, section, [role="group"], [role="region"]', FIELDS = `input, select, textarea, ${LISTBOX}, ${COMBOBOX}`;
-  const labelsOf = (el) => [el.tagName === "INPUT" ? el.value : words(el), el.getAttribute("aria-label"),
-    el.getAttribute("title")].map(fold).filter(Boolean);
+  const labelsOf = (el) => [el.tagName === "INPUT" ? el.value : words(el), el.getAttribute("aria-label"), el.getAttribute("title")].map(fold).filter(Boolean);
   const adds = () => all(root, 'button, input[type="button"], [role="button"]').filter((b) =>
     shown(b) && !b.disabled && b.getAttribute("aria-disabled") !== "true" && around(b, SECTION) &&
     labelsOf(b).length && labelsOf(b).every((label) => ADD.includes(label)));
@@ -132,7 +135,7 @@ export async function fillFields(root, actions, files) {
       const type = kindOf(control), widget = widgets.get(control);
       if (!(["radio", "checkbox"].includes(type) && control.name && sharing.get(keyOf(control)) > 1)) {
         const label = widget ? widgetLabelOf(widget) : type === "month" ? monthLabelOf(control)
-          : type === "file" ? fileLabelOf(control) : labelOf(control);
+          : type === "file" ? fileNameOf(control) : labelOf(control);
         const multi = around(widget?.input, MULTI);
         entries.push({ label: clean(label, control), type, node: control, widget, options: null, multi });
         continue;
@@ -246,8 +249,7 @@ export async function fillFields(root, actions, files) {
     // As Chrome's own: out of a shadow root goes every event but change.
     for (const type of events) el.dispatchEvent(new Ev(type, { bubbles: type !== "blur", composed: type !== "change" }));
   };
-  const blocked = (el) => [el.tagName === "INPUT" ? el.value : words(el), el.getAttribute("aria-label"),
-    el.getAttribute("title")].some((label) => SEND.test(fold(label)) || NEXT.test(fold(label)));
+  const blocked = (el) => labelsOf(el).some((label) => SEND.test(label) || NEXT.test(label));
   const click = (el) => !blocked(el) && (el.click(), true);
   const press = (el, key) => ["keydown", "keyup"].forEach((type) => // Workday searches on keyup
     el.dispatchEvent(new (win.KeyboardEvent ?? KeyboardEvent)(type, { key, bubbles: true, composed: true })));
@@ -323,8 +325,7 @@ export async function fillFields(root, actions, files) {
     await new Promise((resolve) => setTimeout(resolve, 150));
     return null;
   };
-  // A section's « Add » clicked until it holds its planned fields; a block not shown within 5 s,
-  // or no « Add », stops it: what it lacks is not filled.
+  // A section's « Add » clicked until it holds its planned fields; no block within 5 s, or no « Add », stops it there.
   const lengthOf = (holder) => runsOf(read()).find((run) => run.holder === holder)?.length ?? 0;
   const addBlocks = async ({ holder, length, size }, wanted) => {
     for (let count = length; count < wanted; count += size) {
@@ -353,7 +354,7 @@ export async function fillFields(root, actions, files) {
   // A block's save control: a shown button between its last field and the next block's first,
   // labelled to save or add, never one that submits a form nor one labelled as a send or next.
   const SAVE = /\b(enregistrer|save|ajouter|add)\b/, NEVER = /\b(valider|send)\b/;
-  const nodeOf = (entry) => entry.node ?? entry.options[0].node;
+  const nodeOf = (entry) => (entry?.options?.[0] ?? entry)?.node;
   const saveOf = (entries, block, next) => {
     const order = all(root, "*"); // as shown: document order does not compare two shadow roots
     const [after, before] = [entries[block.end - 1], entries[next.start]].map((entry) => order.indexOf(nodeOf(entry)));
@@ -452,7 +453,6 @@ export async function fillFields(root, actions, files) {
     // Workday draws a section again once a field changes (a box may also hide a field): a field
     // drawn again keeps its id, and is found by it in a new read: with its hosts' ids, as each shadow
     // root may name its own field alike, and only when no other field has the same.
-    const nodeOf = (entry) => (entry?.options?.[0] ?? entry)?.node;
     const path = (node) => (node ? [node.id, ...path(node.getRootNode().host)] : []), idOf = (entry) => path(nodeOf(entry)).join("/");
     const lone = (list, id, same = list.filter((entry) => idOf(entry) === id)) => (/[^/]/.test(id) && same.length === 1 ? same[0] : undefined);
     const ids = actions.map(({ field }) => idOf(lone(entries, idOf(entries[locate(field, runs, planned)]))));

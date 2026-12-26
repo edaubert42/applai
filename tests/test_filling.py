@@ -105,7 +105,10 @@ def test_a_question_on_where_the_offer_was_found_is_not_drafted_and_filled_with_
 
 @pytest.mark.parametrize(
     "label",
-    ["Ton portfolio (facultatif)", "Portfolio", "Diplôme", "Relevé de notes", "Transcript"],
+    [
+        *("Ton portfolio (facultatif)", "Portfolio", "Diplôme", "Relevé de notes", "Transcript"),
+        *("Postulez facilement", "Easy apply"),  # an import, which rewrites the form from its file
+    ],
 )
 def test_a_second_file_field_asking_for_another_document_takes_no_cover_letter(
     data_dir: Path, engine: Engine, label: str
@@ -119,6 +122,13 @@ def test_a_second_file_field_asking_for_another_document_takes_no_cover_letter(
     assert drafted_fields(fields) == ([], None)
     assert no_run.specs == []
     assert stored_plan(engine, application_id) == {0: ("attach", "cv")}
+
+
+def test_a_second_file_field_whose_label_only_holds_an_imports_words_takes_the_cover_letter():
+    label = "Documents pour que vous postuliez facilement : easy apply"
+    fields = [form_field("Ton CV", "file"), form_field(label, "file")]
+
+    assert drafted_fields(fields) == ([], 1)
 
 
 @pytest.mark.parametrize("label", ["Lettre de motivation", "Message au recruteur"])

@@ -46,6 +46,8 @@ define("x-area", label + "<textarea id='input'></textarea>");
 define("x-phone", `<button type="button">+33</button><ul style="display: none">
   <input type="search" placeholder="Rechercher un pays"><li>France</li></ul><input type="tel" required>`);
 define("x-drop", "<input type='file' hidden><p>Choisissez un fichier</p>");
+define("x-title", "<style>h3 { color: red }</style><h3><slot></slot></h3>");
+define("x-zone", "<label><input type='file' hidden>Choisissez un fichier ou déposez-le ici</label>");
 define("x-send", "<button type='button'><slot></slot></button>");
 define("x-form", `<style>x-text { display: block }</style><h1>Data engineer</h1>
   <x-text>Prénom</x-text><x-text>Nom</x-text><x-email>E-mail</x-email>
@@ -55,18 +57,25 @@ define("x-form", `<style>x-text { display: block }</style><h1>Data engineer</h1>
 document.querySelector("x-form").shadowRoot.querySelector("x-send").addEventListener("click",
   () => document.body.append("Merci pour votre candidature"));
 </script>""" % WHEN["label"]  # noqa: E501, UP031
+# Two file inputs alike but for their block's heading. The first, an import that rewrites the form
+# from the CV, takes the phone's place: every other field keeps its index.
+ZONE = "<div><x-title>%s</x-title><x-zone></x-zone></div>"
+TWO_ZONES = PAGE.replace(
+    '<x-phone aria-label="Téléphone"></x-phone>', ZONE % "Postulez facilement"
+).replace('<label for="cv">CV *</label><x-drop id="cv"></x-drop>', ZONE % "CV *")
 VALUES = [value for *_, value in IDENTITY] + ["CV_Jeanne_Dupont.pdf", WHY_TEXT, WHEN_TEXT]
 
 
-def _filled_then_sent(client: TestClient, aid: int, edit: Callable[[Page], None]) -> None:
+def _filled_then_sent(
+    client: TestClient, aid: int, edit: Callable[[Page], None], html: str = PAGE
+) -> None:
     """Code fills the tab until it stops; the candidate edits the page, then clicks « Envoyer »."""
 
     def run(browser: Browser) -> None:
-        chrome = Chrome(browser, client, {URL: PAGE})
+        chrome = Chrome(browser, client, {URL: html})
         try:
             page = chrome.open(TAB, URL)
             chrome.code_fill(aid, TAB)
-            assert page.locator("input[type=search]").input_value() == ""
             page.wait_for_function("applaiSendLock.state === 'reads' && applaiSendLock.readForm")
             edit(page)
             with page.expect_response("**/__chrome/message"):  # answered once the send is posted
@@ -91,6 +100,7 @@ def test_a_form_in_shadow_roots_is_filled_by_code_and_its_send_records_what_the_
     models = Models(*drafted_answers())  # Review finds no result: it fails, after its one start
 
     def edit(page: Page) -> None:
+        assert page.locator("input[type=search]").input_value() == ""
         if corrections:
             page.locator("textarea").last.fill("")
 
@@ -110,3 +120,24 @@ def test_a_form_in_shadow_roots_is_filled_by_code_and_its_send_records_what_the_
         labels = select(Label.decision).where(Label.answer_id.is_not(None)).order_by(Label.id)
         assert [(c.label, c.filled, c.sent) for c in changed] == corrections
         assert list(session.scalars(labels)) == decisions
+
+
+def test_the_cv_goes_to_the_file_input_under_the_cv_heading_and_nothing_to_the_import(
+    tmp_path: Path, engine: Engine
+):
+    attached: list[list[str]] = []
+
+    def edit(page: Page) -> None:
+        names = "inputs => inputs.map((input) => [...input.files].map((file) => file.name))"
+        attached.extend(page.locator("input[type=file]").evaluate_all(names))
+
+    with code_fill_client(tmp_path, Models(*drafted_answers())) as client:
+        aid = start_code_fill(client)
+        _filled_then_sent(client, aid, edit, TWO_ZONES)
+
+    application = get_application(engine, aid)
+    files = [field for field in application.form_fields or [] if field["type"] == "file"]
+    read = [(field["label"], field["required"]) for field in files]
+    assert read == [("Postulez facilement", False), ("CV", True)]
+    assert attached == [[], ["CV_Jeanne_Dupont.pdf"]]
+    assert (application.state, application.send_read_error) == ("sent", None)

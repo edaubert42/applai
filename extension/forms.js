@@ -5,8 +5,9 @@
 // is true, the button is clicked, the search-select's input focused and given ArrowDown, its
 // list (aria-controls) read as it loads (a search-select ArrowDown did not open within a second is
 // pressed and clicked, as Greenhouse's open on the mouse), then closed with Escape; a file input
-// alone in its fieldset or group is named by it, not by its button; never a button whose own label
-// holds a send word, and any submit the click starts is cancelled, as the lock does (ADR 0003, 0011).
+// alone in its fieldset or group is named by it, not by its button, one sharing its label with another
+// by its block's heading; never a button whose own label holds a send word, and any submit the click
+// starts is cancelled, as the lock does (ADR 0003, 0011).
 // A section's add button is clicked as these are, once, to read one add-another block's fields.
 // A file input taking several files is multiple. With values, each field also gives what it shows: its
 // value, a file input its files' names; read before a send (background.js), with open false: no click.
@@ -16,7 +17,7 @@
 export async function readForm(root, open = true, values = false) {
   root ??= document; // Chrome passes null for a root it cannot send
   const TYPES = { email: "email", tel: "phone", file: "file", radio: "radio", checkbox: "checkbox", password: "password" };
-  const SKIPPED = ["hidden", "submit", "button", "reset", "image"];
+  const SKIPPED = ["hidden", "submit", "button", "reset", "image"], HEADINGS = "h1, h2, h3, h4, h5, h6";
   const MARK = /\s*[*✱]\s*$/; // a required field's mark at the end of its label
   const MAX_LABEL = 1000, MAX_OPTIONS = 500; // what applAI accepts (applai.browser.FormField)
   const MAX_TEXT = 20000; // of a value (applai.browser.FieldShown)
@@ -78,7 +79,7 @@ export async function readForm(root, open = true, values = false) {
   const fileLabelOf = (control) => {
     const group = around(control, 'fieldset, [role="group"]');
     const alone = group && all(group, 'input[type="file"]').length === 1;
-    return (alone && (words(one(group, "legend")) || named(group) || words(one(group, "h1, h2, h3, h4, h5, h6")))) || labelOf(control);
+    return (alone && (words(one(group, "legend")) || named(group) || words(one(group, HEADINGS)))) || labelOf(control);
   };
 
   // Workday's month/year pair is one "month" field, at its month input; its year input is none.
@@ -185,7 +186,7 @@ export async function readForm(root, open = true, values = false) {
   // legend, aria-label or labelledby, else its first heading; else null.
   const holders = new Set(adds().map((b) => around(b, SECTION)));
   const nameOf = (section) => (words(section.querySelector(":scope > legend")) || named(section) ||
-    words(one(section, "h1, h2, h3, h4, h5, h6"))).slice(0, MAX_LABEL) || null;
+    words(one(section, HEADINGS))).slice(0, MAX_LABEL) || null;
   const sectionOf = (control) => {
     let section = around(control, SECTION);
     while (section && !holders.has(section)) section = around(up(section), SECTION);
@@ -217,6 +218,13 @@ export async function readForm(root, open = true, values = false) {
 
   const clean = (label, control) =>
     (label.replace(MARK, "").trim() || control.name || control.type).slice(0, MAX_LABEL);
+  // File inputs shown under one label (a dropzone's text) are told apart by their block's heading, each
+  // by the one of its nearest ancestor holding any, if that holds no other heading nor file input shown.
+  const filesIn = (node) => all(node, 'input[type="file"]').filter(shownControl);
+  const headingOf = (at, heads = at ? all(at, HEADINGS).filter((h) => shown(h) && words(h)) : []) => at && !heads.length
+    ? headingOf(up(at)) : heads.length === 1 && filesIn(at).length === 1 ? words(heads[0]) : "";
+  const fileNameOf = (control, own = (c) => clean(fileLabelOf(c), c)) =>
+    (filesIn(root).filter((c) => own(c) === own(control)).length > 1 && headingOf(up(control))) || fileLabelOf(control);
   // What a control shows: it only reads properties.
   const shownValue = (control, widget, type, label) => {
     const text = (value) => ({ value: value === null ? null : String(value ?? "").slice(0, MAX_TEXT) });
@@ -241,9 +249,9 @@ export async function readForm(root, open = true, values = false) {
     const widget = widgets.get(control);
     const label = widget ? widgetLabelOf(widget)
       : grouped ? groupLabelOf(control) : type === "month" ? monthLabelOf(control)
-      : type === "file" ? fileLabelOf(control) : labelOf(control);
+      : type === "file" ? fileNameOf(control) : labelOf(control);
     const required = [control, widget?.input].some((c) => c?.required || c?.getAttribute("aria-required") === "true") ||
-      MARK.test(label);
+      MARK.test(label) || (type === "file" && MARK.test(fileLabelOf(control)));
     if (!grouped) {
       const options = widget ? (open && !widget.input?.matches(SEARCH) ? await optionsRead(widget) : [])
         : type === "select" ? [...control.options].filter((o) => o.value).map(words) : [];

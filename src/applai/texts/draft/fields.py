@@ -46,8 +46,12 @@ CV_LABEL = re.compile(r"\b(cv|resume|curriculum)\b")  # a file field for the CV
 _PHOTO = re.compile(r"^((votre|your) )?(photo|picture)\b")  # a file field for the candidate's photo
 # Likewise, wherever the label says it, unless it names another file (« CV avec photo de profil »).
 _PROFILE_PHOTO = re.compile(r"\b((photo|image) de profil|profile (photo|picture|image))\b")
-# A file field that names another document: it never takes the cover letter.
-_OTHER_DOCUMENT = re.compile(r"\b(portfolio|diplomes?|diplomas?|releves? de notes|transcripts?)\b")
+# A file field that names another document, or an import that rewrites the form from its file
+# (SmartRecruiters' « Postulez facilement »): it never takes the cover letter.
+_OTHER_DOCUMENT = re.compile(
+    r"\b(portfolio|diplomes?|diplomas?|releves? de notes|transcripts?)\b"
+    r"|^(postulez facilement|easy apply)$"
+)
 _MESSAGE = re.compile(r"\bmessage\b")
 # Where the candidate found the offer: Filling answers it from the offer's source.
 SOURCE_QUESTION = re.compile(
