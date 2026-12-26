@@ -1,6 +1,9 @@
 /** The offers and their review, as src/applai/api/offers.py serves them. */
 
-import { request } from "./client";
+import { ApiError, request } from "./client";
+
+/** Where one offer stands: in a view where it waits for a decision, or why it does not. */
+export type Place = "to_review" | "later" | "accepted" | "declined" | "set_aside" | "closed" | "not_triaged";
 
 export type View = "to_review" | "later" | "screened_out";
 export const VIEWS: readonly View[] = ["to_review", "later", "screened_out"];
@@ -111,6 +114,16 @@ export interface OfferAdded {
 export const offersApi = {
   cards: (view: View) => request<Card[]>("GET", `/api/review?view=${view}`),
   reviewCounts: () => request<Record<View, number>>("GET", "/api/review/counts"),
+  /** id is what a link's address gives, so anything: unknown when it names no offer. */
+  offerPlace: async (id: string): Promise<Place | "unknown"> => {
+    if (!/^\d+$/.test(id) || !Number.isSafeInteger(Number(id))) return "unknown";
+    try {
+      return (await request<{ place: Place }>("GET", `/api/offers/${id}/place`)).place;
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 404) return "unknown";
+      throw error;
+    }
+  },
   decide: (id: number, decision: Decision) =>
     request<unknown>("POST", `/api/offers/${id}/decision`, decision),
   addOffer: (url: string) => request<OfferAdded>("POST", "/api/offers", { url }),
