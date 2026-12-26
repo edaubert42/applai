@@ -66,7 +66,7 @@ class Application(Base):
     review_error: Mapped[str | None]  # why the last Review failed, until a review succeeds
     send_authorized_at: Mapped[datetime | None]  # per-application permission to send (ADR 0003)
     send_error: Mapped[str | None]  # why the extension could not submit or confirm
-    # Sent by the extension without reading the tab first: its SendCorrections are unknown.
+    # Sent without its tab read first, or on a read with no field: its SendCorrections are unknown.
     send_read_error: Mapped[str | None]
     # Fast apply (ADR 0012): when the candidate turned it on, and the code of the problem that
     # stopped it at a gate; none while it runs, or when it is off.

@@ -17,7 +17,7 @@ from copilot_sending import (
 )
 from copilot_sending import env as env  # fixture
 from fastapi.testclient import TestClient
-from sqlalchemy import func, select
+from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 
 from applai.app import create_app
@@ -155,6 +155,83 @@ def test_failed_read_then_send_read_again_keeps_page_one_and_records_only_real_c
         (2, 0),
         (1, 1),
     )
+
+
+def _labels(engine: Engine, app_id: int) -> list[tuple[Any, ...]]:
+    query = select(Label.level, Label.decision, Label.correction).order_by(Label.id)
+    with Session(engine) as session:
+        return [tuple(row) for row in session.execute(query.where(Label.application_id == app_id))]
+
+
+NO_FIELD: dict[str, Any] = {"fields": []}  # a page whose fields the read does not see (#1416)
+
+
+@pytest.mark.parametrize(
+    "posts",
+    [
+        [("sent", NO_FIELD)],
+        [("fields", NO_FIELD), ("sent", NO_FIELD)],
+        [("fields", NO_FIELD), ("sent", None)],
+        [("unconfirmed", NO_FIELD), ("sent-by-hand", None)],
+    ],
+)
+def test_a_send_no_page_read_of_which_lists_a_field_is_not_read_and_adds_the_sent_label_only(
+    env: Env, posts: list[tuple[str, Any]]
+):
+    _, engine, _, client, _ = env
+    app_id, url = sending_app(engine)
+    # The last post again: recorded once.
+    assert {copilot_post(client, app_id, route, body) for route, body in [*posts, posts[-1]]} == {
+        204
+    }
+    rev = review_of(client, app_id)
+    assert (
+        _status(client, url)["send_read_error"],
+        rev["state"],
+        rev["send_read_error"],
+        rev["send_corrections"],
+    ) == ("send_not_read", "sent", "send_not_read", [])
+    assert _labels(engine, app_id) == [("application", "sent", False)]
+
+
+def test_a_read_that_lists_no_field_then_one_that_lists_them_is_read(env: Env):
+    _, engine, _, client, _ = env
+    app_id, _ = sending_app(engine)
+    assert copilot_post(client, app_id, "unconfirmed", NO_FIELD) == 204
+    assert copilot_post(client, app_id, "sent", {"fields": [*PAGE1, *PAGE2]}) == 204
+    rev = review_of(client, app_id)
+    assert (rev["state"], rev["send_read_error"], rev["send_corrections"]) == ("sent", None, [])
+    assert autonomy_levels(client)["application"] == (1, 0)
+
+
+def test_two_pages_only_the_last_listing_no_field_are_compared_as_read(env: Env):
+    _, engine, _, client, _ = env
+    app_id, _ = sending_app(engine)
+    assert copilot_post(client, app_id, "fields", {"fields": PAGE1}) == 204
+    assert copilot_post(client, app_id, "sent", NO_FIELD) == 204
+    rev = review_of(client, app_id)
+    assert (rev["state"], rev["send_read_error"]) == ("sent", None)
+    assert [(c["label"], c["sent"]) for c in rev["send_corrections"]] == [
+        ("Pourquoi Brightlake ?", None),
+        ("Poste", None),
+    ]
+    assert (autonomy_levels(client)["answers"], autonomy_levels(client)["application"]) == (
+        (2, 2),
+        (1, 1),
+    )
+
+
+def test_a_read_that_lists_no_field_of_a_form_filled_by_hand_misses_nothing(env: Env):
+    _, engine, _, client, _ = env
+    app_id, _ = sending_app(engine, "answers_checked", fill_error="fill_agent_failed")
+    assert copilot_post(client, app_id, "by-hand") == 204
+    assert copilot_post(client, app_id, "sent", NO_FIELD) == 204
+    rev = review_of(client, app_id)
+    assert (rev["state"], rev["send_read_error"], rev["send_corrections"]) == ("sent", None, [])
+    assert _labels(engine, app_id) == [
+        ("application", "sent", False),
+        ("application", "validated", True),
+    ]
 
 
 def test_by_hand_unlocks_send_retry_relocks_and_send_counts_only_application(env: Env):
