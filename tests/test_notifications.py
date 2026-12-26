@@ -10,10 +10,9 @@ from typing import Any
 import pytest
 from chrome_reading import EXTENSION, Chrome, get_application
 from code_filling import URL, code_fill_client, overlapping_calls
+from code_filling import engine as engine  # fixture
 from copilot_tab_asks import northwind_offer
-from demo_profile import write_profile_without_cv_sources
 from fastapi.testclient import TestClient
-from helpers import client_with
 from linkedin_fakes import TRIAGED
 from review_decisions import decide_offer, reviewed_offer
 from scan_setup import Clock
@@ -30,13 +29,6 @@ from applai.settings import SettingsError, notification_min_score
 FOUND = datetime(2026, 11, 1, 8, 30, tzinfo=UTC)  # when reviewed_offer's offers were added
 NOTIFICATIONS = "/api/browser/notifications"
 LIMIT = "- company: Pivoine Analytics\n  max: 1\n  days: 90\n"
-
-
-@pytest.fixture
-def engine(scanned_engine: Engine, tmp_path: Path) -> Engine:
-    """The extension's id in the settings, and the demo profile."""
-    write_profile_without_cv_sources(tmp_path)
-    return scanned_engine
 
 
 @pytest.fixture
@@ -297,10 +289,7 @@ def test_two_overlapping_accepts_give_one_application_and_one_label(
 ):
     offer_id = _found(engine)
 
-    def accept() -> Any:
-        return _accept(client, offer_id)
-
-    answers = overlapping_calls(client, accept, accept)
+    answers = overlapping_calls(client, *[lambda: _accept(client, offer_id)] * 2)
 
     [application_id], labels = _recorded(engine, offer_id)
     assert [answer.json() for answer in answers] == [{"application_id": application_id}] * 2
@@ -392,17 +381,16 @@ def test_the_demo_lists_nothing_and_refuses_to_accept(
     "origin", ["http://127.0.0.1", "https://evil.example", "chrome-extension://" + "a" * 32]
 )
 def test_any_other_origin_than_the_extension_s_is_refused(
-    engine: Engine, tmp_path: Path, origin: str
+    engine: Engine, client: TestClient, tmp_path: Path, origin: str
 ):
     offer_id, headers = _found(engine), {"Origin": origin}
     before = _stored(tmp_path)
 
-    with client_with(tmp_path) as client:
-        refused = [
-            client.get(NOTIFICATIONS, headers=headers),
-            client.post(f"{NOTIFICATIONS}/shown", json={"offer_ids": [offer_id]}, headers=headers),
-            client.post(f"{NOTIFICATIONS}/{offer_id}/accept", headers=headers),
-        ]
+    refused = [
+        client.get(NOTIFICATIONS, headers=headers),
+        client.post(f"{NOTIFICATIONS}/shown", json={"offer_ids": [offer_id]}, headers=headers),
+        client.post(f"{NOTIFICATIONS}/{offer_id}/accept", headers=headers),
+    ]
 
     assert [answer.status_code for answer in refused] == [403] * 3
     assert _stored(tmp_path) == before

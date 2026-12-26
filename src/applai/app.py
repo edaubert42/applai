@@ -23,16 +23,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from applai import trace
-from applai.api import (
-    applications,
-    apply,
-    browser,
-    control,
-    form,
-    notifications,
-    offers,
-    texts,
-)
+from applai.api import applications, apply, browser, control, form, notifications, offers, texts
 from applai.api import demo as demo_api
 from applai.api import watch as watch_api
 from applai.apply import code_fill, copilot_tab, copilot_take_over
