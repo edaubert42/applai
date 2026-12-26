@@ -113,8 +113,12 @@ export function markSlot(root, index, mark, any = false) {
   const withFile = [...forms].filter((f) => visible.some((c) => formOf(c) === f && c.tagName === "INPUT" && c.type === "file"));
   const controls = forms.size > 1 && withFile.length === 1 ? visible.filter((c) => formOf(c) === withFile[0]) : visible;
   const BOX = 'fieldset, [role="radiogroup"], [role="group"], [data-automation-id^="formField-"]', boxes = new Map();
-  const boxOf = (c) => boxes.get(around(c, BOX)) ?? boxes.set(around(c, BOX), boxes.size).get(around(c, BOX));
-  const keyOf = (c) => `${widgets.has(c) ? "select" : c.tagName === "INPUT" ? (yearOf(c) ? "month" : c.type) : c.tagName} ${c.name} ${boxOf(c)}`;
+  const numbered = (node) => boxes.get(node) ?? boxes.set(node, boxes.size).get(node);
+  // A radio or checkbox group is also its shadow root's: the first, going up the hosts, with two of its name.
+  const treeOf = (c, tree = c.getRootNode()) => tree.host &&
+    all(tree, `input[type="${c.type}"]`).filter((o) => o.name === c.name).length < 2 ? treeOf(c, tree.host.getRootNode()) : tree;
+  const kindOf = (c) => widgets.has(c) ? "select" : c.tagName === "INPUT" ? (yearOf(c) ? "month" : c.type) : c.tagName;
+  const keyOf = (c) => `${kindOf(c)} ${c.name} ${numbered(around(c, BOX))} ${numbered(treeOf(c))}`;
   const sharing = new Map(), seen = new Set();
   for (const c of controls) sharing.set(keyOf(c), (sharing.get(keyOf(c)) ?? 0) + 1);
   const entries = controls.filter((c) => { // a group of radios or checkboxes sharing a name is one field

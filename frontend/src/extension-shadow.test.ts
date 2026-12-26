@@ -182,6 +182,44 @@ test("while a fill runs, a send the page starts in a shadow root is cancelled, b
   expect(sent).toEqual(["click", "submit"]);
 });
 
+test("two radio groups with one inner name, each in its own shadow root, stay two fields", async () => {
+  draw(`<div></div><div></div>`);
+  const groups = [...app.querySelectorAll("div")].map((host) => {
+    const tree = host.attachShadow({ mode: "open" });
+    tree.innerHTML = `<label><input type="radio" name="answer">Oui</label><label><input type="radio" name="answer">Non</label>`;
+    return [...tree.querySelectorAll("input")];
+  });
+  const ticked = () => groups.map((radios) => radios.map((radio) => radio.checked));
+
+  expect((await read(null)).map(({ options }) => options)).toEqual([["Oui", "Non"], ["Oui", "Non"]]);
+  const filled = await fill(null, [{ field: 1, label: "answer", kind: "choose", value: ["Non"] }], {});
+  expect(filled).toEqual([{ field: 1, result: "held" }]);
+  expect(ticked()).toEqual([[false, false], [false, true]]);
+  expect(slot(null, 1, true, true)).toBe(true);
+  expect(groups.map(([first]) => first!.style.outline !== "")).toEqual([false, true]);
+});
+
+test.each([
+  ["a click", (form: HTMLFormElement) => form.querySelector("button")!.click()],
+  ["a later submit", (form: HTMLFormElement) => queueMicrotask(() => form.requestSubmit())],
+])("a submit in a shadow root drawn during an action is cancelled (%s)", async (_, start) => {
+  draw("<x-text>Nom complet</x-text>");
+  let form: HTMLFormElement | undefined, sent = 0;
+  input("x-text").addEventListener("input", () => {
+    const host = app.appendChild(document.createElement("div"));
+    host.attachShadow({ mode: "open" }).innerHTML = "<form><button>OK</button></form>";
+    form = host.shadowRoot!.querySelector("form")!;
+    form.addEventListener("submit", (event) => { sent += 1; event.preventDefault(); });
+    start(form);
+  });
+
+  await fill(null, [ACTIONS[0]!], {});
+
+  expect(sent).toBe(0);
+  form!.requestSubmit(); // after the fill, none is cancelled
+  expect(sent).toBe(1);
+});
+
 test("a list opened to be read starts no submit in its shadow root", async () => {
   draw(`<form><button aria-haspopup="listbox" aria-controls="list">Pays</button><ul id="list"><li role="option">France</li></ul></form>`);
   let submits = 0;

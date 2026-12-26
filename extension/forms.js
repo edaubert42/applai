@@ -207,8 +207,11 @@ export async function readForm(root, open = true, values = false) {
     : control.tagName === "INPUT" ? (yearOf(control) ? "month" : TYPES[control.type] ?? "text") : control.tagName.toLowerCase();
   // Workday names a checkbox alike in every block: a group is its name in its closest box.
   const BOX = 'fieldset, [role="radiogroup"], [role="group"], [data-automation-id^="formField-"]', boxes = new Map();
-  const boxOf = (c) => boxes.get(around(c, BOX)) ?? boxes.set(around(c, BOX), boxes.size).get(around(c, BOX));
-  const keyOf = (control) => `${kindOf(control)} ${control.name} ${boxOf(control)}`;
+  const numbered = (node) => boxes.get(node) ?? boxes.set(node, boxes.size).get(node);
+  // A radio or checkbox group is also its shadow root's: the first, going up the hosts, with two of its name.
+  const treeOf = (c, tree = c.getRootNode()) => tree.host &&
+    all(tree, `input[type="${c.type}"]`).filter((o) => o.name === c.name).length < 2 ? treeOf(c, tree.host.getRootNode()) : tree;
+  const keyOf = (c) => `${kindOf(c)} ${c.name} ${numbered(around(c, BOX))} ${numbered(treeOf(c))}`;
   const sharing = new Map(); // how many radios or checkboxes share each name
   for (const control of controls) sharing.set(keyOf(control), (sharing.get(keyOf(control)) ?? 0) + 1);
 

@@ -84,25 +84,21 @@ export async function fillFields(root, actions, files) {
   const widgetLabelOf = ({ node, input }) => [...((input ?? node).labels ?? [])].map(ownWords).join(" ").trim() ||
     named(node) || named(input) || hostLabelOf(input ?? node) ||
     (input ? input.getAttribute("placeholder")?.trim() || input.name : words(node));
-  // Workday's search list controls none: its rows are in the last list container shown, whose
-  // checkboxes are none of the form's fields.
+  // Workday's search list controls none: its rows, no field of the form, are in the last list container shown.
   const ROWS = '[data-automation-id="activeListContainer"]';
   const listOf = ({ node, input }) =>
     byId(input ?? node, node.getAttribute("aria-controls") || input?.getAttribute("aria-controls") || "") ??
     (input?.matches(SEARCH) ? all(root, ROWS).filter(shown).at(-1) ?? null : null);
   const clean = (label, control) => (label.replace(MARK, "").trim() || control.name || control.type).slice(0, MAX_LABEL);
   // Workday's month/year pair is one "month" field, at its month input; its year input is none.
-  const yearOf = (control) => control.getAttribute("data-automation-id") === "dateSectionMonth-input"
-    ? control.closest('[data-automation-id="dateInputWrapper"]')?.querySelector('input[data-automation-id="dateSectionYear-input"]') ?? null
-    : null;
-  const monthLabelOf = (control) => [...(control.labels ?? [])].map(ownWords).join(" ").trim() ||
-    words(one(around(control, "fieldset"), "legend")) || labelOf(control);
+  const yearOf = (control) => control.getAttribute("data-automation-id") !== "dateSectionMonth-input" ? null
+    : control.closest('[data-automation-id="dateInputWrapper"]')?.querySelector('input[data-automation-id="dateSectionYear-input"]') ?? null;
+  const monthLabelOf = (c) => [...(c.labels ?? [])].map(ownWords).join(" ").trim() || words(one(around(c, "fieldset"), "legend")) || labelOf(c);
   // Workday's search list: the rows it holds are the selected items of its container.
   const MULTI = '[data-automation-id="multiSelectContainer"]', CHOSEN = '[data-automation-id="selectedItem"]';
   // A section's add button, as readForm finds it: the fields of its closest section are its blocks.
   const ADD = ["ajouter", "ajouter un autre", "add", "add another"];
-  const SECTION = 'fieldset, section, [role="group"], [role="region"]';
-  const FIELDS = `input, select, textarea, ${LISTBOX}, ${COMBOBOX}`;
+  const SECTION = 'fieldset, section, [role="group"], [role="region"]', FIELDS = `input, select, textarea, ${LISTBOX}, ${COMBOBOX}`;
   const labelsOf = (el) => [el.tagName === "INPUT" ? el.value : words(el), el.getAttribute("aria-label"),
     el.getAttribute("title")].map(fold).filter(Boolean);
   const adds = () => all(root, 'button, input[type="button"], [role="button"]').filter((b) =>
@@ -124,8 +120,11 @@ export async function fillFields(root, actions, files) {
       : control.tagName === "INPUT" ? (yearOf(control) ? "month" : TYPES[control.type] ?? "text") : control.tagName.toLowerCase();
     // Workday names a checkbox alike in every block: a group is its name in its closest box.
     const BOX = 'fieldset, [role="radiogroup"], [role="group"], [data-automation-id^="formField-"]', boxes = new Map();
-    const boxOf = (c) => boxes.get(around(c, BOX)) ?? boxes.set(around(c, BOX), boxes.size).get(around(c, BOX));
-    const keyOf = (control) => `${kindOf(control)} ${control.name} ${boxOf(control)}`;
+    const numbered = (node) => boxes.get(node) ?? boxes.set(node, boxes.size).get(node);
+    // A radio or checkbox group is also its shadow root's: the first, going up the hosts, with two of its name.
+    const treeOf = (c, tree = c.getRootNode()) => tree.host &&
+      all(tree, `input[type="${c.type}"]`).filter((o) => o.name === c.name).length < 2 ? treeOf(c, tree.host.getRootNode()) : tree;
+    const keyOf = (c) => `${kindOf(c)} ${c.name} ${numbered(around(c, BOX))} ${numbered(treeOf(c))}`;
     const sharing = new Map();
     for (const control of controls) sharing.set(keyOf(control), (sharing.get(keyOf(control)) ?? 0) + 1);
     const entries = [], groups = new Map();
@@ -418,13 +417,17 @@ export async function fillFields(root, actions, files) {
   // While it runs, every submit and any click on a send or next control is cancelled, before the
   // page's own handlers (ADR 0003): a page's script reacting to a fill clicks none.
   const cancel = (event) => {
+    if (event.type === "click") event.composedPath().filter((n) => n.nodeType === 11).forEach(guardTree); // before it submits
     const control = event.type === "submit" ? null : event.composedPath().find((el) => el.matches?.(CONTROL)); // as lock.js's
     if (event.type === "submit" || (control && blocked(control))) { event.preventDefault(); event.stopImmediatePropagation(); }
   };
-  // A submit in a shadow root is heard there only: each is guarded, one drawn meanwhile before the next action.
-  const guarded = new Set();
-  const guardRoots = () => all(root, "*").filter((el) => el.shadowRoot).forEach(({ shadowRoot }) => guarded.add(shadowRoot) &&
-    shadowRoot.addEventListener("submit", cancel, true)); // once each: the same listener again is none
+  // A submit in a shadow root is heard there only: each is guarded, one drawn meanwhile once the page changes.
+  const guarded = new Set(), watch = new win.MutationObserver(() => guardRoots());
+  const guardTree = (tree) => {
+    guarded.add(tree), watch.observe(tree, { childList: true, subtree: true });
+    tree.addEventListener("submit", cancel, true); // the same listener again is none
+  };
+  const guardRoots = () => [root, ...all(root, "*").map((el) => el.shadowRoot).filter(Boolean)].forEach(guardTree);
   const FormProto = (win.HTMLFormElement ?? HTMLFormElement).prototype;
   // Fills may overlap: the real submit is kept once, and put back when the last fill ends. Each
   // fill waits for the one before, so a section's blocks are counted once they are added.
@@ -450,20 +453,18 @@ export async function fillFields(root, actions, files) {
     // drawn again keeps its id, and is found by it in a new read: with its hosts' ids, as each shadow
     // root may name its own field alike, and only when no other field has the same.
     const nodeOf = (entry) => (entry?.options?.[0] ?? entry)?.node;
-    const path = (node) => (node ? [node.id, ...path(node.getRootNode().host)] : []);
-    const idOf = (entry) => path(nodeOf(entry)).join("/");
+    const path = (node) => (node ? [node.id, ...path(node.getRootNode().host)] : []), idOf = (entry) => path(nodeOf(entry)).join("/");
     const lone = (list, id, same = list.filter((entry) => idOf(entry) === id)) => (/[^/]/.test(id) && same.length === 1 ? same[0] : undefined);
     const ids = actions.map(({ field }) => idOf(lone(entries, idOf(entries[locate(field, runs, planned)]))));
     const fresh = (now, i) => lone(now, ids[i]);
-    const drawn = (entry) => nodeOf(entry)?.isConnected !== false;
-    const blocks = flatOf(entries), saved = new Set();
+    const drawn = (entry) => nodeOf(entry)?.isConnected !== false, blocks = flatOf(entries), saved = new Set(); // flat blocks, those saved
     for (const action of [...actions].sort((a, b) => (a.dial != null) - (b.dial != null))) {
       const select = action.dial == null ? null : actions.findIndex((a) => a.field === action.dial);
       const code = select !== null && results[select]?.result !== "held" ? actions[select]?.value?.[0] : null;
       const typed = code ? { ...action, value: `${code} ${action.value}` } : action;
       const at = locate(action.field, runs, planned);
       const entry = drawn(entries[at]) ? entries[at] : fresh(read(), actions.indexOf(action)) ?? entries[at];
-      guardRoots();
+      guardRoots(); // a root attached to a host already there changes no tree
       let result = await carry(entry, typed).catch(() => "not_held");
       // A flat block refusing its values: the block before it saved, once a fill, then the value
       // tried again every 100 ms, the page read again, until it holds or 5 s have passed.
@@ -491,7 +492,7 @@ export async function fillFields(root, actions, files) {
     }
     return results;
   } finally {
-    done();
+    done(), watch.disconnect();
     for (const type of ["submit", "click"]) win.removeEventListener(type, cancel, true);
     for (const tree of guarded) tree.removeEventListener("submit", cancel, true);
     if (--guard.running === 0) { FormProto.submit = guard.submit; delete win.__applaiFill; }
