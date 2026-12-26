@@ -40,26 +40,26 @@ from applai.profile import load_profile
 from applai.watch.account.linkedin_search import account_search
 from applai.watch.linkedin import COMMAND_VARIABLE, LinkedInServer
 
-A, B, C = 4100000001, 4100000002, 4100000003
+A, B, C, D = 4100000001, 4100000002, 4100000003, 4100000004
 REFUSED = httpx2.Response(429)
 NOTHING = httpx2.Response(200, text=EMPTY)
 TEN = timedelta(seconds=10)
 UTC_NOON = datetime(2026, 11, 20, 11, 0)
 JOB = {"sections": {"job_posting": "Lu avec le compte."}}
 ACCOUNT = "linkedin_search_account:"
-BEFORE = "AI Engineer OR AI Developer Paris\n25 résultats\nCréer une alerte\n\n"
-BETWEEN = "Ces résultats sont-ils utiles ?\nVos retours améliorent la recherche.\n\n"
-AFTER = """1\n2\nSuivant\n\nÀ propos\nAccessibilité\nLinkedIn Corporation © 2026
-
-Pivoine Analytics\n\nAI Engineer\n\nParis · il y a 2 heures · 12 candidats\n
-Temps plein\nPostuler\nÀ propos de l'offre\nPivoine Analytics recrute.\nPython et SQL."""
+# The text of a real answer's page, its companies and offers invented.
+PAGE = (Path(__file__).parent / "fixtures" / "linkedin_search_results.txt").read_text()
+BEFORE = PAGE[: PAGE.index("Sélectionné, ")]
+AFTER = PAGE[PAGE.index("Ces résultats sont-ils utiles") :]
+MORE = PAGE[PAGE.index("Nous avons trouvé plus") : PAGE.index("Développeur IA")]
 
 type Tick = Callable[..., None]
 
 
-def _result(title: str, company: str, again: str | None = None) -> str:
-    """One result as the account's page lays it out: its title twice, its company, its place."""
-    return f"{title}\n{again or title}\n\n{company}\n\nParis, France (Hybride)\nil y a 2 heures\n\n"
+def _result(title: str, company: str) -> str:
+    """One result as the account's page lays it out."""
+    end = "Publication il y a 2 heures\nil y a 2 heures\n\n · \n\nPromu\n\n"
+    return f"{title} \n\n{company}\n\nParis, France (Hybride)\n\n{end}"
 
 
 def _found(*jobs: int, text: str | None = None) -> dict[str, Any]:
@@ -218,43 +218,39 @@ def test_the_offers_found_follow_the_public_searchs_path_then_are_read(
     assert list(_offers(engine)) == [A, C, C + 1]  # an offer both find is added once
 
 
-def test_each_offer_gets_its_own_title_and_company(
+def test_each_offer_gets_its_own_title_company_and_place(
     engine: Engine, server: FictionalServer, tick: Tick
 ):
-    text = (
-        BEFORE
-        + _result("AI Engineer", "Pivoine Analytics", "AI Engineer with verification")
-        + _result("AI Engineer", "AI Engineer Studio")
-        + BETWEEN
-        + _result("AI Developer", "Cèdre", "AI Developer avec vérification")
-        + AFTER
-    )
-    server.serve({"search": _found(A, B, C, text=text)})
+    server.serve({"search": _found(A, B, C, D, text=PAGE)})
 
     tick(REFUSED, REFUSED)
 
-    assert {job: (offer.title, offer.company) for job, offer in _offers(engine).items()} == {
-        A: ("AI Engineer", "Pivoine Analytics"),
-        B: ("AI Engineer", "AI Engineer Studio"),
-        C: ("AI Developer", "Cèdre"),
+    offers = _offers(engine).items()
+    assert {job: (offer.title, offer.company, offer.location) for job, offer in offers} == {
+        A: ("AI Engineer - Paris", "Pivoine Analytics", "Paris (Hybride)"),
+        B: ("AI Engineer", "Maison Cèdre", "Levallois-Perret (Sur site)"),
+        C: ("AI Engineer", "Atelier Tilleul", "Paris"),
+        D: ("Développeur IA (H/F)", "Groupe Bouleau", "Île-de-France, France"),
     }
 
 
-ONCE = "AI Developer\nCèdre\nParis\n\n"  # a title written once: which line it is cannot be told
+def _changed(old: str, new: str) -> dict[str, Any]:
+    """The answer of PAGE, one part of it changed."""
+    assert old in PAGE
+    return _found(A, B, C, D, text=PAGE.replace(old, new))
 
 
 @pytest.mark.parametrize(
     ("answer", "why"),
     [
-        (
-            _found(A, B, text=BEFORE + _result("AI Engineer", "Maison") + ONCE + AFTER),
-            "linkedin_search_titles:1:2",
-        ),
-        (_found(A, text=_result("AI Engineer", "Maison") * 2), "linkedin_search_titles:2:1"),
+        (_changed(MORE, "Encore quelques offres.\n\n"), "linkedin_search_titles:3:4"),
+        (_changed(BEFORE, ""), "linkedin_search_titles:3:4"),
+        (_changed("Groupe Bouleau", "Groupe\nBouleau"), "linkedin_search_titles:3:4"),
+        (_found(A, text=BEFORE + _result("AI Engineer", "Lys") * 2), "linkedin_search_titles:2:1"),
         ({"sections": {}, "job_ids": [str(A)]}, "linkedin_search_unreadable"),
         ({"sections": {"search_results": BEFORE}}, "linkedin_search_unreadable"),
         (_found(text=" "), "linkedin_search_unreadable"),
-        (_found(), "linkedin_search_unreadable"),  # its page says "25 résultats"
+        (_found(), "linkedin_search_unreadable"),  # its page says "82 résultats"
         (_found(text=SIGN_IN), "linkedin_search_unreadable"),
         (
             _found() | {"section_errors": {"search_results": {"error_type": "x"}}},
@@ -357,12 +353,12 @@ def test_a_full_page_stays_told_when_the_account_answers(
 def test_no_11th_search_in_a_utc_day_failed_ones_counted(
     engine: Engine, linkedin: LinkedIn, server: FictionalServer, tick: Tick, fails: bool
 ):
-    server.serve({} if fails else {"search": _found()})
+    server.serve({} if fails else {"search": _found(A)})
     _seed(engine, 10, UTC_NOON - timedelta(days=1))
     _seed(engine, 9, UTC_NOON.replace(hour=0))
 
     tick(REFUSED, REFUSED)
-    assert _searches(server) == 1
+    assert (_searches(server), _row(engine).account_error is None) == (1, not fails)
     tick(REFUSED, REFUSED)
 
     limit = f"{ACCOUNT}linkedin_search_limit:10"

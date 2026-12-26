@@ -7,8 +7,8 @@ MAX_SEARCHES a UTC day; it is kept, without an offer, before the call, so a fail
 restart included.
 
 The server gives the offers' ids, and the page's text, with their titles in the same order among
-what is no result. A result is read only where a title is written twice in a row, then the
-company, then the place; when they are not as many as the ids, none is kept.
+what is no result. A row of paragraphs joined by "·" ends each result, whose first three are its
+title, its company and its place; when the results are not as many as the ids, none is kept.
 """
 
 import json
@@ -17,6 +17,7 @@ import re
 from collections.abc import Callable
 from datetime import datetime
 from functools import partial
+from itertools import groupby
 from typing import cast
 
 from sqlalchemy.orm import Session
@@ -43,7 +44,8 @@ MAX_SEARCHES = 10  # a UTC day, among its MAX_READS_PER_DAY reads
 SEARCHES = "linkedin_search_limit"  # with MAX_SEARCHES
 UNREADABLE = "linkedin_search_unreadable"
 TITLES = "linkedin_search_titles"  # with the titles read, and the offers there are
-_MENTION = re.compile(r"( (with verification|avec vérification))?")  # after a title's second time
+_JOIN = ["·"]  # the paragraph between two of a result's last ones
+_MORE = "Nous avons trouvé plus de résultats"  # how the sentence between two results starts
 
 
 def account_search(
@@ -107,14 +109,23 @@ def _offers(answer: str) -> list[Match]:
 
 def _results(page: str) -> list[Match]:
     """The title, company and place of each result in the page's text, in its order."""
-    lines = [" ".join(line.split()) for line in page.splitlines() if line.strip()]
+    lines = [" ".join(line.split()) for line in page.splitlines()]
+    paragraphs = [list(some) for filled, some in groupby(lines, bool) if filled]
+    blocks: list[list[list[str]]] = [[]]  # the header, each result, what follows the last one
+    for before, paragraph, after in zip(
+        [[], *paragraphs], paragraphs, [*paragraphs[1:], []], strict=False
+    ):
+        blocks[-1].append(paragraph)
+        if before == _JOIN != after:
+            blocks.append([])
     found: list[Match] = []
-    at = 0
-    while at + 3 < len(lines):
-        title, again, company, location = lines[at : at + 4]
-        if again.startswith(title) and _MENTION.fullmatch(again.removeprefix(title)):
-            found.append(Match(title=title, company=company, location=location))
-            at += 4
-        else:
-            at += 1
+    for block in blocks[1:-1]:
+        if block[0][0].startswith(_MORE):
+            del block[0]
+        match block:
+            # A line above the title is the title with a mention. A full stop ends a sentence.
+            case [[*_, title], [company], [location], *_] if not title.endswith("."):
+                found.append(Match(title=title, company=company, location=location))
+            case _:
+                pass
     return found
