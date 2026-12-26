@@ -74,6 +74,8 @@ class Offer(Base):
     ]  # the button: set until it ends (applai.offers.reread)
     reread_error: Mapped[str | None]  # why the last read again failed, kept until the next
     reread_failed_at: Mapped[datetime | None]
+    # When the extension notified the candidate of it, once (applai.offers.notifications).
+    notified_at: Mapped[datetime | None]
     state: Mapped[str] = mapped_column(server_default="new")
     origin: Mapped[str] = mapped_column(server_default=OfferOrigin.APPLAI)
     # The row's status in the old workflow's Notion database, as text: never a state.

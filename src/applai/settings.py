@@ -15,6 +15,7 @@ from applai.profile import DATA_DIR_VARIABLE
 
 SETTINGS_FILE = "settings.yaml"
 DEFAULT_REVIEW_MIN_SCORE = 40  # the lowest Triage score the To review screen proposes
+DEFAULT_NOTIFICATION_MIN_SCORE = 60  # the lowest one the extension notifies of
 DEFAULT_CONTROL_WINDOW, DEFAULT_CONTROL_MIN_LABELS, DEFAULT_CONTROL_MAX_RATE = 20, 20, 10
 DEFAULT_FILLING_AGENTS_MAX, DEFAULT_FINAL_VALIDATION_MAX = 2, 5
 
@@ -29,6 +30,11 @@ def review_min_score(data_dir: Path | str | None = None) -> int:
     if type(value) is not int or not 0 <= value <= 100:
         raise SettingsError(f"{SETTINGS_FILE}: review_min_score must be a whole number, 0 to 100")
     return value
+
+
+def notification_min_score(data_dir: Path | str | None = None) -> int:
+    """The lowest score of an offer the extension notifies the candidate of, from 0 to 100."""
+    return _whole(data_dir, "notification_min_score", DEFAULT_NOTIFICATION_MIN_SCORE, 0, 100)
 
 
 def cv_reword_bullets(data_dir: Path | str | None = None) -> bool:

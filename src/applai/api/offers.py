@@ -9,6 +9,8 @@ from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+from starlette.datastructures import State
 
 from applai.api.deps import _company_logos, _MinScore, _Session
 from applai.apply import copilot_tab
@@ -198,23 +200,7 @@ def decision(
     s = request.app.state
     try:
         with session.begin():
-            if body.accepts:
-                check_accept(
-                    session, LOCAL_USER_ID, offer_id, s.data_dir,
-                    notion.applied_statuses(s.data_dir), utc(s.clock()),
-                )  # fmt: skip
-            label = decide(session, LOCAL_USER_ID, offer_id, body, min_score)
-            recorded = LabelRecorded.model_validate(label)
-            application = session.scalar(
-                select(Application).where(Application.offer_id == offer_id)
-            )
-            application_id = application.id if application else None
-            if body.already_applied and application_id is not None:
-                validation.mark_sent_outside(session, LOCAL_USER_ID, application_id)
-            if body.decision == Decision.FAST_APPLY and application is not None:
-                application.fast_apply_at = utc(s.clock())
-            if body.decision == Decision.INTERESTED and application is not None:
-                copilot_tab.ask(session, application, s.data_dir, utc(s.clock()))
+            recorded, application_id = record_decision(session, offer_id, body, min_score, s)
     except OfferNotFound:
         raise HTTPException(status_code=404, detail="no such offer") from None
     except QuotaFull as full:
@@ -225,13 +211,43 @@ def decision(
         raise HTTPException(status_code=409, detail=str(error)) from None
     if body.already_applied and application_id is not None:
         later.add_task(validation.write_sent_in_background, s.engine, s.data_dir, application_id)
-    watch: Watch | None = request.app.state.watch
-    if body.accepts and application_id and watch:
-        later.add_task(find_form, s.engine, application_id, watch.http)
-        if s.address is not None:  # once found, or not, the form_reader reads it (ADR 0013)
-            later.add_task(form_reader.read_in_chrome, s.engine, s.data_dir, watch.runner,
-                           application_id, s.address, s.clock, draft_in_background)  # fmt: skip
+    if body.accepts and application_id:
+        look_for_form(application_id, s, later)
     return recorded
+
+
+def record_decision(
+    session: Session, offer_id: int, body: DecisionRequest, min_score: int, s: State
+) -> tuple[LabelRecorded, int | None]:
+    """Check the quota, record the decision and what goes with it on the offer's application, in
+    the caller's transaction: the label, and the application's id. For the decision route and
+    « Postuler » (applai.api.notifications)."""
+    if body.accepts:
+        statuses = notion.applied_statuses(s.data_dir)
+        check_accept(session, LOCAL_USER_ID, offer_id, s.data_dir, statuses, utc(s.clock()))
+    label = decide(session, LOCAL_USER_ID, offer_id, body, min_score)
+    recorded = LabelRecorded.model_validate(label)
+    application = session.scalar(select(Application).where(Application.offer_id == offer_id))
+    if application is None:
+        return recorded, None
+    if body.already_applied:
+        validation.mark_sent_outside(session, LOCAL_USER_ID, application.id)
+    if body.decision == Decision.FAST_APPLY:
+        application.fast_apply_at = utc(s.clock())
+    if body.decision == Decision.INTERESTED:
+        copilot_tab.ask(session, application, s.data_dir, utc(s.clock()))
+    return recorded, application.id
+
+
+def look_for_form(application_id: int, s: State, later: BackgroundTasks) -> None:
+    """Look for an accepted offer's form in the background, with the watch only."""
+    watch: Watch | None = s.watch
+    if watch is None:
+        return
+    later.add_task(find_form, s.engine, application_id, watch.http)
+    if s.address is not None:  # once found, or not, the form_reader reads it (ADR 0013)
+        later.add_task(form_reader.read_in_chrome, s.engine, s.data_dir, watch.runner,
+                       application_id, s.address, s.clock, draft_in_background)  # fmt: skip
 
 
 @router.post("/offers/{offer_id}/reread", status_code=202)
