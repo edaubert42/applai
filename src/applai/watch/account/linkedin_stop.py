@@ -5,7 +5,7 @@ from datetime import datetime
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
-from applai.models import LinkedInStop, Offer
+from applai.models import LinkedInSearch, LinkedInStop, Offer
 
 WARNINGS = {  # the server's codes that stop every use of the account, and applAI's for each
     "rate_limited": "linkedin_rate_limited",
@@ -32,7 +32,8 @@ def keep_stop(session: Session, user_id: int, code: str, now: datetime) -> None:
 
 def end_stop(session: Session, user_id: int, stop_id: int, now: datetime) -> None:
     """End the stop the candidate saw and those before it; a later one, unseen, still holds.
-    Once none holds, the offers lose the errors that say to resume. Calls nothing; commits."""
+    Once none holds, the offers and searches lose the errors that say to resume. Calls nothing;
+    commits."""
     session.execute(
         update(LinkedInStop)
         .where(LinkedInStop.user_id == user_id, LinkedInStop.id <= stop_id)
@@ -49,6 +50,12 @@ def end_stop(session: Session, user_id: int, stop_id: int, now: datetime) -> Non
             update(Offer)
             .where(Offer.user_id == user_id, Offer.reread_error.in_(WARNINGS.values()))
             .values(reread_error=None, reread_failed_at=None)
+        )
+        stopped = LinkedInSearch.account_error.in_(WARNINGS.values())
+        session.execute(
+            update(LinkedInSearch)
+            .where(LinkedInSearch.user_id == user_id, stopped)
+            .values(account_error=None)
         )
     session.commit()
 

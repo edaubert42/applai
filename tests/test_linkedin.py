@@ -288,11 +288,14 @@ def test_only_failed_calls_in_a_row_stop_the_reads(engine: Engine, server: Ficti
     assert len(errors) == 5
 
 
-def test_the_client_refuses_any_tool_but_get_job_details(server: FictionalServer):
-    with pytest.raises(ToolRefused, match="connect_with_person"):
-        call_tool(server.command, "connect_with_person", {"profile_url": "/in/someone/"})
+@pytest.mark.parametrize("tool", ["connect_with_person", "send_message", "easy_apply", "search"])
+def test_the_client_refuses_any_tool_but_the_two_that_read_offers(
+    server: FictionalServer, tool: str
+):
+    with pytest.raises(ToolRefused, match=tool):
+        call_tool(server.command, tool, {"profile_url": "/in/someone/"})
 
-    assert server.calls() == []
+    assert (server.calls(), server.starts()) == ([], [])
 
 
 def test_extra_text_block_alongside_job_json_is_ignored(engine: Engine, server: FictionalServer):
@@ -413,7 +416,7 @@ def test_a_server_that_exits_after_the_first_read_is_started_again_on_the_third(
     assert [pid for pid in server.starts() if _alive(pid)] == []
 
 
-def test_the_open_server_refuses_any_tool_but_get_job_details(server: FictionalServer):
+def test_the_open_server_refuses_any_tool_but_the_two_that_read_offers(server: FictionalServer):
     server.serve({"4000000001": _job(POSTING)})
 
     with closing(LinkedInServer(server.command)) as open_server:
