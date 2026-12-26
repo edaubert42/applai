@@ -23,7 +23,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from applai import trace
-from applai.api import applications, apply, browser, control, form, offers, texts
+from applai.api import applications, apply, browser, control, form, notifications, offers, texts
 from applai.api import demo as demo_api
 from applai.api import watch as watch_api
 from applai.apply import code_fill, copilot_tab, copilot_take_over
@@ -54,7 +54,7 @@ _READ_METHODS = {"GET", "HEAD", "OPTIONS"}
 
 # The applAI extension's routes (applai.api.browser), whatever the method.
 _EXTENSION_PATHS = re.compile(
-    r"/api/browser/(pages|apply-links|clicks|forms|fills|sends|tabs|signed-in|locks|copilot|code-fills|wttj-matches|glassdoor|ats-search)(/.*)?"
+    r"/api/browser/(pages|apply-links|clicks|forms|fills|sends|tabs|signed-in|locks|copilot|code-fills|wttj-matches|glassdoor|ats-search|notifications)(/.*)?"
 )
 
 # What the side panel writes outside them (extension/panel/*.js), and applAI's own page too: never
@@ -222,6 +222,7 @@ def create_app(
     app.include_router(form.router)
     app.include_router(apply.router)
     app.include_router(browser.router)
+    app.include_router(notifications.router)
     app.include_router(code_fill.router)
     app.include_router(copilot_tab.router)
     app.include_router(copilot_take_over.router)

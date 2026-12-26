@@ -216,7 +216,7 @@ applAI runs locally, for one candidate.
 .
 ├── src/applai/               # the backend, one sub-package per stage; imports go one way, enforced by tests/test_import_order.py
 │   ├── app.py, cli.py        # the web app and its middleware, the `applai` command
-│   ├── api/                  # the routes under /api, one module per stage; the extension's routes (browser) and the demo's form (demo)
+│   ├── api/                  # the routes under /api, one module per stage; the extension's routes (browser, notifications) and the demo's form (demo)
 │   ├── orchestrator.py       # move(): the only way an offer or an application changes state
 │   ├── agents.py             # run_agent(spec): every agent goes through it
 │   ├── backends/             # what runs an agent: claude_cli (`claude -p`), replay (the demo's recordings)
