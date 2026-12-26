@@ -71,7 +71,7 @@ describe("a link to one offer", () => {
 
     expect(within(await article("Data engineer")).getByText(fr["offerLink.mark"])).toBeTruthy();
     expect(screen.getByRole("tab", { selected: true }).textContent).toContain("Plus tard");
-    expect(scrolled).toContain("offer-12");
+    await waitFor(() => expect(scrolled).toContain("offer-12"));
     expect(window.location.search).toBe("");
   });
 
