@@ -1,4 +1,5 @@
 import sqlite3
+import subprocess
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack, closing
 from datetime import datetime
@@ -9,7 +10,7 @@ from alembic import command
 from alembic.autogenerate import compare_metadata
 from alembic.runtime.migration import MigrationContext
 from alembic.script import ScriptDirectory
-from helpers import alembic_config
+from helpers import alembic_config, git
 from sqlalchemy import Engine, create_engine, inspect, select
 from sqlalchemy.engine import URL
 from sqlalchemy.exc import IntegrityError, OperationalError
@@ -549,8 +550,59 @@ def test_the_account_search_migration_keeps_the_reads_and_searches_and_downgrade
         assert (search.asked_at, search.refusals, search.account_error) == (noon, 0, None)
 
 
+def _check_head_file(migrations: Path) -> None:
+    # Two PRs that take the same number write different names here, so Git shows the second
+    # one in conflict instead of letting both merge into two heads.
+    written = (migrations / "HEAD").read_text().strip()
+    last = ScriptDirectory(str(migrations)).get_revision("head")
+    assert last is not None
+    name = Path(last.path).stem
+    assert written == name, f"Write {name} in src/applai/migrations/HEAD"
+
+
 def test_migrations_head_names_the_last_migration():
-    # Two PRs that each add a migration both edit this file, so Git shows the second one
-    # in conflict instead of letting both merge into two heads.
-    written = (Path(__file__).parents[1] / "src/applai/migrations/HEAD").read_text().strip()
-    assert written == _head(), f"Write {_head()} in src/applai/migrations/HEAD"
+    _check_head_file(Path(__file__).parents[1] / "src/applai/migrations")
+
+
+def _add_migration(migrations: Path, name: str, down: str | None, written: str) -> None:
+    (migrations / "versions").mkdir(parents=True, exist_ok=True)
+    number = name.split("_")[0]
+    script = f"revision = {number!r}\ndown_revision = {down!r}\n"
+    (migrations / "versions" / f"{name}.py").write_text(script)
+    (migrations / "HEAD").write_text(written + "\n")
+
+
+def test_head_holding_only_the_number_of_the_last_migration_fails(tmp_path: Path):
+    _add_migration(tmp_path, "0001_offers", None, "0001")
+    with pytest.raises(AssertionError, match="Write 0001_offers in"):
+        _check_head_file(tmp_path)
+
+
+def test_head_holding_the_file_name_of_the_last_migration_passes(tmp_path: Path):
+    _add_migration(tmp_path, "0001_offers", None, "0001_offers")
+    _check_head_file(tmp_path)
+
+
+def test_two_branches_that_take_the_same_number_conflict_on_head(tmp_path: Path):
+    migrations = tmp_path / "migrations"
+
+    def commit(name: str, down: str | None) -> None:
+        _add_migration(migrations, name, down, name)
+        _check_head_file(migrations)
+        git(tmp_path, "add", ".")
+        git(tmp_path, "commit", "-qm", name)
+
+    git(tmp_path, "init", "-q", "-b", "main")
+    git(tmp_path, "config", "user.name", "Camille Exemple")
+    git(tmp_path, "config", "user.email", "camille@example.org")
+    (tmp_path / ".gitignore").write_text("__pycache__/\n")
+    commit("0001_offers", None)
+    git(tmp_path, "checkout", "-qb", "interviews")
+    commit("0002_interviews", "0001")
+    git(tmp_path, "checkout", "-qb", "exchanges", "main")
+    commit("0002_exchanges", "0001")
+
+    with pytest.raises(subprocess.CalledProcessError):
+        git(tmp_path, "merge", "-q", "interviews")
+
+    assert git(tmp_path, "diff", "--name-only", "--diff-filter=U") == "migrations/HEAD"
