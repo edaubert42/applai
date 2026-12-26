@@ -64,7 +64,7 @@ from applai.watch.page.logos import LOGOS_DIR, cached_logo
 
 OFFER_CLOSED = "offer_closed"  # the site took the offer down
 OUTSIDE_APPLAI = "outside_applai"  # the candidate sent it without applAI
-SEND_NOT_READ = "send_not_read"  # the tab was not read before the extension sent it
+SEND_NOT_READ = "send_not_read"  # the tab was not read before the send, or its read had no field
 
 FORM_LEVEL, APPLICATION_LEVEL = "form", "application"
 type _FieldLabel = Annotated[str, Field(min_length=1, max_length=MAX_LABEL)]
@@ -400,13 +400,11 @@ def record_send_corrections(
     filled with a value (filled_fields), the n-th of its label in the form, against the n-th
     the tab showed with it (posted, as FieldShown), a file input by its file name; a difference
     is a SendCorrection, a field not found one with no value sent. A tab not read (posted None,
-    or fields that cannot be kept, shown_fields): send_read_error.
-    kept: posted is that list already (joined pages), not capped again."""
-    if (shown := posted if kept else shown_fields(posted)) is None:
-        app.send_read_error = SEND_NOT_READ
-        return None
+    fields that cannot be kept, shown_fields, or no field at all where some were filled, #1416):
+    send_read_error. kept: posted is that list already (joined pages), not capped again."""
+    shown = posted if kept else shown_fields(posted)
     by_label: dict[str, list[dict[str, Any]]] = {}
-    for seen in shown:
+    for seen in shown or []:
         by_label.setdefault(seen["label"], []).append(seen)
     fields = app.fields_to_fill
     compared: list[tuple[int, str, str, str | None]] = []
@@ -419,9 +417,13 @@ def record_send_corrections(
         filled, sent = _text(entry.get(key)), _text(found[0].get(key)) if found else None
         if filled:  # an empty field, or one left unfilled, is not filled
             compared.append((at, label, filled, sent))
-            if sent != filled:
-                session.add(SendCorrection(user_id=app.user_id, application_id=app.id,
-                                           label=label, filled=filled, sent=sent))  # fmt: skip
+    if shown is None or (compared and not shown):
+        app.send_read_error = SEND_NOT_READ
+        return None
+    ids = {"user_id": app.user_id, "application_id": app.id}
+    for _, label, filled, sent in compared:
+        if sent != filled:
+            session.add(SendCorrection(**ids, label=label, filled=filled, sent=sent))
     return compared
 
 

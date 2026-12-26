@@ -53,10 +53,10 @@ def _application(engine: Engine, state: str, **more: Any) -> int:
         return app.id
 
 
-def _authorized(engine: Engine, client: TestClient) -> int:
+def _authorized(engine: Engine, client: TestClient, filled: list[dict[str, Any]] = FILLED) -> int:
     """Camille Martin's application to Brightlake, filled and reviewed, then validated and
     authorized to send with « Tout est bon, envoyer »."""
-    application_id = _application(engine, "reviewed", form_fields=FIELDS, filled_fields=FILLED,
+    application_id = _application(engine, "reviewed", form_fields=FIELDS, filled_fields=filled,
                                   review_problems=[], form_url="https://example.org/1")  # fmt: skip
     url = f"/api/applications/{application_id}/validate-and-authorize"
     assert client.post(url, json={"state": "reviewed"}).status_code == 204
@@ -114,6 +114,50 @@ def test_a_send_whose_read_failed_or_cannot_be_kept_is_sent_and_shows_it_was_not
         review = _review(client, application_id)
         assert (review["state"], review["send_corrections"]) == ("sent", [])
         assert review["send_read_error"] == "send_not_read"
+
+
+def test_a_send_whose_read_lists_no_field_is_sent_not_read_and_posted_again_adds_no_correction(
+    engine: Engine, client: TestClient
+):
+    application_id = _authorized(engine, client)
+
+    assert _sent(client, application_id, {"fields": []}) == 204
+    assert _sent(client, application_id, {"fields": []}) == 409  # the extension posts it again
+
+    review = _review(client, application_id)
+    assert (review["state"], review["send_read_error"], review["send_corrections"]) == (
+        "sent",
+        "send_not_read",
+        [],
+    )
+
+
+def test_a_field_the_candidate_emptied_in_a_read_that_lists_the_fields_is_its_only_correction(
+    engine: Engine, client: TestClient
+):
+    application_id = _authorized(engine, client)
+
+    assert _sent(client, application_id, _read(Ville={"label": "Ville", "value": ""})) == 204
+
+    review = _review(client, application_id)
+    assert (review["state"], review["send_read_error"]) == ("sent", None)
+    assert review["send_corrections"] == [{"label": "Ville", "filled": "Lyon", "sent": ""}]
+
+
+def test_a_read_that_lists_no_field_of_a_form_with_no_filled_value_misses_nothing(
+    engine: Engine, client: TestClient
+):
+    blank = [{"field": 1, "value": ""}, {"field": 3, "unfilled": "option_missing"}]
+    application_id = _authorized(engine, client, blank)
+
+    assert _sent(client, application_id, {"fields": []}) == 204
+
+    review = _review(client, application_id)
+    assert (review["state"], review["send_read_error"], review["send_corrections"]) == (
+        "sent",
+        None,
+        [],
+    )
 
 
 def test_a_failed_send_records_no_correction_and_a_report_posted_again_records_each_once(
