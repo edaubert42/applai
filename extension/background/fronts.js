@@ -17,8 +17,16 @@ export const notify = (id, options, browser) => browser.notifications
   .create(id, { type: "basic", iconUrl: browser.runtime.getURL("icon-128.png"), ...options }).then(() => true, () => false);
 
 // A tab in the window given, else, when it is closed since or none was known, in the last one used.
-export const openIn = (windowId, options, browser) => (windowId === undefined ? browser.tabs.create(options)
-  : browser.tabs.create({ ...options, windowId }).catch(() => browser.tabs.create(options)));
+// With no window at all, one is opened for a tab the candidate clicked for.
+export async function openIn(windowId, options, browser, clicked = true) {
+  const create = () => browser.tabs.create(options);
+  try {
+    return await (windowId === undefined ? create() : browser.tabs.create({ ...options, windowId }).catch(create));
+  } catch (refused) {
+    if (!clicked) throw refused;
+    return (await browser.windows.create({ url: options.url })).tabs[0];
+  }
+}
 
 export const askFront = (applicationId, windowId, browser) =>
   browser.storage.session.set({ [FRONT + applicationId]: { at: Date.now(), windowId } });
@@ -32,11 +40,14 @@ export async function frontsAsked(browser) {
   }
 }
 
-// Bring the application's tab to the front with its window: the last one locked for it, else the one just
-// opened. False when it has none.
+// Bring the application's tab to the front with its window: the last copilot one locked for it (never
+// the form_reader's), else the one just opened. False when it has none.
 export async function showTab(applicationId, browser, known) {
   const tabs = await lockedTabs(browser, known).catch(() => ({}));
-  const locked = Object.keys(tabs).filter((id) => lockEntry(tabs[id])?.applicationId === applicationId).reverse();
+  const locked = Object.keys(tabs).filter((id) => {
+    const entry = lockEntry(tabs[id]);
+    return entry?.copilot && entry.applicationId === applicationId;
+  }).reverse();
   for (const id of [...locked.map(Number), opened.get(applicationId)]) {
     try {
       const { windowId } = await browser.tabs.get(id);

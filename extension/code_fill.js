@@ -274,7 +274,7 @@ async function openTabs(fetch, browser, wait, known) {
     if (!Number.isInteger(applicationId) || !onWeb(url)) continue;
     let tab = null;
     try {
-      tab = await openIn(fronts.get(applicationId)?.windowId, { url, active: false }, browser);
+      tab = await openIn(fronts.get(applicationId)?.windowId, { url, active: false }, browser, fronts.has(applicationId));
       await groupTab(tab, browser);
       await loaded(tab, browser, wait); // a read of a page still loading would find no form
       const posted = await send(fetch, browser, `/api/browser/code-fills/${applicationId}/tab`, { tab_id: tab.id });

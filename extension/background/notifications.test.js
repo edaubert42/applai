@@ -72,7 +72,16 @@ async function env(state = {}) {
       remove: async (id) => { tabs.delete(id); },
       group: async () => 5,
     },
-    windows: { getLastFocused: async () => ({ id: await windowOf() }), update: async (id, options) => { focused.push([id, options.focused]); } },
+    windows: {
+      getLastFocused: async () => ({ id: await windowOf() }),
+      update: async (id, options) => { focused.push([id, options.focused]); },
+      create: async ({ url }) => {
+        const tab = { id: ++tabIds, url, windowId: 9, active: true, status: "complete", groupId: -1 };
+        state.windows.push(9);
+        tabs.set(tab.id, tab);
+        return { id: 9, tabs: [{ ...tab }] };
+      },
+    },
   };
   [globalThis.chrome, globalThis.fetch] = [chrome, fetch];
   const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
@@ -202,6 +211,29 @@ test("« Postuler » after « Intéressé »: its tab, still loading or locked s
   lastLocks.tabs = { 7: { applicationId: 42, reads: true, copilot: true }, 8: { applicationId: 43, reads: true, copilot: true } };
   await locked.click("offers:12:3", POSTULER);
   assert.deepEqual([locked.urls(), locked.focused], [[[FORM(42), true, 4], [FORM(43), false, 3]], [[4, true]]]);
+});
+
+test("the form_reader's tab is not the application's: not brought to the front, and the 2 min notification still says so", async () => {
+  mock.timers.enable({ apis: ["Date"] });
+  try {
+    const fake = await env();
+    fake.tabs.set(7, { id: 7, url: FORM(42), windowId: 3, active: false });
+    lastLocks.tabs = { 7: { applicationId: 42, reads: false } }; // no CV source: applAI asks for no tab
+    await fake.click("offers:12:3", POSTULER);
+    mock.timers.tick(120_000);
+    await fake.minute();
+    assert.deepEqual([fake.focused, fake.tabs.get(7).active, fake.state.toasts], [[], false, ["tab:42"]]);
+  } finally { mock.timers.reset(); }
+});
+
+test("no Chrome window open: « Voir l'offre » and « Postuler » open one", async () => {
+  const card = await env({ windows: [] });
+  await card.click("offers:12:", VOIR);
+  assert.deepEqual([card.urls(), card.focused], [[[`${APPLAI}/?offer=12`, true, 9]], [[9, true]]]);
+
+  const form = await env({ windows: [], asked: [ASKED(42)] });
+  await form.click("offers:12:", POSTULER);
+  assert.deepEqual([form.urls(), form.focused], [[[FORM(42), true, 9]], [[9, true]]]);
 });
 
 test("a tab applAI did not take is closed, never shown in front; the next round's is", async () => {
