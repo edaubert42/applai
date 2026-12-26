@@ -286,6 +286,56 @@ describe.each([
   });
 });
 
+describe.each([
+  ["fr", fr, "votre compte a donc fait la recherche à la place", "aucune offre n’a été lue", {
+    linkedin_not_set: "APPLAI_LINKEDIN_MCP",
+    linkedin_bad_command: "n’est pas une ligne de commande",
+    linkedin_not_started: "n’a pas pu démarrer",
+    linkedin_timeout: "n’a pas répondu à temps",
+    linkedin_stopped: "s’est arrêté",
+    "linkedin_failed:ValueError": "a échoué (ValueError)",
+    linkedin_not_json: "n’a pas répondu en JSON",
+    linkedin_not_read: "n’a pas pu faire la recherche",
+    linkedin_search_unreadable: "liste d’offres qu’applAI sait lire",
+    "linkedin_search_titles:24:25": "applAI a lu 24 titres pour 25 offres",
+    "linkedin_search_limit:10": "a fait 10 recherches, autant qu’applAI en permet par jour. Le décompte repart de zéro à minuit UTC",
+    linkedin_limit: "autant de lectures et de recherches LinkedIn qu’applAI en permet par jour. Le décompte repart de zéro à minuit UTC",
+  }],
+  ["en", en, "your account ran the search instead", "no offer was read", {
+    linkedin_not_set: "APPLAI_LINKEDIN_MCP",
+    linkedin_bad_command: "is not a command line",
+    linkedin_not_started: "could not be started",
+    linkedin_timeout: "did not answer in time",
+    linkedin_stopped: "server stopped",
+    "linkedin_failed:ValueError": "failed (ValueError)",
+    linkedin_not_json: "did not answer in JSON",
+    linkedin_not_read: "could not run the search",
+    linkedin_search_unreadable: "a list of offers applAI can read",
+    "linkedin_search_titles:24:25": "applAI read 24 titles for 25 offers",
+    "linkedin_search_limit:10": "ran 10 searches, as many as applAI allows in a day. The count starts again at midnight UTC",
+    linkedin_limit: "as many LinkedIn reads and searches as applAI allows in a day. The count starts again at midnight UTC",
+  }],
+] as const)("a LinkedIn search run with the candidate's account, in %s", (_, words, instead, none, reasons) => {
+  const lookup = (key: string) => (words as Record<string, string>)[key];
+
+  it("is told with the refusal that led to it, which no longer says that no offer was read", () => {
+    for (const code of ["linkedin_search_refused_account:429:14:20", "linkedin_search_no_list_account:14:20"]) {
+      const said = serverMessage(code, lookup);
+      expect(said).toContain("14:20");
+      expect(said).toContain(instead);
+      expect(said).not.toContain(none);
+    }
+  });
+
+  it.each(Object.entries(reasons))("says why it gave no offers: %s", (code, reason) => {
+    const said = serverMessage(`linkedin_search_account:${code}`, lookup);
+    expect(said).toContain(reason);
+    expect(said).toMatch(/^(Recherche LinkedIn avec votre compte|LinkedIn search with your account)/);
+    expect(said).not.toMatch(/linkedin_|\{|lire l’offre|read the offer\b/);
+    expect(serverMessages(`linkedin_not_set; linkedin_search_account:${code}`, lookup)).toContain(said);
+  });
+});
+
 describe("LinkedIn errors, in French", () => {
   const ENGLISH = /MCP server stopped|calls failed|could not read|no text|daily limit|did not answer|not started|failed \(/i;
   const errors = [

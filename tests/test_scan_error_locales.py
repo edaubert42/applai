@@ -52,6 +52,12 @@ def test_the_codes_read_include_the_ats_search_and_the_linkedin_ones():
         "linkedin_search_not_loaded",
         "linkedin_search_no_list",
         "linkedin_search_full",
+        "linkedin_search_refused_account",
+        "linkedin_search_no_list_account",
+        "linkedin_search_account",
+        "linkedin_search_limit",
+        "linkedin_search_titles",
+        "linkedin_search_unreadable",
     }
 
 

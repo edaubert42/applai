@@ -5,17 +5,23 @@ import json
 import re
 import shlex
 import sys
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 import httpx2
+import pytest
 import yaml
 from demo_profile import profile_without_cv_sources
-from scan_setup import CARD, Clock
+from fastapi.testclient import TestClient
+from scan_setup import CARD, Clock, seed_rows
+from sqlalchemy import Engine, select
+from sqlalchemy.orm import Session
 
 from applai.agents import AgentResult, AgentRunner, FakeBackend, Usage
+from applai.app import create_app
+from applai.models import Scan
 from applai.offers.triage import TRIAGE_MODEL
 from applai.watch.scan import Watch
 
@@ -140,3 +146,27 @@ class FictionalServer:
         if not self.starts_file.exists():
             return []
         return [int(line) for line in self.starts_file.read_text().splitlines()]
+
+
+@pytest.fixture
+def data_dir(tmp_path: Path) -> Path:
+    write_searches(tmp_path, AI)
+    done = datetime(2026, 11, 20, 9, 31)  # the last slot's, in UTC: none starts with the app
+    seed_rows(tmp_path, Scan(user_id=1, by_hand=False, started_at=done, finished_at=done))
+    return tmp_path
+
+
+@pytest.fixture
+def client(data_dir: Path, linkedin: LinkedIn, clock: Clock) -> Iterator[TestClient]:
+    none = data_dir / "none"
+    app = create_app(data_dir, frontend_dir=none, watch=linkedin.watch, clock=clock)
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        yield client
+
+
+def scan_errors(engine: Engine) -> list[str]:
+    """The last scan's errors, less Outlook's, which no test sets up."""
+    with Session(engine) as session:
+        scan = session.scalars(select(Scan).order_by(Scan.id.desc())).first()
+        assert scan is not None
+        return [error for error in scan.errors if not error.startswith("Outlook")]
