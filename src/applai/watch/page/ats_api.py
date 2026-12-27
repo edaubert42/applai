@@ -21,9 +21,15 @@ _Place = tuple[str | None, str | None]  # the place and the work mode (offers.wo
 _WORKABLE_MODES = {"remote": REMOTE, "hybrid": "hybrid", "on_site": "onsite"}
 # A Greenhouse place that says only how the job is done, folded.
 _ONLY_WORK_MODES = {
-    "remote", "full remote", "fully remote", "hybrid", "hybride", "on site", "onsite",
+    "remote",
+    "full remote",
+    "fully remote",
+    "hybrid",
+    "hybride",
+    "on site",
+    "onsite",
     "teletravail",
-}  # fmt: skip
+}
 
 
 def _lever(job: Any) -> list[Any]:
