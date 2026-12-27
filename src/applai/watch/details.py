@@ -7,7 +7,8 @@ then moves new → described. A page that fails records its error on the offer, 
 and is read again on the next run.
 When the page of an offer on an ATS of applai.watch.page.ats_api has no JobPosting, that API is
 asked too (read_whole): the longer text is the description, and the API's alone when the page
-fails (but not removed) or has no text. An API that fails records why on the offer.
+fails (but not removed) or has no text. The place and work mode the API states are read in the
+same answer. An API that fails records why on the offer.
 A LesJeudis offer is closed when its API says its status is not active (the page is drawn by
 script) and removed when it answers 404; its description still comes from the page.
 An ATS offer whose page redirects to an address that is no offer (its company's list of offers,
@@ -229,19 +230,21 @@ def read_whole(
     except PageError as error:
         return base, details, str(error)
     longer = max(details.description, found.description, key=len)
-    return base, replace(details, description=longer), None
+    # A page with no posting names no place or work mode: they are the API's.
+    place = {"location": found.location, "work_mode": found.work_mode}
+    return base, replace(details, description=longer, **place), None
 
 
 def _from_api(http: httpx2.Client, api: AtsApi) -> Details:
-    """The offer's text and title from its ATS's API, else PageError saying why."""
+    """What its ATS's API says of the offer, else PageError saying why it gave no text."""
     body = _fetch(http, api.url, _ATS_API).text
     try:
-        text, title = api.read(body)
+        found = api.read(body)
     except ValueError:
         raise PageError(f"{_ATS_API} gave no JSON") from None
-    if not text:
+    if not found.description:
         raise PageError(f"{_ATS_API} gave no text")
-    return Details(text, title=title)
+    return found
 
 
 def lesjeudis_api_url(url: str) -> str | None:

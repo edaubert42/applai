@@ -13,6 +13,7 @@ from demo_profile import write_profile_without_cv_sources
 from extension_pages import CARD, EXTENSION, EXTENSION_ID, NOON
 from fastapi.testclient import TestClient
 from helpers import add_offer
+from scan_setup import scanner_of
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
@@ -22,7 +23,8 @@ from applai.chrome.extension import shipped_extension_version
 from applai.database import open_database
 from applai.models import Offer, OfferState, Scan
 from applai.offers.closed import check_closed, read_in_browser
-from applai.offers.triage import TRIAGE_MODEL
+from applai.offers.triage import TRIAGE_MODEL, triage_offer
+from applai.profile import load_profile
 from applai.watch.details import PageError, describe_offer, describe_offers
 from applai.watch.scan import Watch
 
@@ -175,6 +177,7 @@ def test_a_failing_api_keeps_the_pages_text_and_says_why(
     assert (offer.state, offer.detail_error) == ("described", reason)
     assert offer.description == "Alerte emploi. Envoyez votre candidature."
     assert offer.detail_failed_at is not None
+    assert (offer.location, offer.work_mode) == (None, None)
 
 
 def test_a_failing_page_and_a_failing_api_keep_the_pages_error(engine: Engine, tmp_path: Path):
@@ -208,11 +211,15 @@ def test_the_scan_asks_the_api(engine: Engine, tmp_path: Path):
         assert AD.strip() in (session.get_one(Offer, offer_id).description or "")
 
 
-def _app(root: Path, net: Network) -> TestClient:
+def _triage_backend() -> FakeBackend:
+    usage = Usage(model=TRIAGE_MODEL, input_tokens=900, output_tokens=300)
+    return FakeBackend([AgentResult(output=CARD, usage=usage)])
+
+
+def _app(root: Path, net: Network, backend: FakeBackend | None = None) -> TestClient:
     write_profile_without_cv_sources(root)
     (root / "settings.yaml").write_text(f"extension_id: {EXTENSION_ID}\n")
-    usage = Usage(model=TRIAGE_MODEL, input_tokens=900, output_tokens=300)
-    runner = AgentRunner(FakeBackend([AgentResult(output=CARD, usage=usage)]))
+    runner = AgentRunner(backend or _triage_backend())
     watch = Watch(net.http, runner, None)
     app = create_app(root, frontend_dir=root / "none", watch=watch, clock=lambda: NOON)
     return TestClient(app, base_url="http://127.0.0.1")
@@ -355,3 +362,168 @@ def test_the_copilots_click_still_refuses_a_page_naming_no_company(tmp_path: Pat
         answered = client.post("/api/browser/copilot", json=click, headers=EXTENSION)
 
     assert answered.status_code == 404
+
+
+def _smartrecruiters_at(full: str, **modes: bool) -> dict[str, Any]:
+    return {"location": {"fullLocation": full, **modes}}
+
+
+def _workable_at(*places: dict[str, Any], workplace: str | None = None) -> dict[str, Any]:
+    return {"locations": list(places), "workplace": workplace}
+
+
+PARIS = {"city": "Paris", "region": "Île-de-France", "country": "France", "hidden": False}
+
+
+def _placed(engine: Engine, tmp_path: Path, ats: str, extra: dict[str, Any]) -> Offer:
+    """The offer described from a page with no place and its API's answer with extra."""
+    url, api, answer = ATS[ats]
+    net = Network({url: (200, FORM), api: (200, json.dumps(answer | extra))})
+    return _describe(engine, tmp_path, url, net)
+
+
+@pytest.mark.parametrize(
+    ("ats", "extra", "place"),
+    [
+        ("smartrecruiters", _smartrecruiters_at("Paris, IDF, France"), "Paris, IDF, France"),
+        ("greenhouse", {"location": {"name": "Clermont-Ferrand"}}, "Clermont-Ferrand"),
+        ("workable", _workable_at(PARIS), "Paris, Île-de-France, France"),
+    ],
+)
+def test_an_offer_gets_the_apis_place_and_triage_receives_it(
+    engine: Engine, tmp_path: Path, ats: str, extra: dict[str, Any], place: str
+):
+    write_profile_without_cv_sources(tmp_path)
+    backend = _triage_backend()
+
+    offer = _placed(engine, tmp_path, ats, extra)
+    triage_offer(AgentRunner(backend), engine, offer.id, load_profile(tmp_path))
+
+    assert offer.location == place
+    assert json.loads(backend.specs[0].input)["offer"]["location"] == place
+
+
+@pytest.mark.parametrize(
+    ("full", "place"),
+    [("Antwerp, , Belgium", "Antwerp, Belgium"), (" , ", None), ("", None)],
+)
+def test_the_empty_parts_of_a_place_are_dropped(
+    engine: Engine, tmp_path: Path, full: str, place: str | None
+):
+    offer = _placed(engine, tmp_path, "smartrecruiters", _smartrecruiters_at(full))
+
+    assert offer.location == place
+
+
+@pytest.mark.parametrize(
+    ("name", "place"),
+    [
+        ("Hybrid", None),
+        ("Remote", None),
+        (" HYBRID\n", None),
+        ("Hybride", None),
+        ("Télétravail", None),
+        ("On\N{NO-BREAK SPACE}site", None),
+        ("Fully remote", None),
+        ("Remote - France", "Remote - France"),
+        ("Paris (Hybrid)", "Paris (Hybrid)"),
+        ("Hybrid, Lyon", "Hybrid, Lyon"),
+    ],
+)
+def test_a_greenhouse_place_that_is_only_a_work_mode_is_no_place(
+    engine: Engine, tmp_path: Path, name: str, place: str | None
+):
+    offer = _placed(engine, tmp_path, "greenhouse", {"location": {"name": name}})
+
+    assert (offer.location, offer.work_mode) == (place, None)
+
+
+def test_workables_places_not_hidden_are_joined(engine: Engine, tmp_path: Path):
+    lyon = {"city": "Lyon", "region": "", "country": "France"}
+    hidden = {"city": "Lille", "country": "France", "hidden": True}
+
+    offer = _placed(engine, tmp_path, "workable", _workable_at(PARIS, hidden, lyon))
+
+    assert offer.location == "Paris, Île-de-France, France; Lyon, France"
+
+
+@pytest.mark.parametrize(
+    ("ats", "extra", "mode"),
+    [
+        ("smartrecruiters", _smartrecruiters_at("Paris", remote=True, hybrid=False), "remote"),
+        ("smartrecruiters", _smartrecruiters_at("Paris", remote=False, hybrid=True), "hybrid"),
+        ("smartrecruiters", _smartrecruiters_at("Paris", remote=False, hybrid=False), None),
+        ("smartrecruiters", _smartrecruiters_at("Paris", remote=True, hybrid=True), None),
+        ("workable", _workable_at(PARIS, workplace="remote"), "remote"),
+        ("workable", _workable_at(PARIS, workplace="hybrid"), "hybrid"),
+        ("workable", _workable_at(PARIS, workplace="on_site"), "onsite"),
+    ],
+)
+def test_the_work_mode_the_api_states_is_stored(
+    engine: Engine, tmp_path: Path, ats: str, extra: dict[str, Any], mode: str | None
+):
+    assert _placed(engine, tmp_path, ats, extra).work_mode == mode
+
+
+def test_a_place_and_work_mode_already_given_are_kept(engine: Engine, tmp_path: Path):
+    url, api, answer = ATS["smartrecruiters"]
+    extra = _smartrecruiters_at("Montréal, QC, Canada", remote=True)
+    net = Network({url: (200, FORM), api: (200, json.dumps(answer | extra))})
+    offer_id = add_offer(engine, url)
+
+    with Session(engine) as session:
+        offer = session.get_one(Offer, offer_id)
+        offer.location, offer.work_mode = "Paris", "hybrid"
+        describe_offer(session, offer, tmp_path, net.http)
+
+        assert (offer.location, offer.work_mode) == ("Paris", "hybrid")
+
+
+def test_a_failing_page_described_by_the_api_alone_gets_the_place(engine: Engine, tmp_path: Path):
+    extra = {"location": {"name": "Paris, France"}}
+    net = Network({GREENHOUSE: (500, ""), API: (200, json.dumps(ANSWER | extra))})
+
+    offer = _describe(engine, tmp_path, GREENHOUSE, net)
+
+    assert (offer.state, offer.location) == ("described", "Paris, France")
+
+
+@pytest.mark.parametrize(
+    ("ats", "extra"),
+    [
+        ("smartrecruiters", {"location": None}),
+        ("smartrecruiters", {"location": "Paris"}),
+        ("smartrecruiters", {"location": {"fullLocation": 75, "remote": "true", "hybrid": 1}}),
+        ("greenhouse", {"location": None}),
+        ("greenhouse", {"location": ["Paris"]}),
+        ("greenhouse", {"location": {"name": None}}),
+        ("greenhouse", {"location": {"name": 75}}),
+        ("workable", {"locations": None, "workplace": None}),
+        ("workable", {"locations": {"city": "Paris"}, "workplace": ["remote"]}),
+        ("workable", {"locations": [None, "Paris", {"city": 75}], "workplace": "elsewhere"}),
+    ],
+)
+def test_a_place_missing_or_of_another_type_leaves_the_offer_as_before(
+    engine: Engine, tmp_path: Path, ats: str, extra: dict[str, Any]
+):
+    offer = _placed(engine, tmp_path, ats, extra)
+
+    assert (offer.state, offer.detail_error) == ("described", None)
+    assert AD.strip() in (offer.description or "")
+    assert (offer.location, offer.work_mode) == (None, None)
+
+
+def test_through_the_scan_a_hybrid_offer_in_courbevoie_reaches_triage(tmp_path: Path):
+    url, api, answer = ATS["smartrecruiters"]
+    place = _smartrecruiters_at("Courbevoie, IDF, France", remote=False, hybrid=True)
+    net = Network({url: (200, FORM), api: (200, json.dumps(answer | place))})
+    backend = _triage_backend()
+    _add(tmp_path, url)
+
+    with _app(tmp_path, net, backend) as client:
+        scanner_of(client).wait()
+
+    sent = json.loads(backend.specs[0].input)["offer"]
+    assert (sent["location"], sent["work_mode"]) == ("Courbevoie, IDF, France", "hybrid")
+    offer = _stored(tmp_path)
+    assert (offer.state, offer.screened_rule) == ("triaged", None)
