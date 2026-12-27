@@ -95,7 +95,7 @@ class Details:
     address: str | None = None  # the street, postal code and city of a place that gives a street
     contract: str | None = None
     salary: str | None = None
-    work_mode: str | None = None  # only remote: schema.org has no hybrid
+    work_mode: str | None = None  # from a page, only remote: schema.org has no hybrid
     years_required: int | None = None
     logos: tuple[str, ...] = ()
     page_logos: tuple[str, ...] = ()
