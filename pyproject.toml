@@ -117,7 +117,6 @@ select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "PLC0415", "C901", "PLR09
 "tests/test_pr_description.py" = ["PLC0415"]
 "tests/test_pr_restart.py" = ["C901"]
 "tests/test_scan.py" = ["PLC0415"]
-"tests/test_send_lock_page.py" = ["C901"]
 "tests/test_services.py" = ["PLC0415"]
 "tools/blockers.py" = ["PLC0415"]
 "tools/questions.py" = ["C901"]
