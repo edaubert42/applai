@@ -101,8 +101,8 @@ export function seenFiles(root, names) {
     return at;
   };
   const rest = (text) => fold(names.reduce((left, name) => left.split(whole(name)).join(" "), flat(text)));
-  // A refusal; a hint (« ne doit pas dépasser 5 Mo », « non obligatoire ») is none.
-  const REFUSED = /\b(err(eu|o)rs?|echec|echou\w*|fail\w*|refus\w*|reje(t|ct)\w*|invalid\w*|incorrect\w*|incompatible\w*|corromp\w*|corrupt\w*|illisible\w*|interdit\w*|impossible|unable|cannot|could not|not|wrong|bad|virus|retry|try again|reessa\w*|n a pas|(non|pas) (ete|pu|valide|autorise|accepte|pris|support|reconnu|compatible|conforme|lisible|envoye|charge|telecharge|televerse|transmis|enregistre|joint)\w*|trop|too|depass(e|ent|ee|es|ees)|exced(e|ent|ee|es|ees)|exceed\w*|unsupported)\b/;
+  // A refusal: any negation counts, but a hint's (« ne doit pas dépasser 5 Mo », « pas obligatoire », “don't exceed”).
+  const REFUSED = /\b(err(eu|o)rs?|echec|echou\w*|fail\w*|refus\w*|reje(t|ct)\w*|invalid\w*|incorrect\w*|incompatible\w*|corromp\w*|corrupt\w*|illisible\w*|interdit\w*|impossible|unable|cannot|could not|not|wrong|bad|virus|retry|try again|reessa\w*|(?<!(?:ne|doit|doivent) )pas(?! (?:depasser|exceder|obligatoire|requis|necessaire))|(?:is|are|was|were|does|did|do|could|would|has|have)n t(?! exceed)|(?:can|won) t|non (ete|pu|valide|autorise|accepte|pris|support|reconnu|compatible|conforme|lisible|envoye|charge|telecharge|televerse|transmis|enregistre|joint)\w*|trop|too|depass(e|ent|ee|es|ees)|exced(e|ent|ee|es|ees)|(?<!don t )exceed\w*|unsupported)\b/;
   // What a site writes on the line of a file it took.
   const ENTRY = new Set("fichier file cv resume lettre votre your a bien ete has been correctement avec succes successfully charge chargee telecharge televerse ajoute joint importe envoye depose selectionne uploaded loaded attached added selected supprimer retirer remplacer modifier voir telecharger remove delete replace view download ko mo go kb mb gb octets bytes ok".split(" "));
   const taken = (text) => rest(text).split(" ").every((word) => !word || ENTRY.has(word));
