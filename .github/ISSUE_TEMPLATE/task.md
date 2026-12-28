@@ -18,6 +18,10 @@ about: One vertical slice an agent or a human can build in one PR
 
 <!-- Optional, for a change of a screen: one of review, applications, validation, correct, trace, settings, insights, sent, generate, or the side panel's: panel, panel-cv, panel-infos, panel-answer (tools/screenshot.py). -->
 
+## Labels
+
+<!-- Optional, for a text added or reworded on screen: its English name, then both texts, one line each: `Resume`: fr « Reprendre la candidature », en "Resume the application". Everywhere else in the issue, the English name only. -->
+
 ## Target
 
 <!-- Optional: image of the screen to match (`![Target](...)`). -->

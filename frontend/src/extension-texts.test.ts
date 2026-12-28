@@ -9,9 +9,7 @@ import fr from "../../extension/locales/fr.json";
 const ROOT = resolve(__dirname, "../../extension");
 // Not converted yet: each slice of #1462 removes its own.
 const NOT_CONVERTED = [
-  "background/notifications.js", "background/fronts.js", "popup.js", "popup.html", "panel.js", "panel.html",
-  "panel/overview.js", "panel/lock.js", "panel/files.js", "panel/preview.js", "panel/cv.js",
-  "panel/answers.js", "panel/question.js", "panel/infos.js",
+  "popup.js", "popup.html", "panel/answers.js", "panel/question.js", "panel/infos.js",
 ];
 // Their French words are those sites write on their pages, matched there: data, not applAI's texts.
 const SITES_WORDS = ["send.js", "lock.js", "forms.js", "fill.js", "code_fill.js"];
@@ -131,7 +129,7 @@ describe("the extension's texts", () => {
       'new.js:2: text "Envoyer"', 'new.js:3: text "réglages "', 'new.js:4: text "« x »"',
     ]);
     const page = '<style>.a::after { content: "é"; }</style><!-- Écris --><p title="Fermer">ok</p><button>Envoyer</button>';
-    expect(problems({}, {}, { "new.html": page, "panel.html": page })).toEqual([
+    expect(problems({}, {}, { "new.html": page, "popup.html": page })).toEqual([
       'new.html: text "Fermer"', 'new.html: text "Envoyer"',
     ]);
   });
