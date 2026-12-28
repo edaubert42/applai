@@ -105,6 +105,12 @@ def _read_before(data_dir: Path, hours: float = 1) -> None:
     seed_rows(data_dir, LinkedInSearch(user_id=1, query=AI_QUERY, asked_at=at, read_at=at))
 
 
+def _full_page(data_dir: Path) -> httpx2.Response:
+    """60 cards, of which the profile's words keep one: the others need no read."""
+    _write_profile(data_dir, AI, words=["AI"])
+    return _page(_card(4100000000), *[_card(4100000000 + n, "Florist") for n in range(1, 60)])
+
+
 def _view(job: int) -> str:
     return f"https://www.linkedin.com/jobs/view/{job}"
 
@@ -323,13 +329,12 @@ def test_a_page_full_of_a_long_pause_adds_its_offers_without_saying_to_split_the
     told: bool,
 ):
     """The first read, or the first of the morning: a narrower search would fill its page too."""
-    cards = [_card(4100000000 + n, company=f"Maison {n}") for n in range(60)]
-    linkedin.answers = [_page(*cards), _page(*cards)]
+    linkedin.answers = [_full_page(data_dir), _full_page(data_dir)]
     if hours is not None:
         _read_before(data_dir, hours)
 
     tick()
-    assert len(_offers(engine)) == 60
+    assert len(_offers(engine)) == 1
     assert _scan_errors(client) == ([FULL] if told else [])
     assert _row_errors(engine) == {AI_QUERY: FULL if told else None}
 
@@ -337,18 +342,28 @@ def test_a_page_full_of_a_long_pause_adds_its_offers_without_saying_to_split_the
     assert (_row_errors(engine), _scan_errors(client)) == ({AI_QUERY: FULL}, [FULL])
 
 
-def test_a_page_full_of_a_long_pause_keeps_the_advice_already_given(
-    data_dir: Path, linkedin: LinkedIn, client: TestClient, tick: Tick
+@pytest.mark.parametrize("new_scan", [False, True])
+def test_a_page_full_of_a_long_pause_neither_clears_nor_repeats_the_advice_already_given(
+    data_dir: Path, linkedin: LinkedIn, client: TestClient, tick: Tick, new_scan: bool
 ):
-    cards = [_card(4100000000 + n, company=f"Maison {n}") for n in range(60)]
-    linkedin.answers = [_page(*cards), _page(*cards)]
+    full = [_full_page(data_dir) for _ in range(3)]
+    linkedin.answers = [full[0], httpx2.Response(429), *full[1:]]
     _read_before(data_dir)
-
     tick()
-    tick(5 * 60)  # says nothing of a short period: the search is still too wide
+    tick(60)
+    told = _scan_errors(client)
+    assert told == [FULL, "linkedin_search_refused:429:13:00"]
+    if new_scan:
+        at = datetime(2026, 11, 20, 14, 0)
+        seed_rows(data_dir, Scan(user_id=1, by_hand=True, started_at=at, finished_at=at, errors=[]))
+        told = []
 
+    tick(5 * 60)  # says nothing of a short period
     assert linkedin.asked()[-1][1] > "r14400"
-    assert _scan_errors(client) == [FULL]
+    assert _scan_errors(client) == told
+
+    tick(60)
+    assert FULL in _scan_errors(client)
 
 
 @pytest.mark.parametrize("at", [NOON, datetime(2026, 11, 21, 12, 0, tzinfo=PARIS)])

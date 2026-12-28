@@ -82,8 +82,8 @@ def tick(
         else:
             row.refusals, row.account_error = 0, None
             over = search.full(query)
-            # Full after a long pause says nothing of the search: what was said of it stays.
-            code = over if full and (not catching_up or row.error == over) else None
+            # Full after a long pause says nothing of the search: the last scan stays as it is.
+            code = over if full and not catching_up else None
         scan = last_scan(session)
         if scan is not None and not full:
             scan.errors = [error for error in scan.errors if error != over]
