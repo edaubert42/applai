@@ -59,7 +59,7 @@
   "panel.answered": "applAI a répondu {status} : réessaie dans un instant.",
   "panel.send_not_recorded": "applAI ne répond pas : ton envoi n'est pas enregistré. Relance-le : il l'enregistrera en une minute.",
   "panel.send_unconfirmed_not_recorded": "applAI ne répond pas : ton envoi n'est pas enregistré. Relance-le, puis clique « Je l'ai envoyée » quand il s'affiche, en une minute.",
-  "panel.stopped":"applAI ne répond pas : relance-le, puis rouvre ce panneau.",
+  "panel.stopped": "applAI ne répond pas : relance-le, puis rouvre ce panneau.",
   "overview.filled": "{n} champs remplis",
   "overview.filled.one": "{n} champ rempli",
   "overview.count_left": "{filled} · {n} pour toi",

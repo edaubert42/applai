@@ -161,6 +161,42 @@ def test_a_postuler_with_fields_in_shadow_roots_or_typed_in_no_form_is_reported_
     assert _types(_clicked(THEIRS, "click #open", NO_FORM)) == []
 
 
+# An offer page's own controls, in no form and in a web component's shadow root, under a <style> and
+# a slot: but for its message, none is an application's field, left as drawn or changed.
+OFFER = """<!doctype html><title>Offre</title><x-offer><button id="open">Postuler</button></x-offer>
+<script>customElements.define("x-offer", class extends HTMLElement { connectedCallback() {
+  this.attachShadow({mode: "open"}).innerHTML = `<style>b { color: red }</style>
+<input placeholder="Ville" value="Lyon"><input id="quoi" type="search" value="logistique">
+<div role="search"><input id="mots" aria-label="Mots"></div><fieldset><legend>Cookies</legend>
+<input type="checkbox" name="cookies" id="stats"><input type="checkbox" name="cookies"></fieldset>
+<select><option value="date">Date</option><option value="lieu">Lieu</option></select>
+<textarea aria-label="Message"></textarea><slot></slot>`; } });</script>"""
+ACCOUNT = """<!doctype html><title>Offre</title><button id="open">Postuler</button>
+<label>E-mail <input type="email" name="mail" value="jeanne@example.org"></label>"""
+REDRAW = "script document.querySelector('label').innerHTML = 'Nom <input name=nom value=Zoé>'"
+
+
+@pytest.mark.parametrize(
+    "before",
+    ["", "click #stats; ", "choose select=>lieu; ", "fill #quoi=>quai; ", "fill #mots=>quai; "],
+)
+def test_a_postuler_beside_an_offer_page_s_own_controls_is_reported_as_no_send(before: str):
+    assert _types(_clicked(THEIRS, f"{before}click #open", OFFER)) == []
+
+
+@pytest.mark.parametrize(
+    ("before", "page"),
+    [
+        ("", ACCOUNT),
+        ("fill textarea=>Bonjour; ", OFFER),
+        (f"fill input=>Zoé; {REDRAW}; ", NO_FORM),
+    ],
+    ids=["address-prefilled", "typed-in-shadow", "typed-then-redrawn"],
+)
+def test_a_postuler_in_no_form_with_an_address_or_a_text_typed_is_a_send(before: str, page: str):
+    assert _types(_clicked(THEIRS, f"{before}click #open", page)) == ["send"]
+
+
 def test_the_candidate_s_sign_in_goes_through_and_is_reported_as_no_send():
     sign_in = """<!doctype html><title>Connexion</title><form action="/connexion" method="post">
 <input name="identifiant"><input type="password" name="passe"><button>Submit</button></form>"""

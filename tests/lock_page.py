@@ -40,6 +40,9 @@ def _play(page: Page, kind: str, target: str, lock_src: str) -> None:
     elif kind == "fill":
         selector, _, value = target.partition("=>")
         page.fill(selector, value)
+    elif kind == "choose":
+        selector, _, value = target.partition("=>")
+        page.select_option(selector, value)
     elif kind == "reinject":
         page.evaluate(f"() => {{ globalThis.__applaiAnswer = () => ({target}); }}")
         page.evaluate(lock_src)

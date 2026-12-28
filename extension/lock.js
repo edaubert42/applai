@@ -112,7 +112,7 @@
       const enters = event.type === "keydown" && field?.localName === "input"; // Enter submits its form
       if (control || enters) {
         const long = enters || names || control.type === "submit" || control.type === "image";
-        cause = { form: formOf(control ?? field), until:Date.now() + (long ? SENDING_MS : OTHER_MS) };
+        cause = { form: formOf(control ?? field), until: Date.now() + (long ? SENDING_MS : OTHER_MS) };
       }
       return true;
     }
@@ -125,12 +125,12 @@
   const pick = ({ label, value, file }) => ({
     label, ...(value !== undefined ? { value } : {}), ...(file !== undefined ? { file } : {}),
   });
-  const readFields = () => {
+  const readFields = (kept = pick) => {
     if (typeof lock.readForm !== "function") return Promise.reject(new Error("forms_not_loaded"));
     try {
       return Promise.resolve(lock.readForm(document, false, true)).then((raw) => {
         if (!Array.isArray(raw)) throw new Error("invalid_fields");
-        return raw.map(pick);
+        return raw.map(kept);
       });
     } catch (error) { return Promise.reject(error); }
   };
@@ -145,22 +145,29 @@
     readFields().then((fields) => notify({ type: "applai-copilot-fields", fields }), () => {});
   };
   // « Postuler » alone may only open the form: with no field in its form, shadow roots and slots
-  // included, or in no form on a page with nothing typed and no file asked, it is no send.
+  // included, it is no send; nor in no form, on a page that shows no file asked, no e-mail or phone
+  // filled and no text typed: a box, a choice, a search or a text the page came with may be its own.
+  const CHOICES = ["checkbox", "radio", "select"], SEARCH = '[type="search"], [role="searchbox"], [role="search"], search, [name="q"]';
+  let typed = false; // since the page loaded, outside a search: a redrawn field is still typed
+  window.addEventListener("input", (event) => {
+    const path = event.composedPath();
+    typed ||= path[0].matches?.("input, textarea") && !CHOICES.includes(path[0].type) && !path.some((el) => el.matches?.(SEARCH));
+  }, true);
   const asks = (node) => (node.matches?.("input, select, textarea") && !UNTYPED.includes(node.type))
     || [...((node.localName === "slot" && node.assignedElements().length && node.assignedElements()) || (node.shadowRoot ?? node).children || [])].some(asks);
   const opensOnly = (control, fields) => {
     if (!labels(control).flatMap((label) => label.match(SEND) ?? []).every((word) => OPENS.includes(word))) return false;
     const form = formOf(control);
     return form ? ![...form.elements, form].some(asks)
-      : !fields.some((field) => field.file !== undefined || field.value);
+      : !fields.some(({ type, value }) => type === "file" || (value && (["email", "phone"].includes(type) || (typed && !CHOICES.includes(type)))));
   };
   const emitSend = (control) => {
     const now = Date.now();
     if (now - lastSendAt < 500) return;
     lastSendAt = now;
     const url = location.href, beforeText = (document.body?.innerText ?? "").replace(/\s+/g, " ");
-    readFields().then(
-      (fields) => (lock.state === "locked" && opensOnly(control, fields)) || notify({ type: "applai-copilot-send", fields, readError: false, url, beforeText }),
+    readFields((field) => field).then(
+      (fields) => (lock.state === "locked" && opensOnly(control, fields)) || notify({ type: "applai-copilot-send", fields: fields.map(pick), readError: false, url, beforeText }),
       () => notify({ type: "applai-copilot-send", fields: null, readError: true, url, beforeText }),
     );
   };
