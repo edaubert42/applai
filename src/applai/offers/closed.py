@@ -9,7 +9,9 @@ records its error on the offer, which is read again at the next scan; a good rea
 LinkedIn's offers and those of the extension's sites are skipped (details.on_linkedin,
 details.read_by_extension), as are the old workflow's: the extension reads their pages, which
 due_in_browser() lists once a day, and read_in_browser() and failed_in_browser() record what it
-sends back as check_closed records a page read over HTTP.
+sends back as check_closed records a page read over HTTP. A page that answers check_closed 403 is
+no failure of the scan: it is left to the extension the same way (details.read_in_tab), and stays
+so until Chrome answers.
 """
 
 from datetime import datetime, timedelta
@@ -24,12 +26,14 @@ from applai.watch.aside import CLOSED, set_aside
 from applai.watch.details import (
     PageError,
     api_failed,
+    lesjeudis_api_url,
     offer_removed,
     on_linkedin,
     read_by_extension,
     read_details,
+    read_html,
+    read_in_tab,
 )
-from applai.watch.page.content import read_page
 
 CHECK_EVERY = timedelta(hours=24)
 _WAITING = (OfferState.TRIAGED, OfferState.LATER)
@@ -44,7 +48,7 @@ def check_closed(
     """
     errors: list[str] = []
     with Session(engine) as session:
-        due = [o.id for o in _due(session, now, user_id, None) if not in_browser(o.url)]
+        due = [o.id for o in _due(session, now, user_id, None) if not in_browser(o)]
     for offer_id in due:
         with Session(engine) as session:
             offer = session.get_one(Offer, offer_id)
@@ -52,7 +56,8 @@ def check_closed(
                 if _read(session, offer, http, now):
                     set_closed(session, offer, now)
             except PageError as error:  # recorded on the offer: committed below
-                errors.append(f"Offer {offer_id}: its page was not read: {error}.")
+                if not in_browser(offer):
+                    errors.append(f"Offer {offer_id}: its page was not read: {error}.")
             except TransitionError as error:  # the candidate decided first: read again next time
                 session.rollback()
                 errors.append(f"Offer {offer_id}: {error}")
@@ -88,21 +93,29 @@ def _checked(offer: Offer, closed: bool, now: datetime) -> None:
     offer.closed_checked_at = now
 
 
-def in_browser(url: str) -> bool:
-    """Whether the extension reads the offer's page, in Chrome: check_closed leaves it alone."""
-    return on_linkedin(url) or read_by_extension(url)
+def in_browser(offer: Offer) -> bool:
+    """Whether the extension reads the offer's page, in Chrome: check_closed leaves it alone.
+    Not a LesJeudis offer's: only its API says it is closed."""
+    if on_linkedin(offer.url) or read_by_extension(offer.url):
+        return True
+    return read_in_tab(offer) and lesjeudis_api_url(offer.url) is None
 
 
 def due_in_browser(
     session: Session, now: datetime, offer_id: int | None = None, user_id: int = LOCAL_USER_ID
 ) -> list[Offer]:
     """The waiting offers whose page the extension is to read; offer_id: only that one."""
-    return [o for o in _due(session, now, user_id, offer_id) if in_browser(o.url)]
+    return [o for o in _due(session, now, user_id, offer_id) if in_browser(o)]
 
 
 def read_in_browser(session: Session, offer: Offer, html: str, now: datetime) -> bool:
-    """Record a page the extension sent; whether it says the offer is closed. Does not commit."""
-    closed = read_page(html).closed
+    """Record a page the extension sent; whether it says the offer is closed. One that is not the
+    offer is a page it could not read. Does not commit."""
+    try:
+        closed = read_html(html).closed
+    except PageError as error:
+        failed_in_browser(session, offer, str(error), now)
+        return False
     _checked(offer, closed, now)
     if closed:
         set_closed(session, offer, now)

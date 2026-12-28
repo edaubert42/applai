@@ -15,8 +15,9 @@ The pages also list the triaged offers the candidate asked to read again (applai
 the page received for one is read for its text, and the offer is triaged again in the
 background. An ask the extension leaves unanswered for REREAD_WITHIN ends when the pages are
 listed. Once a day the pages also list each waiting offer of LinkedIn and of the extension's
-sites (offers.closed.due_in_browser). The page received is checked for a closed offer as
-check_closed does; a failure is recorded on the offer, which is asked for again 24 hours later.
+sites, and those whose page answered check_closed 403 (offers.closed.due_in_browser). The page
+received is checked for a closed offer as check_closed does; a failure is recorded on the offer,
+which is asked for again 24 hours later.
 
 listed gives the pages to read; received and failed pick which of the three reads a page is
 (a new offer, an offer asked again, an offer read once already), record it and give what to run
@@ -50,6 +51,7 @@ from applai.watch.details import (
     describe_offer,
     on_linkedin,
     read_by_extension,
+    read_in_tab,
     to_read,
 )
 from applai.watch.google import describe_google_offer, on_google
@@ -74,18 +76,6 @@ class Page(NamedTuple):
     offer_id: int
     url: str
     in_tab: bool
-
-
-def read_in_tab(offer: Offer) -> bool:
-    """Whether the extension reads an offer's page in a tab of the candidate's Chrome, whatever
-    its host: its https page answered HTTP 403 to applAI, a bot filter that serves Chrome. The
-    extension's own sites and LinkedIn keep their readers."""
-    url = offer.url
-    return (
-        offer.detail_error == details.page_answered(403)
-        and url.lower().startswith("https://")
-        and not (on_linkedin(url) or read_by_extension(url))
-    )
 
 
 def _waiting(offer: Offer, last_scan: datetime | None) -> bool:
