@@ -8,6 +8,8 @@ The lock (ADR 0011) cannot tell the candidate's click from the agent's, so in a 
 - **It waits for the agents.** It is refused while an agent works on the form or its review runs, and for any tab but the one the lock is on. A `validated` application is not taken over: its lock is off already, and applAI may be about to send it.
 - **No agent starts on it by itself afterwards**: the supervisor leaves it alone, until its answers are reopened. The candidate may still ask for a review or a new fill.
 
+- Amended by [ADR 0024](0024-a-click-the-candidate-makes-is-never-cancelled-where-no-agent-works.md): in a copilot tab no agent works in, a trusted click is the candidate's, and the lock tells it from a script's.
+
 ## Considered options
 
 - **Hold the takeover back on a blocking problem.** Rejected by the owner: a held send is a stop on the way (ADR 0016).

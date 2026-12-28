@@ -1,9 +1,9 @@
 """What the candidate's tab reports to copilot after the fill (ADR 0014): each page's fields, the
 values to keep for a retry, the send, confirmed or not, and « Je finis à la main ».
 
-The candidate sends the form themselves; record_sent only records it, once: the state, its labels
-and what they changed as corrections. Review never holds the send back: one sent before its
-result, or over a blocking problem, says so in its send's label (ADR 0016).
+The candidate sends the form themselves, from any state (ADR 0024); record_sent only records it,
+once: the state, its labels and what they changed as corrections. Review never holds the send back:
+one sent before its result, or over a blocking problem, says so in its send's label (ADR 0016).
 
 Each function writes in the caller's session, does not commit, and raises
 applai.apply.copilot.Refused for an application that is not copilot's or not ready."""
@@ -29,6 +29,9 @@ REVIEW_RUNNING, REVIEW_BLOCKING = "review_running", "review_blocking"
 
 
 def _copilot_app(session: Session, user_id: int, application_id: int) -> Application:
+    """The copilot application, read under the write lock: of two reports at once, the second
+    reads what the first kept."""
+    hold_write_lock(session)
     app = session.get(Application, application_id)
     if app is None or app.user_id != user_id:
         raise Refused(404, "no such application")
@@ -38,14 +41,18 @@ def _copilot_app(session: Session, user_id: int, application_id: int) -> Applica
 
 
 def _send_target(session: Session, user_id: int, application_id: int) -> Application | None:
-    """The copilot application ready to send, or None when already sent (idempotent)."""
+    """The copilot application the candidate sends, whatever its state (ADR 0024), or None when
+    already sent (idempotent)."""
     app = _copilot_app(session, user_id, application_id)
-    if app.state in SENT_STATES:
-        return None
+    if app.state == ApplicationState.DROPPED:
+        raise Refused(409, f"Application {application_id} is dropped.")
+    return None if app.state in SENT_STATES else app
+
+
+def _ready(app: Application) -> bool:
+    """Whether the form was filled, or left to the candidate by hand."""
     by_hand = app.state == ApplicationState.ANSWERS_CHECKED and app.copilot_by_hand_at is not None
-    if app.state != ApplicationState.FILLED and not by_hand:
-        raise Refused(409, f"Application {application_id} is not ready to send in copilot.")
-    return app
+    return app.state == ApplicationState.FILLED or by_hand
 
 
 def _merge_fields(
@@ -85,9 +92,10 @@ def save_edits(
     """Keep the form's own fields saved from the candidate's tab, for « Réessayer »
     (applai.form.filling.with_saved), but a text an adjusted answer replaced (drop_replaced).
     Never read as corrections: only the send reads those."""
-    hold_write_lock(session)  # an answer adjusted meanwhile stays in the plan
     if (app := _send_target(session, user_id, application_id)) is None:
         return
+    if not _ready(app):
+        raise Refused(409, f"Application {application_id} is not filled yet.")
     labels = {f["label"] for f in app.fields_to_fill}
     page = [f for f in fields if f["label"] in labels]
     if page:
@@ -107,7 +115,9 @@ def record_sent(
     session: Session, user_id: int, application_id: int,
     posted: Any = None, *, read_error: bool = False,
 ) -> bool:  # fmt: skip
-    """Record a candidate's copilot send, corrections and autonomy labels; idempotent if sent."""
+    """Record a candidate's copilot send, corrections and autonomy labels; idempotent if sent.
+    Sent before its form was filled, there is nothing to compare: the answers nobody accepted
+    get no label, nor the application's form (ADR 0024)."""
     if (app := _send_target(session, user_id, application_id)) is None:
         return False
     if not read_error and (fields := validation.shown_fields(posted)) is not None:
@@ -116,11 +126,11 @@ def record_sent(
     # Review never holds the send back (ADR 0016): the trace says it, as of the first click.
     noted = [n for n in (app.copilot_send_note or _review_note(app),) if n]
     app.copilot_send_unconfirmed_at = app.send_authorized_at = app.send_error = None
-    app.copilot_send_note = None
+    app.copilot_send_note, ready = None, _ready(app)
     move(session, app, ApplicationState.SENT, Actor.CANDIDATE)
     pages = app.copilot_fields
     shown = None if pages is None or unread else [f for p in pages for f in p["fields"]]
-    compared = validation.record_send_corrections(session, app, shown, kept=True)
+    compared = validation.record_send_corrections(session, app, shown, kept=True) if ready else None
 
     def add(level: str, decision: str, correction: bool = False, reasons: list[str] | None = None,
             **more: Any) -> None:  # fmt: skip

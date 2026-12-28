@@ -11,6 +11,9 @@
 // worker's answer gives (the application's allowed hosts), from a page on them, navigates.
 // In a copilot tab code fills ({locked: true, copilot: true}), a form with a password field and
 // no file field, a sign-in, submits; it sends no application (ADR 0020). An agent's tab is unchanged.
+// No agent works there, so a trusted event is the candidate's (ADR 0024): never cancelled, nor the
+// submit or click it causes (byCandidate), and it is reported as on a tab ready for them. A script's
+// own stays cancelled. While an agent works, the answer has no copilot: every send is cancelled.
 // On a copilot tab ready for the candidate (ADR 0014, {locked: true, reads: true}), it never
 // cancels events, preloads forms.js, and reads fields on next-page controls, sends and pagehide.
 // Classic script, no import: Chrome runs it in the extension's own world, out of the page's reach.
@@ -36,7 +39,7 @@
         lock.state = answer?.locked === false ? "free" : answer?.reads ? "reads" : "locked";
         lock.hosts = Array.isArray(answer?.hosts) ? answer.hosts.filter((host) => typeof host === "string") : [];
         lock.copilot = answer?.copilot === true;
-        if (lock.state === "reads") loadForms();
+        if (lock.state === "reads" || lock.copilot) [loadForms(), lock.guardTrees?.(document)];
         if (lock.late && lock.state !== "locked") window.dispatchEvent(new Event(LIFTED));
       }, () => { if (lock.asks === asked) lock.state = "locked"; });
     } catch { if (lock.asks === asked) lock.state = "locked"; }
@@ -46,6 +49,7 @@
   const SEND = /\b(envoyer|soumettre|postuler|submit|apply)\b/g;
   const NEXT = /\b(suivant|next|continuer|continue)\b/;
   const OPENS = ["postuler", "apply"];
+  const UNTYPED = ["hidden", "submit", "button", "reset", "image"];
   const CONTROL = 'button, input[type="submit"], input[type="button"], input[type="image"], a, [role="button"]';
   const fold = (text) =>
     (text ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z]+/g, " ").trim();
@@ -85,6 +89,37 @@
     const types = lock.copilot && form?.elements ? [...form.elements].map((el) => el.type) : [];
     return types.includes("password") && !types.includes("file");
   };
+  // The form a control or an event's target is in, its own or out of any shadow root; else null.
+  const formOf = (el) => {
+    for (let at = el; at; at = at.assignedSlot ?? at.parentElement ?? at.getRootNode?.().host) {
+      if (at.localName === "form") return at;
+      if (at.form) return at.form;
+    }
+    return null;
+  };
+  // What the candidate's event causes: all its own handlers do (acting), then, for a site that checks
+  // or uploads first, a submit or a click in the same form as the button they pressed (cause). A
+  // field clicked, or another form's button, causes nothing later. A submit proves nothing by its
+  // own isTrusted: a script's is trusted too.
+  const SENDING_MS = 60_000, OTHER_MS = 5_000; // a CV may take a minute to go; another button's work, less
+  let acting = false, cause = null;
+  const byCandidate = (event, control) => {
+    const submits = event.type === "submit", names = controlSends(control) || controlNexts(control);
+    if (event.isTrusted && !submits) {
+      if (!acting) setTimeout(() => { acting = false; });
+      acting = true;
+      const field = event.composedPath().find((el) => el.matches?.("input, select, textarea, button"));
+      const enters = event.type === "keydown" && field?.localName === "input"; // Enter submits its form
+      if (control || enters) {
+        const long = enters || names || control.type === "submit" || control.type === "image";
+        cause = { form: formOf(control ?? field), names, until: Date.now() + (long ? SENDING_MS : OTHER_MS) };
+      }
+      return true;
+    }
+    if (acting) return true;
+    if (!cause || Date.now() > cause.until) return false;
+    return cause.form ? cause.form === formOf(submits ? event.target : control) : cause.names;
+  };
   const controlNexts = (control) =>
     Boolean(control) && !controlSends(control) && labels(control).some((label) => NEXT.test(label));
   const pick = ({ label, value, file }) => ({
@@ -109,38 +144,61 @@
     lastNextAt = now;
     readFields().then((fields) => notify({ type: "applai-copilot-fields", fields }), () => {});
   };
-  const emitSend = () => {
+  // « Postuler » alone may only open the form: with no field in its form, or in no form on a page
+  // that asks for no file, it is no send.
+  const opensOnly = (control, fields) => {
+    if (!labels(control).flatMap((label) => label.match(SEND) ?? []).every((word) => OPENS.includes(word))) return false;
+    const form = formOf(control);
+    return form ? ![...form.elements].some((el) => el.matches("input, select, textarea") && !UNTYPED.includes(el.type))
+      : !fields.some((field) => field.file !== undefined);
+  };
+  const emitSend = (control) => {
     const now = Date.now();
     if (now - lastSendAt < 500) return;
     lastSendAt = now;
     const url = location.href, beforeText = (document.body?.innerText ?? "").replace(/\s+/g, " ");
     readFields().then(
-      (fields) => notify({ type: "applai-copilot-send", fields, readError: false, url, beforeText }),
+      (fields) => (lock.state === "locked" && opensOnly(control, fields)) || notify({ type: "applai-copilot-send", fields, readError: false, url, beforeText }),
       () => notify({ type: "applai-copilot-send", fields: null, readError: true, url, beforeText }),
     );
   };
   const guard = (event) => {
-    if (lock.state === "free") return;
+    if (lock.state === "free" || (event.type.startsWith("key") && event.key !== "Enter")) return;
+    const submits = event.type === "submit", control = submits ? event.submitter : controlOf(event);
+    if (lock.copilot) event.composedPath().forEach((node) => node.host && guardTrees(node.host));
+    const passes = (lock.copilot || lock.state === "reads") && byCandidate(event, control);
+    if (passes) lock.passed = event; // a fill under way lets it through too (fill.js)
     if (lock.state !== "reads") {
-      if (event.type.startsWith("key") && event.key !== "Enter") return;
-      const control = event.type === "submit" ? null : controlOf(event);
-      if (signsIn(event.type === "submit" ? event.target : control?.closest("form"))) return;
-      if (event.type === "submit" || (controlSends(control) && !opensForm(control))) {
+      const signs = signsIn(submits ? event.target : control?.closest("form"));
+      if (!passes && !signs && (submits || (controlSends(control) && !opensForm(control)))) {
         event.preventDefault();
         event.stopImmediatePropagation();
       }
-      return;
+      if (!passes || signs || opensForm(control)) return;
     }
-    if (event.type === "submit") {
-      if (controlNexts(event.submitter)) emitNext();
-      else if (controlSends(event.submitter) && Date.now() - lastNextAt >= 500) emitSend();
-      return;
-    }
-    if (event.type !== "click" && !(event.type === "keydown" && event.key === "Enter")) return;
-    const control = controlOf(event);
-    if (controlSends(control)) emitSend();
-    else if (controlNexts(control)) emitNext();
+    if (!submits && event.type !== "click" && event.type !== "keydown") return;
+    const sends = controlSends(control), nexts = controlNexts(control);
+    if (passes && (sends || nexts)) lock.left = (lock.left ?? 0) + 1; // the fill of this page stops (fill.js)
+    if (nexts) emitNext();
+    else if (sends && !(submits && Date.now() - lastNextAt < 500)) emitSend(control);
   };
+  // A submit in a shadow root is heard there only: each is guarded, one drawn later once the page
+  // changes, where the candidate's own clicks pass and only a script's submit is left to cancel.
+  const trees = new WeakSet(), watch = new MutationObserver((changes) =>
+    changes.forEach(({ addedNodes }) => addedNodes.forEach(guardTrees)));
+  const guardTrees = (node) => {
+    if (node.nodeType === Node.DOCUMENT_NODE) watch.observe(node, { childList: true, subtree: true });
+    for (const { shadowRoot: tree } of [node, ...(node.querySelectorAll?.("*") ?? [])]) {
+      if (!tree || trees.has(tree)) continue;
+      trees.add(tree);
+      tree.addEventListener("submit", guard, true);
+      watch.observe(tree, { childList: true, subtree: true });
+      guardTrees(tree);
+    }
+  };
+  lock.guardTrees = guardTrees; // run again, this script only asks (above)
+  // shortcut: a component defined after the page loaded changes no tree: heard from the first event in it.
+  window.addEventListener("load", () => { if (lock.copilot) guardTrees(document); });
   // The page is left: what the candidate typed is saved, never delaying the navigation.
   window.addEventListener("pagehide", () => {
     if (lock.state === "reads") readFields().then((fields) => notify({ type: "applai-copilot-saved", fields }), () => {});

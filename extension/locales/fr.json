@@ -57,6 +57,7 @@
   "panel.copilot": "copilote",
   "panel.own_page": "Ouvre l'onglet d'une candidature : ce panneau la suit.",
   "panel.answered": "applAI a répondu {status} : réessaie dans un instant.",
+  "panel.send_not_recorded": "applAI ne répond pas : ton envoi n'est pas enregistré. Relance-le : il l'enregistrera en une minute.",
   "panel.stopped": "applAI ne répond pas : relance-le, puis rouvre ce panneau.",
   "overview.filled": "{n} champs remplis",
   "overview.filled.one": "{n} champ rempli",

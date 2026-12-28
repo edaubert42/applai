@@ -57,6 +57,7 @@
   "panel.copilot": "copilot",
   "panel.own_page": "Open an application's tab: this panel follows it.",
   "panel.answered": "applAI answered {status}: try again in a moment.",
+  "panel.send_not_recorded": "applAI is not answering: your send is not recorded. Restart it: it will record it within a minute.",
   "panel.stopped": "applAI is not answering: restart it, then reopen this panel.",
   "overview.filled": "{n} fields filled",
   "overview.filled.one": "{n} field filled",

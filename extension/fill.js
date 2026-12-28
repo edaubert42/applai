@@ -1,22 +1,20 @@
-// The code fill the extension runs in a form's tab (chrome.scripting.executeScript, ADR 0019): it
-// carries out applAI's fill actions (applai.form.code_fields.FillAction) by field index in readForm's
-// order (forms.js, open false), and gives for each held, option_missing (the choice lacks the option:
-// left as it was) or not_held (read back, the field does not show the value). A field showing its
-// value is left untouched; one at the index without the action's label is the page changed: nothing
-// is typed. A country-code select planned by its code (+33) and country is chosen by the option
-// holding the code, else the country's name, none: not_held, and the phone (its dial) is typed
-// with the code. Text: native value setter, then input, change, blur; select: its option's value; dropdown
-// button: clicked, then its option; radio, checkbox: clicked; file input: a DataTransfer of the files
-// (files[value]: {name, type, base64}). Workday's month and year pair is one field, given MM/YYYY; its
-// search list (multiselect) gets each value typed, Enter pressed once if no list shows, and the row
-// written as the value clicked; not found, each of its alternatives in order, up to the first found.
-// An add-another section the actions name more blocks of than it shows gets its « Add » clicked until it
-// holds them. A one-page form's flat experience or education block that refuses its values gets the block
-// before it saved first, once: the button between them labelled to save or add (« Enregistrer »), never a
-// submit nor one holding « valider »; with none, nothing is clicked and the block is not_held. It never
-// clicks a control whose label holds a send or next word (lock.js's); while it runs, such a click and every
-// submit are cancelled (ADR 0003, 0011), and a fill started meanwhile waits for it. Chrome sends its source
-// alone, so everything it uses is inside it. Tested: extension-{fill,fill-workday,fill-blocks,shadow}.test.ts.
+// The code fill the extension runs in a form's tab (chrome.scripting.executeScript, ADR 0019): it carries out applAI's fill
+// actions (applai.form.code_fields.FillAction) by field index in readForm's order (forms.js, open false), and gives for each
+// held, option_missing (the choice lacks the option: left as it was) or not_held (read back, the field does not show the
+// value). A field showing its value is left untouched; one at the index without the action's label is the page changed:
+// nothing is typed. A country-code select planned by its code (+33) and country is chosen by the option holding the code,
+// else the country's name, none: not_held, and the phone (its dial) is typed with the code. Text: native value setter, then
+// input, change, blur; select: its option's value; dropdown button: clicked, then its option; radio, checkbox: clicked; file
+// input: a DataTransfer of the files (files[value]: {name, type, base64}). Workday's month and year pair is one field, given
+// MM/YYYY; its search list (multiselect) gets each value typed, Enter pressed once if no list shows, and the row written as
+// the value clicked; not found, each of its alternatives in order, up to the first found. An add-another section the actions
+// name more blocks of than it shows gets its « Add » clicked until it holds them. A one-page form's flat experience or
+// education block that refuses its values gets the block before it saved first, once: the button between them labelled to
+// save or add (« Enregistrer »), never a submit nor one holding « valider »; with none, nothing is clicked and the block is
+// not_held. It never clicks a control whose label holds a send or next word (lock.js's); while it runs, such a click and
+// every submit are cancelled (ADR 0003, 0011), but the candidate's own: their next or send ends it with null (ADR 0024), and
+// a fill started meanwhile waits for it. Chrome sends its source alone, so everything it uses is inside it. Tested:
+// extension-{fill,fill-workday,fill-blocks,shadow}.test.ts.
 export async function fillFields(root, actions, files) {
   root ??= document; // Chrome passes null for a root it cannot send
   [actions, files] = [actions ?? [], files ?? {}];
@@ -420,7 +418,7 @@ export async function fillFields(root, actions, files) {
   const cancel = (event) => {
     if (event.type === "click") event.composedPath().filter((n) => n.nodeType === 11).forEach(guardTree); // before it submits
     const control = event.type === "submit" ? null : event.composedPath().find((el) => el.matches?.(CONTROL)); // as lock.js's
-    if (event.type === "submit" || (control && blocked(control))) { event.preventDefault(); event.stopImmediatePropagation(); }
+    if (win.applaiSendLock?.passed !== event && (event.type === "submit" || (control && blocked(control)))) { event.preventDefault(); event.stopImmediatePropagation(); }
   };
   // A submit in a shadow root is heard there only: each is guarded, one drawn meanwhile once the page changes.
   const guarded = new Set(), watch = new win.MutationObserver(() => guardRoots());
@@ -439,6 +437,7 @@ export async function fillFields(root, actions, files) {
   guard.last = new Promise((resolve) => { done = resolve; });
   for (const type of ["submit", "click"]) win.addEventListener(type, cancel, true);
   FormProto.submit = () => {};
+  const page = win.applaiSendLock?.left, gone = () => win.applaiSendLock?.left !== page; // the candidate clicked next or send
   try {
     guardRoots();
     await before;
@@ -459,6 +458,7 @@ export async function fillFields(root, actions, files) {
     const fresh = (now, i) => lone(now, ids[i]);
     const drawn = (entry) => nodeOf(entry)?.isConnected !== false, blocks = flatOf(entries), saved = new Set(); // flat blocks, those saved
     for (const action of [...actions].sort((a, b) => (a.dial != null) - (b.dial != null))) {
+      if (gone()) return null;
       const select = action.dial == null ? null : actions.findIndex((a) => a.field === action.dial);
       const code = select !== null && results[select]?.result !== "held" ? actions[select]?.value?.[0] : null;
       const typed = code ? { ...action, value: `${code} ${action.value}` } : action;
@@ -490,7 +490,7 @@ export async function fillFields(root, actions, files) {
       if (results[i].result !== "not_held" || !entry || action.kind === "attach") continue;
       if (holds(entry, action, wantOf(entry, action))) results[i].result = "held";
     }
-    return results;
+    return gone() ? null : results; // null: what is left of the page they left is not reported
   } finally {
     done(), watch.disconnect();
     for (const type of ["submit", "click"]) win.removeEventListener(type, cancel, true);
