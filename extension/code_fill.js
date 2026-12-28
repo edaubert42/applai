@@ -279,32 +279,50 @@ async function openTabs(fetch, browser, wait, known) {
   return new Set(asked.map((one) => one.application_id));
 }
 
-// The offer's tab is posted before it goes to the form: refused, it stays on the offer for the next round.
+// The offer's tab is posted once its form loaded, where the form's draw wait starts; not posted, it goes
+// back to the offer for the next round.
 async function openTab(applicationId, url, fetch, browser, wait, known) {
-  let tab = null, offer = null;
+  let tab = null, offer = null, landed = url;
   try {
     const front = (await frontsAsked(browser)).get(applicationId); // read now: « Postuler » may come during the round
     tab = offer = await offerTab(applicationId, fetch, browser);
     tab ??= await openIn(front?.windowId, { url, active: false }, browser, Boolean(front));
     await groupTab(tab, browser);
-    if (!offer) await loaded(tab, browser, wait); // a read of a page still loading would find no form
+    if (offer) await toForm(offer, url, browser);
+    await loaded(tab, browser, wait); // a read of a page still loading would find no form
+    if (offer) landed = formShown(offer, url, (await browser.tabs.get(tab.id)).url);
     const posted = await send(fetch, browser, `/api/browser/code-fills/${applicationId}/tab`, { tab_id: tab.id });
     if (posted?.ok) {
       opened.set(applicationId, tab.id);
-      if (offer) await toForm(offer, url, browser, wait).catch(() => {}); // closed or still loading: the loop's reads tell
       startCodeFill(applicationId, tab.id, fetch, browser, wait, known);
       if (front) await showTab(applicationId, browser, known);
       return;
     }
-  } catch { /* not opened, closed meanwhile, or not loaded */ }
-  if (tab && !offer) await browser.tabs.remove(tab.id).catch(() => {}); // the candidate closed it already
+  } catch { /* not opened, closed or left meanwhile, or not loaded */ }
+  if (offer) await backToOffer(offer, landed, browser).catch(() => {});
+  else if (tab) await browser.tabs.remove(tab.id).catch(() => {}); // the candidate closed it already
 }
 
+const shows = (tab) => tab.pendingUrl || tab.url;
+
 // Its offer is kept for the panel and the extension's window, as at that window's click (popup.js).
-async function toForm({ id, page, title, company }, url, browser, wait) {
+async function toForm({ id, page, title, company }, url, browser) {
   await browser.storage.session.set({ [`copilot-tab:${id}`]: { url: page, card: { title, company }, title, company } }).catch(() => {});
+  if (shows(await browser.tabs.get(id)) !== page) throw new Error("left"); // while applAI answered
   await browser.tabs.update(id, { url });
-  await loaded({ id }, browser, wait);
+}
+
+// The URL the form loaded at; throws for another page of the offer's site, opened by the candidate meanwhile.
+function formShown({ page }, url, landed) {
+  const site = [new URL(page).hostname];
+  if (landed !== url && onLockHosts(landed, site) && !onLockHosts(url, site)) throw new Error("left");
+  return landed;
+}
+
+// Only while it still shows the form it was taken to: a page the candidate opened stays.
+async function backToOffer({ id, page }, form, browser) {
+  await browser.storage.session.remove(`copilot-tab:${id}`);
+  if (shows(await browser.tabs.get(id)) === form) await browser.tabs.update(id, { url: page });
 }
 
 // One round of openings at a time: an alarm and a wake together open one tab per application, and

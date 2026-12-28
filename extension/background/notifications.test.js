@@ -38,12 +38,14 @@ async function env(state = {}) {
     if (path === "/api/browser/code-fills") return Response.json(state.asked);
     if (path.startsWith("/api/browser/copilot?")) { // the application of the offer at a URL
       const at = new URL(url).searchParams.get("url").match(/jobs\/view\/(\d+)/)?.[1];
+      state.answering?.();
       if (state.copilot) return new Response(null, { status: state.copilot });
       return at ? Response.json({ application_id: Number(at), offer: { title: "Data engineer", company: "Pivoine Analytics" } }) : Response.json({ detail: "Aucune" }, { status: 404 });
     }
     if (path === "/api/browser/locks") return Response.json(state.locks ?? []);
     if (/locks\/\d+$/.test(path)) return Response.json({ status: state.lock });
     if (last === "tab") {
+      state.posting?.();
       if (state.tabStatus === 202) state.asked = state.asked.filter((asked) => asked.application_id !== Number(id));
       return Response.json({}, { status: state.tabStatus });
     }
@@ -276,11 +278,34 @@ test("applAI does not say whether the tab still shows the offer: nothing opens n
   }
 });
 
-test("the offer's tab closed as it goes to the form: applAI is told its tab is gone, and no second tab opens", async () => {
+test("the offer's tab closed as it goes to the form: nothing is posted, and the next round opens the form in a new tab", async () => {
   const fake = await postuler(), [[id]] = fake.tabs;
   Object.assign(fake.state, { asked: [ASKED(42)], moved: () => fake.tabs.delete(id) });
   await fake.minute();
-  assert.deepEqual([fake.urls(), fake.posts.at(-1)], [[], ["/api/browser/locks/42/failure", { tab_id: id }]]);
+  assert.deepEqual([fake.urls(), fake.tabsPosted()], [[], []]);
+  fake.state.moved = null;
+  await fake.minute();
+  assert.deepEqual([fake.urls(), fake.tabsPosted().length], [[[FORM(42), true, 3]], 1]);
+});
+
+test("the offer's tab is posted only once its form loaded: a slow form keeps its whole draw wait", async () => {
+  let load;
+  const fake = await postuler({ loading: new Promise((resolve) => { load = resolve; }) }), [[id, tab]] = fake.tabs;
+  fake.state.asked = [ASKED(42)];
+  await fake.minute();
+  assert.deepEqual([tab.url, fake.tabsPosted()], [FORM(42), []]);
+  load();
+  await fake.settle();
+  assert.deepEqual(fake.tabsPosted(), [["42", id]]);
+});
+
+test("a page the candidate opens while applAI answers, the form loads or the tab is refused is not replaced", async () => {
+  for (const [when, more] of [["answering", {}], ["moved", {}], ["posting", { tabStatus: 409 }]]) {
+    const fake = await postuler(), [[id, tab]] = fake.tabs;
+    Object.assign(fake.state, { asked: [ASKED(42)], ...more, [when]: () => { fake.state[when] = null; tab.url = PAGE(77); } });
+    await fake.minute();
+    assert.deepEqual([tab.url, fake.tabsPosted().length, fake.session[`copilot-tab:${id}`]], [PAGE(77), when === "posting" ? 1 : 0, undefined]);
+  }
 });
 
 test("an application copilot, the candidate or its end keeps from opening the offer: no page opens, as an older applAI that gives none", async () => {

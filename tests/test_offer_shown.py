@@ -85,6 +85,10 @@ def test_an_offer_with_no_triage_card_gives_its_title_and_company_only(
         ({"form_url_error": "linkedin_no_link"}, "opening"),  # Easy Apply, on the offer's page
         ({"form_url": "https://jobs.lever.co/pivoine/1/apply", "tab_asked_at": None}, "prepared"),
         ({"state": "drafted"}, "prepared"),
+        ({"form_agent_error": "timeout", "tab_asked_at": None}, "looked_for"),
+        ({"form_url_error": "x", "tab_asked_at": None, "form_agent_error": "x"}, "failed"),
+        ({"state": "form_captured", "draft_error": "timeout"}, "failed"),
+        ({"state": "drafted", "fill_error": "timeout"}, "failed"),
     ],
 )
 def test_where_its_form_stands(

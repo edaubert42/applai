@@ -25,7 +25,7 @@ from applai.watch import mail
 
 NO_APPLICATION = "applAI n'a pas de candidature pour cette offre."
 type ReviewState = Literal["running", "done", "failed"]
-type FormState = Literal["looked_for", "not_found", "closed", "opening", "prepared"]
+type FormState = Literal["looked_for", "not_found", "closed", "opening", "prepared", "failed"]
 
 
 class File(BaseModel):
@@ -133,10 +133,12 @@ def _offer(session: Session, application: Application, offer: Offer) -> OfferSho
 def _form(application: Application, offer: Offer) -> FormState:
     """Where the form of an untaken application stands: its URL looked for, not found (the
     candidate pastes it), or not coming, the site having closed the offer; else its tab asked for
-    (applai.apply.copilot_tab), or prepared: with no tab asked, the agents read and fill it."""
+    (applai.apply.copilot_tab), or prepared: with no tab asked, the agents read and fill it,
+    failed once a step of theirs did."""
     error, asked = application.form_url_error, application.tab_asked_at is not None
+    otherwise: FormState = "failed" if _failed(application) else "prepared"
     if application.state != ApplicationState.CREATED:
-        return "prepared"
+        return otherwise
     if application.form_url is None and error != LINKEDIN_NO_LINK:  # LinkedIn's: Easy Apply
         if offer.closed_at is not None:
             return "closed"
@@ -144,7 +146,7 @@ def _form(application: Application, offer: Offer) -> FormState:
             return "looked_for"
         if asked:
             return "not_found"
-    return "opening" if asked else "prepared"
+    return "opening" if asked else otherwise
 
 
 def _together(plan: list[dict[str, Any]]) -> bool:

@@ -9,6 +9,7 @@ const LINES = { // by the offer's form; the second: whether applAI is where to g
   not_found: ["applAI n'a pas trouvé le formulaire : colle son adresse dans applAI.", true],
   closed: ["Le site a fermé cette offre : aucun formulaire ne s'ouvre."],
   prepared: ["applAI prépare cette candidature : suis-la dans applAI.", true],
+  failed: ["applAI n'a pas pu préparer cette candidature : ouvre applAI pour voir pourquoi.", true],
 };
 
 export function offerNodes(status) {
