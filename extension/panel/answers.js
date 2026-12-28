@@ -15,6 +15,8 @@
 // to attach the letter's new PDF, no loop is woken and what the page holds is never said replaced.
 import { readForm } from "../forms.js";
 import { button, h, head, segmented } from "../popup.js";
+import { isOne, lookup, t } from "../texts.js";
+import { refusalOf } from "./lock.js";
 import { markSlot } from "./page.js";
 
 const START = "applai-code-fill"; // code_fill.js's start of a loop
@@ -30,13 +32,8 @@ export const putBy = ({ by_code: byCode, state, filling_again: again, by_hand: b
   if (!again && (state !== "answers_checked" || byHand)) return "candidate";
   return failed ? "stopped" : "agent";
 };
-const PUT = { applai: "applAI la met dans la page.", agent: "applAI la met dans la page.", candidate: "copie-la dans la page.",
-  stopped: "elle ira dans la page quand tu relanceras le remplissage dans applAI." };
-const REPLACE = "Lettre ajustée : remplace-la dans la page avec « Joindre ici ».";
-const REFILL = "Lettre ajustée : sa case prend aussi le CV, ne la remplace pas seule. Relance le remplissage dans applAI : il y met les deux.";
-const WHOLE = "Retour sur toute la lettre (facultatif)"; // the box of a letter shown as cards
-const ASK = "Écris ce que tu veux changer";
-const QUICK = { question: ["Plus court", "Plus concret", "Plus personnel"], cover_letter: ["Plus court", "Plus concret", "Moins formel"] }; // remarks one click posts
+// The remarks one click posts, as their buttons read.
+const quickOf = (kind) => [t("answers.quick.shorter"), t("answers.quick.concrete"), t(kind === "cover_letter" ? "answers.quick.less_formal" : "answers.quick.personal")];
 const paragraphsOf = (text) => text.split(/\n\s*\n/).map((part) => part.trim()).filter(Boolean);
 const ICONS = { // inline, 16 px
   copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/>',
@@ -48,7 +45,7 @@ const iconButton = (name, label, onclick, kind) => {
   icon.innerHTML = `<svg data-icon="${name}" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
   return icon;
 };
-export const copyButton = (copied, onclick) => iconButton(copied ? "check" : "copy", "Copier", onclick, "copy");
+export const copyButton = (copied, onclick) => iconButton(copied ? "check" : "copy", t("answers.copy"), onclick, "copy");
 
 let watching = null; // the one « selectionchange » listener: a panel opened again takes the place of the last
 let focusing = null; // the one « focus » listener, likewise
@@ -59,7 +56,7 @@ let focusing = null; // the one « focus » listener, likewise
 // picks an answer and reader() is what opens the letter on its PDF, none with no letter to pick;
 // refresh() reads the draft again, false when applAI does not answer, or takes the one given (question.js).
 export function answersSection({ applicationId: id, tabId, call, redraw, current: status, preview, join, renewed, first, back }) {
-  const box = h("textarea", { rows: 3, placeholder: "Demande un changement…", "aria-label": "Ce que tu veux changer" }), keep = h("input", { type: "checkbox" });
+  const box = h("textarea", { rows: 3, placeholder: t("answers.change.placeholder"), "aria-label": t("answers.change.label") }), keep = h("input", { type: "checkbox" });
   const only = h("input", { type: "checkbox" }), scope = h("label", { class: "keep" }); // scope: empty until a passage is selected
   let draft = first, picked = null, message = "", hand = null, again = null, running = false, passage = null, versions = null, current = null;
   let reading = false; // the letter's PDF shown, not its paragraphs
@@ -99,7 +96,7 @@ export function answersSection({ applicationId: id, tabId, call, redraw, current
     const answer = draft.answers.find((a) => a.id === picked), text = answer && covered(range, shownOf(answer));
     if (!text) return;
     [passage, only.checked] = [text, true];
-    scope.replaceChildren(only, "Seulement ce passage");
+    scope.replaceChildren(only, t("answers.passage"));
   };
   const forget = () => { passage = null; scope.replaceChildren(); ticked.clear(); notes.clear(); };
   if (watching) document.removeEventListener("selectionchange", watching);
@@ -121,12 +118,12 @@ export function answersSection({ applicationId: id, tabId, call, redraw, current
       copied = true;
       timer = setTimeout(() => { copied = false; redraw(); }, 1500);
     } catch {
-      [copied, message] = [false, "Chrome a refusé la copie"];
+      [copied, message] = [false, t("answers.copy_refused")];
     }
     redraw();
   };
   const card = (text, n) => {
-    if (!notes.has(n)) notes.set(n, h("textarea", { rows: 2, placeholder: "Demande un changement…", "aria-label": `Remarque sur le § ${n + 1}` }));
+    if (!notes.has(n)) notes.set(n, h("textarea", { rows: 2, placeholder: t("answers.change.placeholder"), "aria-label": t("answers.remark", { n: n + 1 }) }));
     return h("div", { class: ticked.has(n) ? "card ticked" : "card" },
       h("label", { class: "tick" }, `§ ${n + 1}`, h("input", { type: "checkbox", checked: ticked.has(n), onchange: (event) => { ticked[event.target.checked ? "add" : "delete"](n); redraw(); } })),
       h("p", {}, text), ticked.has(n) && notes.get(n));
@@ -142,14 +139,14 @@ export function answersSection({ applicationId: id, tabId, call, redraw, current
     }
     return () => {
       const by = putBy(status()), done = status().by_code === false && status().fill_count > fills;
-      return done || (file && by === "candidate") ? "" : `${said} : ${PUT[by]}`;
+      return done || (file && by === "candidate") ? "" : t("answers.said", { said, put: lookup(`answers.put.${by}`) ?? by });
     };
   };
   const told = () => { // the message, one of adjusted's as the status is now
     const text = typeof message === "function" ? message() : message;
     return text && h("p", { class: "note" }, text);
   };
-  const replacing = (stale) => stale && putBy(status()) === "candidate" && h("p", { class: "note" }, status().letter_with_cv ? REFILL : REPLACE);
+  const replacing = (stale) => stale && putBy(status()) === "candidate" && h("p", { class: "note" }, t(status().letter_with_cv ? "answers.letter.refill" : "answers.letter.replace"));
   const toReplace = (answer) => {
     const { again: attach, note, stale } = filed(answer) && putBy(status()) === "candidate" ? join("cover_letter") : {};
     return [replacing(stale), stale && !status().letter_with_cv && h("div", { class: "actions" }, attach), note];
@@ -157,31 +154,34 @@ export function answersSection({ applicationId: id, tabId, call, redraw, current
   const cardsOf = (answer) => answer.kind === "cover_letter" && paragraphsOf(shownOf(answer)).length > 1;
   const asking = (answer) => {
     const parts = paragraphsOf(shownOf(answer)), cards = cardsOf(answer), chosen = [...ticked].sort((a, b) => a - b);
-    const named = chosen.map((n) => `§ ${n + 1}`), label = chosen.length ? `Réécrire ${[named.slice(0, -1).join(", "), named.at(-1)].filter(Boolean).join(" et ")}` : "Réécrire toute la lettre";
-    box.setAttribute("aria-label", cards ? WHOLE : "Ce que tu veux changer");
-    const variants = !running && button("3 variantes", () => ask(answer));
-    const quick = running ? h("p", { class: "note" }, "Rédaction en cours…")
-      : h("div", { class: "actions quick" }, QUICK[answer.kind].map((text) => button(text, () => guarded(answer, () => rewrite(answer, text)))));
+    const named = chosen.map((n) => `§ ${n + 1}`), last = named.pop(), whole = t("answers.whole"); // whole: the box of a letter shown as cards
+    const list = named.length ? t("answers.and", { first: named.join(", "), last }) : last;
+    const label = list ? t("answers.rewrite", { list }) : t("answers.rewrite_all");
+    box.setAttribute("aria-label", cards ? whole : t("answers.change.label"));
+    const variants = !running && button(t("answers.variants"), () => ask(answer));
+    const quick = running ? h("p", { class: "note" }, t("answers.drafting"))
+      : h("div", { class: "actions quick" }, quickOf(answer.kind).map((text) => button(text, () => guarded(answer, () => rewrite(answer, text)))));
+    const length = shownOf(answer).length;
     return h("div", { class: "ask" },
     (current = h("div", { class: cards ? "current" : "current box" }, cards ? parts.map(card) : parts.map((text) => h("p", {}, text)))),
-    h("p", { class: "note meta" }, h("span", {}, `${shownOf(answer).length} caractères · ${parts.length} paragraphe${parts.length > 1 ? "s" : ""}`),
-      onPage !== null && (same(onPage, shownOf(answer)) ? h("span", { class: "same" }, "Identique à la page") : h("span", {}, "Modifiée dans la page"))),
+    h("p", { class: "note meta" }, h("span", {}, `${t(isOne(length) ? "answers.characters.one" : "answers.characters", { n: length })} · ${t(isOne(parts.length) ? "answers.paragraphs.one" : "answers.paragraphs", { n: parts.length })}`),
+      onPage !== null && (same(onPage, shownOf(answer)) ? h("span", { class: "same" }, t("answers.same")) : h("span", {}, t("overview.answer.edited")))),
     !cards && h("div", { class: "actions" }, copyButton(copied, () => copy(answer)), variants),
     !cards && quick,
     scope,
-    cards ? h("label", {}, WHOLE, box) : h("div", { class: "send" }, box, !running && iconButton("send", "Ajuster", () => adjust(answer), "start")),
-    cards ? quick : h("p", { class: "note hint" }, "Surligne un passage au-dessus pour ne changer que lui."),
-    h("label", { class: "keep" }, keep, "Retenir pour la suite"),
+    cards ? h("label", {}, whole, box) : h("div", { class: "send" }, box, !running && iconButton("send", t("answers.adjust"), () => adjust(answer), "start")),
+    cards ? quick : h("p", { class: "note hint" }, t("answers.hint")),
+    h("label", { class: "keep" }, keep, t("answers.keep")),
     cards && !running && button(label, () => adjustCards(answer, chosen), "start"),
     cards && variants,
-    hand !== null && h("div", { class: "block warn" }, h("strong", {}, "Tu as modifié ce champ dans la page"),
-      h("p", {}, "Dans la page :"), h("p", { class: "text" }, hand), h("p", {}, "Rédigé par applAI :"), h("p", { class: "text" }, shownOf(answer)),
-      h("p", {}, "« Remplacer » remplace le texte de la page par celui d'applAI, ajusté ou choisi."),
-      h("div", { class: "actions" }, button("Remplacer", () => again()))),
+    hand !== null && h("div", { class: "block warn" }, h("strong", {}, t("answers.hand.title")),
+      h("p", {}, t("answers.hand.page")), h("p", { class: "text" }, hand), h("p", {}, t("answers.hand.applai")), h("p", { class: "text" }, shownOf(answer)),
+      h("p", {}, t("answers.hand.help")),
+      h("div", { class: "actions" }, button(t("answers.hand.replace"), () => again()))),
     versions && h("div", { class: "variants" }, versions.map((version, n) => h("div", { class: "block" },
       h("p", { class: "text" }, version.text), version.warnings.map((warning) => h("p", { class: "note" }, warning)),
-      h("div", { class: "actions" }, button("Choisir", () => choose(answer, n), "start")))),
-      h("div", { class: "actions" }, button("Garder l'actuelle", () => { versions = null; redraw(); }))),
+      h("div", { class: "actions" }, button(t("answers.choose"), () => choose(answer, n), "start")))),
+      h("div", { class: "actions" }, button(t("answers.keep_current"), () => { versions = null; redraw(); }))),
     toReplace(answer),
     told());
   };
@@ -189,11 +189,11 @@ export function answersSection({ applicationId: id, tabId, call, redraw, current
     const answer = draft.answers.find((a) => a.id === picked);
     if (!answer) return [];
     const copying = copyButton(copied, () => copy(answer));
-    const sides = filed(answer) && segmented("letter", [["pdf", "Aperçu"], ["text", "Paragraphes"]], reading ? "pdf" : "text", (side) => read(side === "pdf"));
+    const sides = filed(answer) && segmented("letter", [["pdf", t("files.preview")], ["text", t("answers.side.text")]], reading ? "pdf" : "text", (side) => read(side === "pdf"));
     if (!sides || !reading) return [head(answer.label, leave, cardsOf(answer) && copying), sides, asking(answer)];
     const { again: attach, note, stale } = join("cover_letter");
     return [head(answer.label, leave), sides, ...preview.nodes("cover_letter"), replacing(stale),
-      h("div", { class: "actions" }, preview.link("cover_letter"), copying, button("Ajuster", () => read(false)), attach), note, told()];
+      h("div", { class: "actions" }, preview.link("cover_letter"), copying, button(t("answers.adjust"), () => read(false)), attach), note, told()];
   };
   const read = (pdf) => {
     reading = pdf;
@@ -231,14 +231,14 @@ export function answersSection({ applicationId: id, tabId, call, redraw, current
   };
   const adjust = (answer) => {
     if (box.value.trim()) return guarded(answer, () => rewrite(answer));
-    message = ASK;
+    message = t("answers.write");
     redraw();
   };
   const adjustCards = (answer, chosen) => { // each ticked paragraph needs its remark; none ticked, the whole text does
     const blank = chosen.find((n) => !notes.get(n)?.value.trim());
-    if (blank !== undefined) message = `${ASK} au § ${blank + 1}`;
+    if (blank !== undefined) message = t("answers.write_at", { n: blank + 1 });
     else if (chosen.length || box.value.trim()) return guarded(answer, () => rewrite(answer, null, chosen));
-    else message = ASK;
+    else message = t("answers.write");
     redraw();
   };
   // One call to applAI: its reply to done, else its message; the loop (code_fill.js) is woken when the page gets a text.
@@ -251,21 +251,21 @@ export function answersSection({ applicationId: id, tabId, call, redraw, current
         done(answered.data);
         edits++;
         if (wake && putBy(status()) === "applai") chrome.runtime.sendMessage({ type: START, applicationId: id, tabId }).catch(() => {});
-      } else message = typeof answered.data?.detail === "string" ? answered.data.detail : `applAI a refusé (${answered.status}).`;
+      } else message = refusalOf(answered);
     } catch {
       message = down;
     }
     running = false;
     redraw();
   };
-  const unchanged = "applAI ne répond pas : rien n'a changé dans la page.";
+  const unchanged = t("answers.unchanged");
   const rewrite = (answer, quick = null, chosen = []) => { // a quick remark leaves the box as it is
     const text = quick ?? box.value.trim(), part = only.checked && passage !== null && shownOf(answer).includes(passage);
     const remarks = chosen.length
       ? chosen.map((n) => ({ answer_id: answer.id, passage: paragraphsOf(shownOf(answer))[n], text: notes.get(n).value.trim(), keep: keep.checked, only_passage: !text }))
       : [{ answer_id: answer.id, passage: part ? passage : shownOf(answer), text, keep: keep.checked, only_passage: part }];
     return post(`/api/applications/${id}/rewrite`, chosen.length && text ? { remarks, instruction: text } : { remarks }, (data) => {
-      [draft, message] = [data, adjusted(answer, "Réponse ajustée")];
+      [draft, message] = [data, adjusted(answer, t("answers.adjusted"))];
       if (quick === null) box.value = "";
       forget();
     }, true, unchanged);
@@ -276,7 +276,7 @@ export function answersSection({ applicationId: id, tabId, call, redraw, current
     return post(`/api/applications/${id}/answers/${answer.id}/variants`, instruction ? { instruction } : {}, (data) => { versions = data; }, false, unchanged);
   };
   const choose = (answer, n) => guarded(answer, () => post(`/api/applications/${id}/answers/${answer.id}/variants/${n}`, {}, (data) => {
-    [draft, versions, box.value, message] = [data, null, "", adjusted(answer, "Variante choisie")];
+    [draft, versions, box.value, message] = [data, null, "", adjusted(answer, t("answers.chosen"))];
     forget();
   }, true, unchanged));
   // The draft read again, unless the candidate changed an answer since it began.
