@@ -17,13 +17,19 @@ import { answersSection } from "./panel/answers.js";
 import { cvSection } from "./panel/cv.js";
 import { filesSection } from "./panel/files.js";
 import { infosSection } from "./panel/infos.js";
-import { ENDED, entryOf, lockSection, NONE, sendSection } from "./panel/lock.js";
+import { ENDED, entryOf, lockSection, NONE, sendSection, sentence } from "./panel/lock.js";
 import { overviewSection } from "./panel/overview.js";
 import { previewSection } from "./panel/preview.js";
 import { questionSection } from "./panel/question.js";
+import { readLanguage, t } from "./texts.js";
 
 const POLL_MS = 2000;
 const pause = () => new Promise((resolve) => setTimeout(resolve, POLL_MS));
+// The page's own words, set as a view is drawn, so the panel never shows two languages.
+const dress = () => {
+  document.documentElement.lang = t("lang");
+  document.querySelector("header .state")?.replaceChildren(h("i", { class: "dot" }), t("panel.copilot"));
+};
 
 // The active tab's copilot application, its answers and files; else, in a tab locked by an agent's,
 // whether its send is and why (lock.js); else that there is none. The menu's click on a box of that
@@ -38,6 +44,7 @@ export async function openPanel(view, given = null) {
   const wait = (value) => { if (current()) awaited = value; }; // an earlier opening leaves the last one's
   const show = (...nodes) => {
     if (mine !== latest) return;
+    dress();
     const next = nodes.flat().filter(Boolean);
     // A node drawn again stays in the page: taken out and back, a box loses its focus and a PDF loads again.
     for (const node of [...view.childNodes]) if (!next.includes(node)) node.remove();
@@ -49,8 +56,9 @@ export async function openPanel(view, given = null) {
   };
   const say = (text) => show(h("p", { class: "note" }, text));
   try {
+    await readLanguage();
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    if (tab?.url?.startsWith(`${APPLAI}/`)) return say("Ouvre l'onglet d'une candidature : ce panneau la suit.");
+    if (tab?.url?.startsWith(`${APPLAI}/`)) return say(t("panel.own_page"));
     const stored = (await chrome.storage.session.get(QUESTION))[QUESTION];
     const ask = given ?? (stored?.tabId === tab?.id ? stored : null);
     if (ask) await chrome.storage.session.remove(QUESTION);
@@ -59,7 +67,7 @@ export async function openPanel(view, given = null) {
     // The page the filler took the tab to is no longer the offer: the window's click kept which one it was.
     const kept = (await chrome.storage.session.get(key))[key];
     const url = kept?.url ?? tab?.url ?? "", entry = await entryOf(tab?.id);
-    const refused = (code) => say(`applAI a répondu ${code} : réessaie dans un instant.`);
+    const refused = (code) => say(t("panel.answered", { status: code }));
     let path = statusPath(url, kept?.card), status = null;
     if (/^https?:\/\//.test(url) && (!entry || entry.copilot)) {
       const found = await call(path);
@@ -72,7 +80,7 @@ export async function openPanel(view, given = null) {
       const now = await lock.read();
       if (!current()) return;
       if (now?.refused) return refused(now.refused);
-      if (!now) return say(NONE);
+      if (!now) return say(sentence(NONE));
       if (now.line) {
         lock.draw(now);
         relocked = lock.refresh;
@@ -80,7 +88,7 @@ export async function openPanel(view, given = null) {
       }
       [path, status] = [now.path, now.status];
     }
-    if (!status || status.state in ENDED) return say(ENDED[status?.state] ?? NONE);
+    if (!status || status.state in ENDED) return say(sentence(ENDED[status?.state] ?? NONE));
     wait(null);
     const draft = await call(`/api/applications/${status.application_id}/draft`);
     if (!draft.ok) return refused(draft.status);
@@ -102,7 +110,7 @@ export async function openPanel(view, given = null) {
     };
     watch();
   } catch {
-    say("applAI ne répond pas : relance-le, puis rouvre ce panneau.");
+    say(t("panel.stopped"));
   }
 }
 

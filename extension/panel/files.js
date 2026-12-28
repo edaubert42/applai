@@ -4,18 +4,11 @@
 // file slot picked among those readForm lists (the only one by default), with no download. It posts
 // nothing to applAI and sends nothing (ADR 0003).
 import { button, h } from "../popup.js";
+import { lookup, t } from "../texts.js";
 import { putBy } from "./answers.js";
 import { markSlot } from "./page.js";
 
 const ATTACH = "applai-attach"; // code_fill.js's attach of one file, answered when the page has it
-const ATTACHED = {
-  attached: "Joint.",
-  refused: "Pas maintenant : applAI remplit cet onglet, ou ce n'est plus celui de la candidature.",
-  file_not_served: "Pas joint : fichier indisponible.",
-  not_held: "La page n'a pas pris le fichier : choisis l'emplacement de nouveau.",
-};
-// Where an agent put the CV and the letter in one field: one attached alone would take the other out.
-const ALONE = "Pas joint : cette case prend le CV et la lettre, « Joindre ici » n'y laisserait que l'un des deux. Relance le remplissage dans applAI : il y met les deux.";
 
 // What it shows (applicationId, tabId, redraw: the panel's draw, current: the status read last,
 // page(): the page's fields as last read and reread() reads them again (overview.js), preview: links a
@@ -47,28 +40,28 @@ export function filesSection({ applicationId: id, tabId, redraw, current, page, 
   // A page with no slot left: the site took what the fill attached.
   const joined = (f) => page() !== null && !old(f.slot) && Boolean(holding(f) || (!slots().length && f.attached && current().state === "filled"));
   const kind = (f) => {
-    const name = f.slot !== "cv" ? "Lettre" : f.warning ? "CV non adapté" : "CV";
+    const name = f.slot !== "cv" ? t("files.letter") : f.warning ? t("files.cv_untailored") : "CV";
     if (!page()) return name;
-    if (joined(f)) return `${name} · joint`;
-    if (old(f.slot) && holding(f)) return `${name} · ancienne version dans la page`;
-    if (!f.attached) return `${name} · non joint, le site garde le sien`;
-    return `${name} · ${slots().length ? "pas dans la page" : "aucun emplacement dans la page"}`;
+    if (joined(f)) return t("files.kind.joined", { name });
+    if (old(f.slot) && holding(f)) return t("files.kind.old", { name });
+    if (!f.attached) return t("files.kind.kept", { name });
+    return t(slots().length ? "files.kind.out" : "files.kind.no_slot", { name });
   };
   const mark = (index) => chrome.scripting.executeScript({ target: { tabId }, func: markSlot, args: [null, index, true] }).catch(() => {});
   const rowOf = (f) => {
     const view = viewOf(f.slot), name = view ? button(f.name, view, "open") : f.name;
     return h("li", { class: "file" }, h("span", { class: "pdf" }, "PDF"),
       h("div", {}, h("div", { class: "name", title: f.name }, name), h("div", { class: "kind" }, kind(f))),
-      joined(f) ? (view ? button("Aperçu", view) : preview.link(f.slot)) : button("Joindre ici", () => attach(f)),
+      joined(f) ? (view ? button(t("files.preview"), view) : preview.link(f.slot)) : button(t("files.join"), () => attach(f)),
       notes[f.slot] && h("p", { class: "note" }, notes[f.slot]));
   };
   const nodes = () => {
     const status = current(), all = slots();
     return [
-      h("h2", {}, "Fichiers"),
-      status.files.length ? h("ul", { class: "files" }, status.files.map(rowOf)) : !status.cv_error && h("p", { class: "note" }, "Les fichiers ne sont pas encore prêts."),
-      status.cv_error && h("p", { class: "note" }, `CV : ${status.cv_error}`),
-      all.length > 1 && !status.files.every(joined) && h("div", { class: "slots" }, h("p", { class: "note" }, "Emplacement dans la page"),
+      h("h2", {}, t("files.title")),
+      status.files.length ? h("ul", { class: "files" }, status.files.map(rowOf)) : !status.cv_error && h("p", { class: "note" }, t("files.not_ready")),
+      status.cv_error && h("p", { class: "note" }, t("files.cv_error", { error: status.cv_error })),
+      all.length > 1 && !status.files.every(joined) && h("div", { class: "slots" }, h("p", { class: "note" }, t("files.slot")),
         all.map((s) => button(s.label, () => useSlot(s), s === slotOf(all) ? "answer picked" : "answer"))),
     ];
   };
@@ -88,19 +81,20 @@ export function filesSection({ applicationId: id, tabId, redraw, current, page, 
   };
   // « Joindre ici »: the worker puts the file, under its name, in the slot picked; it posts nothing to applAI.
   const join = async (f) => {
-    notes = together() ? { [f.slot]: putBy(current()) === "agent" ? ATTACHED.refused : ALONE } : {};
+    // Where an agent put the CV and the letter in one field: one attached alone would take the other out.
+    notes = together() ? { [f.slot]: t(putBy(current()) === "agent" ? "files.attach.refused" : "files.attach.alone") } : {};
     redraw();
     if (together()) return;
     await readSlots();
     const slot = holding(f) ?? slotOf(slots()); // the one that holds it, before the one picked
-    if (!slot) notes[f.slot] = slots().length ? "Choisis un emplacement" : "Aucun emplacement de fichier dans la page";
+    if (!slot) notes[f.slot] = t(slots().length ? "files.pick_slot" : "files.no_slot");
     else {
       const sent = { type: ATTACH, applicationId: id, tabId, slot: f.slot, index: slot.index, label: slot.label };
       const before = renewed.get(f.slot);
       const reply = await chrome.runtime.sendMessage(sent).catch(() => null);
       const overtaken = renewed.get(f.slot) !== before; // rendered again meanwhile: the page may hold the old one
       if (reply === "attached" && !overtaken) await renew(f.slot, false);
-      if (reply !== "attached" || !overtaken) notes[f.slot] = ATTACHED[reply] ?? "applAI ne répond pas : rien n'a été joint.";
+      if (reply !== "attached" || !overtaken) notes[f.slot] = lookup(`files.attach.${reply}`) ?? t("files.attach.no_answer");
       await reread();
     }
     redraw();
@@ -122,7 +116,7 @@ export function filesSection({ applicationId: id, tabId, redraw, current, page, 
   };
   const own = (name) => {
     const f = current().files.find((one) => one.slot === name);
-    return { again: f && button("Joindre ici", () => attach(f)), stale: old(name), alone: together(), note: notes[name] && h("p", { class: "note" }, notes[name]) };
+    return { again: f && button(t("files.join"), () => attach(f)), stale: old(name), alone: together(), note: notes[name] && h("p", { class: "note" }, notes[name]) };
   };
   const markNew = (slot) => { // a file the candidate attaches again, when they want to
     delete notes[slot];

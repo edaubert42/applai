@@ -4,32 +4,22 @@
 // module's helpers) as an application starts and on « Ouvrir le panneau »; on an agent's tab it says
 // what the panel says of its send. It only reads and starts: it sends nothing (ADR 0003).
 import { readHtml } from "./forms.js";
-import { entryOf, lockSection, NONE } from "./panel/lock.js";
+import { entryOf, lockSection, NONE, sentence } from "./panel/lock.js";
+import { lookup, readLanguage, t } from "./texts.js";
 
 export const APPLAI = "http://127.0.0.1:8000"; // applai serve's address
 const POLL_MS = 2000;
 const LANGUAGES = { fr: "Français", en: "English" };
 const IN = { fr: "en français", en: "en anglais" };
 const PHOTOS = { auto: "Auto", with: "Avec", without: "Sans" };
-const WORK_MODES = { remote: "Télétravail", hybrid: "Hybride", onsite: "Sur place" };
 const STEPS = ["Lecture du formulaire", "Rédaction", "Remplissage", "Prêt : vérifie et envoie"];
 const FAILURES = { read: "La lecture du formulaire a échoué", draft: "La rédaction a échoué", fill: "Le remplissage a échoué" };
 const TAB_CLOSED = "fill_lock_failed"; // the fill's error once the form's tab is gone
 const ORDER = ["created", "form_captured", "drafted", "answers_checked"]; // then filled and what follows
-// The problems Review's code finds, as the app words them (frontend/src/locales/fr.json, message.*).
-const CODES = {
-  required_empty: "Champ obligatoire vide.",
-  letter_missing: "Lettre de motivation manquante.",
-  cv_missing: "CV manquant.",
-  cv_title_not_tailored: "La ligne de titre du CV joint n'est pas adaptée à l'offre.",
-  gender_marker: "Le texte porte la marque de genre de l'offre (H/F, (e)…).",
-  cv_not_this_application: "Le CV sélectionné n'est pas celui de cette candidature.",
-  unfilled: "Champ non rempli.",
-  site_entry_error: "Une entrée ouverte par le site est en erreur.",
-};
+// A code of Review's code, as the app words it (frontend/src/locales, message.*); else its own words.
 const worded = (message) => {
   const [code, page] = message.split(":");
-  return code === "unread_field" && page ? `page ${page} : champ non lu, à remplir dans l'onglet` : CODES[message] ?? message;
+  return code === "unread_field" && page ? t("message.unread_field", { detail: page }) : lookup(`message.${message}`) ?? message;
 };
 
 const view = document.getElementById("view");
@@ -47,13 +37,13 @@ export function h(tag, attrs = {}, ...children) {
 }
 
 export const button = (label, onclick, kind = "ghost") => h("button", { class: kind, type: "button", onclick }, label); // the side panel's
-export const head = (title, back, ...more) => h("div", { class: "head" }, button("‹ Tout", back, "back"), h("h2", {}, title), ...more); // the top of its screens but the overview
+export const head = (title, back, ...more) => h("div", { class: "head" }, button(t("head.back"), back, "back"), h("h2", {}, title), ...more); // the top of its screens but the overview
 
 // Review's problems, blocking ones first, as copilot's status sorts them.
-export const problemList = (problems) => h("ul", {}, problems.map((p) => h("li", { class: p.severity }, `${p.field} : ${worded(p.message)}`)));
+export const problemList = (problems) => h("ul", {}, problems.map((p) => h("li", { class: p.severity }, t("problem.line", { field: p.field, message: worded(p.message) }))));
 // A send click applAI saw no confirmation of; sent: « Je l'ai envoyée », false while it is posted.
-export const unconfirmed = (status, sent) => h("div", { class: "block warn unconfirmed" }, h("strong", {}, "Envoi non confirmé"), h("p", {}, "applAI n'a pas vu la confirmation de l'envoi."),
-  status.send_read_error && h("p", {}, "Tes corrections n'ont pas été lues."), h("div", { class: "actions" }, sent && button("Je l'ai envoyée", sent)));
+export const unconfirmed = (status, sent) => h("div", { class: "block warn unconfirmed" }, h("strong", {}, t("unconfirmed.title")), h("p", {}, t("unconfirmed.message")),
+  status.send_read_error && h("p", {}, t("unconfirmed.not_read")), h("div", { class: "actions" }, sent && button(t("unconfirmed.sent"), sent)));
 
 export async function call(path, body, method = body === undefined ? "GET" : "POST") {
   const headers = { "X-ApplAI-Extension": chrome.runtime.getManifest().version };
@@ -74,6 +64,7 @@ export const statusPath = (url, { title, company } = {}) => `/api/browser/copilo
 const previewOf = (tab) => call("/api/browser/copilot/preview", { url: tab.url, html: tab.html, title: tab.title, company: tab.company });
 
 async function main() {
+  await readLanguage();
   try {
     await open();
   } catch {
@@ -108,9 +99,9 @@ async function open() {
 async function locked(tab) {
   const now = await lockSection({ tabId: tab.id }).read();
   lamp(true);
-  if (!now) return say(NONE);
+  if (!now) return say(sentence(NONE));
   if (now.refused) return answered(now.refused);
-  if (now.line) return show(offerCard(now.card), h("p", { class: "note lock" }, now.line.text));
+  if (now.line) return show(offerCard(now.card), h("p", { class: "note lock" }, sentence(now.line.key)));
   progress({ ...tab, url: now.url, title: now.card.title, company: now.card.company }, now.card, now.status);
 }
 
@@ -157,7 +148,7 @@ async function pageOf(tabId) {
   }
 }
 
-export const tags = ({ location, work_mode, contract }) => [location, WORK_MODES[work_mode], contract].filter(Boolean).join(" · ");
+export const tags = ({ location, work_mode, contract }) => [location, lookup(`work_mode.${work_mode}`), contract].filter(Boolean).join(" · ");
 
 export function offerCard({ title, company, tags: line }) {
   const words = (company ?? "?").split(/\s+/);
