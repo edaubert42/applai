@@ -23,7 +23,7 @@ type Found = { line: number; text: string };
 
 const placeholders = (text: string) => [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort().join();
 
-/** The string literals of a script, and the keys its t() names (null: built at run time). */
+/** The string literals of a script, and the keys its t() and lookup() name (null: t() given one built at run time). */
 function read(source: string) {
   const file = ts.createSourceFile("source.js", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
   const literals: Found[] = [];
@@ -38,8 +38,10 @@ function read(source: string) {
     if (ts.isStringLiteralLike(node) || ts.isTemplateHead(node) || ts.isTemplateMiddle(node) || ts.isTemplateTail(node)) {
       literals.push({ line: lineOf(node), text: node.text });
     }
-    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === "t") {
-      for (const key of keysOf(node.arguments[0])) keys.push({ line: lineOf(node), key });
+    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && ["t", "lookup"].includes(node.expression.text)) {
+      // lookup is how a key built at run time is read: only its literal keys can be checked.
+      const named = keysOf(node.arguments[0]).filter((key) => key !== null || node.expression.getText(file) === "t");
+      for (const key of named) keys.push({ line: lineOf(node), key });
     }
     ts.forEachChild(node, visit);
   };
@@ -111,10 +113,11 @@ describe("the extension's texts", () => {
   });
 
   it("fail on a key the code names and neither file holds, or builds at run time, and name the line", () => {
-    const code = 't("a.one");\nt(n === 1 ? "a.one" : "a.gone", { n });\nt(`a.${kind}`);\nlookup(`a.${kind}`);';
+    const code = 't("a.one");\nt(n === 1 ? "a.one" : "a.gone", { n });\nt(`a.${kind}`);\nlookup(`a.${kind}`);\nlookup("a.lost");';
     expect(problems({ "a.one": "Un" }, { "a.one": "One" }, { "new.js": code, "popup.js": 't("b.gone")' })).toEqual([
       "new.js:2: unknown key a.gone",
       "new.js:3: a key built at run time goes through lookup",
+      "new.js:5: unknown key a.lost",
       "popup.js:1: unknown key b.gone",
     ]);
   });
