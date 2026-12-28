@@ -9,7 +9,7 @@ import fr from "../../extension/locales/fr.json";
 const ROOT = resolve(__dirname, "../../extension");
 // Not converted yet: each slice of #1462 removes its own.
 const NOT_CONVERTED = [
-  "background/notifications.js", "background/fronts.js", "popup.js", "popup.html", "panel.js", "panel.html",
+  "popup.js", "popup.html", "panel.js", "panel.html",
   "panel/overview.js", "panel/lock.js", "panel/files.js", "panel/preview.js", "panel/cv.js",
   "panel/answers.js", "panel/question.js", "panel/infos.js",
 ];
