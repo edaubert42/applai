@@ -9,8 +9,7 @@ import fr from "../../extension/locales/fr.json";
 const ROOT = resolve(__dirname, "../../extension");
 // Not converted yet: each slice of #1462 removes its own.
 const NOT_CONVERTED = [
-  "popup.js", "popup.html", "panel/files.js", "panel/preview.js", "panel/cv.js",
-  "panel/answers.js", "panel/question.js", "panel/infos.js",
+  "popup.js", "popup.html", "panel/answers.js", "panel/question.js", "panel/infos.js",
 ];
 // Their French words are those sites write on their pages, matched there: data, not applAI's texts.
 const SITES_WORDS = ["send.js", "lock.js", "forms.js", "fill.js", "code_fill.js"];
