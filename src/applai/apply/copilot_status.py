@@ -8,21 +8,24 @@ from pathlib import Path
 from typing import Any, Literal, cast
 
 from pydantic import BaseModel
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from applai.apply.copilot import Refused, known
 from applai.form.cv_headline import shown_intro, title_line
 from applai.form.fill_files import CV, Slot, file_path, letter_language
 from applai.form.review.problems import ReviewProblem
-from applai.models import Application, Offer
-from applai.orchestrator import ApplicationState
+from applai.models import Application, Offer, Triage
+from applai.orchestrator import ENDED_STATES, ApplicationState
 from applai.profile import load_profile
+from applai.texts.capture import LINKEDIN_NO_LINK, WAITING
 from applai.texts.cv_tailoring import UNTAILORED
 from applai.texts.draft.answer import COVER_LETTER
 from applai.watch import mail
 
 NO_APPLICATION = "applAI n'a pas de candidature pour cette offre."
 type ReviewState = Literal["running", "done", "failed"]
+type FormState = Literal["looked_for", "not_found", "closed", "opening", "prepared"]
 
 
 class File(BaseModel):
@@ -34,6 +37,19 @@ class File(BaseModel):
     url: str
     warning: str | None
     attached: bool
+
+
+class OfferShown(BaseModel):
+    """The offer of an application copilot has not taken, as applAI knows it: its Triage card's
+    score, mission, pros and cons, none without a card; form says where its form stands (_form)."""
+
+    title: str
+    company: str
+    score: int | None = None
+    mission: list[str] = []
+    pros: list[dict[str, Any]] = []
+    cons: list[dict[str, Any]] = []
+    form: FormState
 
 
 class Status(BaseModel):
@@ -62,6 +78,7 @@ class Status(BaseModel):
     failed: Literal["read", "draft", "fill"] | None  # the step whose last run failed
     review: ReviewState | None = None  # of the filled form, none before it is filled (review_state)
     problems: list[ReviewProblem] = []  # Review's, blocking ones first
+    offer: OfferShown | None = None  # while the application is untaken
 
 
 def status(
@@ -91,9 +108,43 @@ def status(
                   by_code=application.code_read, fill_count=application.fill_count,
                   letter_with_cv=_together(application.fill_plan or []),
                   failed=_failed(application), review=review_state(application),
+                  offer=_offer(session, application, offer) if untaken(application) else None,
                   problems=sorted((ReviewProblem.model_validate(p)
                                    for p in application.review_problems or []),
                                   key=lambda p: p.severity != "blocking"))  # fmt: skip
+
+
+def untaken(application: Application) -> bool:
+    """Whether the application goes on with neither copilot nor the candidate by hand: the side
+    panel shows its offer, whose page « Postuler » opens (applai.api.notifications)."""
+    ours = application.copilot_at is None and application.by_hand_at is None
+    return ours and application.state not in ENDED_STATES
+
+
+def _offer(session: Session, application: Application, offer: Offer) -> OfferShown:
+    triage = session.scalar(select(Triage).where(Triage.offer_id == offer.id))
+    card = triage.card() if triage else {}
+    form = _form(application, offer)
+    return OfferShown.model_validate(
+        {"title": offer.title, "company": offer.company, "form": form} | card
+    )
+
+
+def _form(application: Application, offer: Offer) -> FormState:
+    """Where the form of an untaken application stands: its URL looked for, not found (the
+    candidate pastes it), or not coming, the site having closed the offer; else its tab asked for
+    (applai.apply.copilot_tab), or prepared: with no tab asked, the agents read and fill it."""
+    error, asked = application.form_url_error, application.tab_asked_at is not None
+    if application.state != ApplicationState.CREATED:
+        return "prepared"
+    if application.form_url is None and error != LINKEDIN_NO_LINK:  # LinkedIn's: Easy Apply
+        if offer.closed_at is not None:
+            return "closed"
+        if error is None or error in WAITING:
+            return "looked_for"
+        if asked:
+            return "not_found"
+    return "opening" if asked else "prepared"
 
 
 def _together(plan: list[dict[str, Any]]) -> bool:

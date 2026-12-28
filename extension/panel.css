@@ -5,6 +5,8 @@ body { width: auto; }
 .state { visibility: hidden; }
 main:has(.entry) .state { visibility: visible; } /* on the overview of a copilot tab only */
 .note.lock { padding: 10px 12px; border: 1px solid var(--border); border-radius: 14px; color: var(--text); font-size: 13px; text-align: left; } /* whether the tab's send is locked */
+.score { margin: 0; font-size: 15px; font-weight: 600; } /* an accepted offer's, while its form is looked for */
+.points { display: flex; flex-direction: column; gap: 4px; margin: -4px 0 0; padding-left: 18px; }
 .bar { height: 6px; border-radius: 3px; background: var(--raised); }
 .bar span { display: block; height: 100%; border-radius: 3px; background: var(--status-green); }
 .count { margin: -4px 0 0; color: var(--muted); font-size: 12px; }

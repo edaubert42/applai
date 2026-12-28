@@ -11,6 +11,7 @@ import { lastLocks, syncLocks } from "./send_lock.js";
 
 const OFFER = (id, more = {}) => ({ id, title: `Data engineer ${id}`, company: "Pivoine Analytics", score: 82, earlier_application: null, ...more });
 const FORM = (id) => `https://jobs.lever.co/pivoine-analytics/${id}/apply`;
+const PAGE = (id) => `https://www.linkedin.com/jobs/view/${id}`; // the offer's, by its application's id
 const ASKED = (id) => ({ application_id: id, url: FORM(id) });
 const REVIEW = { state: "created", title: "Data engineer", company: "Pivoine Analytics", form_url: null, offer_closed: false, copilot_tab_closed: false };
 const [POSTULER, VOIR] = [0, 1];
@@ -20,7 +21,7 @@ let started = 0, tabIds = 100;
 // is the worker starting, afresh each time; minute() the alarm, as the worker's modules hear it; click()
 // a click on a notification, on its button or, with none, on itself.
 async function env(state = {}) {
-  state = { offers: [], asked: [], review: REVIEW, accept: (id) => Response.json({ application_id: id + 30 }), tabStatus: 202, windows: [3], panels: [], ...state };
+  state = { offers: [], asked: [], review: REVIEW, accept: (id) => Response.json({ application_id: id + 30, offer_url: PAGE(id + 30) }), tabStatus: 202, windows: [3], panels: [], ...state };
   const posts = [], shown = new Map(), tabs = new Map(), focused = [], panel = [], session = {}, local = {}, listeners = {};
   const on = (name) => ({ addListener: (listener) => { listeners[name] = listener; } });
   const fetch = async (url, { body } = {}) => {
@@ -35,6 +36,11 @@ async function env(state = {}) {
     }
     if (last === "accept") return state.accept(Number(id));
     if (path === "/api/browser/code-fills") return Response.json(state.asked);
+    if (path.startsWith("/api/browser/copilot?")) { // the application of the offer at a URL
+      const at = new URL(url).searchParams.get("url").match(/jobs\/view\/(\d+)/)?.[1];
+      if (state.copilot) return new Response(null, { status: state.copilot });
+      return at ? Response.json({ application_id: Number(at), offer: { title: "Data engineer", company: "Pivoine Analytics" } }) : Response.json({ detail: "Aucune" }, { status: 404 });
+    }
     if (path === "/api/browser/locks") return Response.json(state.locks ?? []);
     if (/locks\/\d+$/.test(path)) return Response.json({ status: state.lock });
     if (last === "tab") {
@@ -69,8 +75,8 @@ async function env(state = {}) {
         const tab = { id: ++tabIds, url, windowId: await windowOf(windowId), active, status: "complete", groupId: -1 };
         return (tabs.set(tab.id, tab), { ...tab });
       },
-      get: async (id) => (await state.loading, tabs.has(id) ? { ...tabs.get(id) } : Promise.reject(new Error(`No tab with id: ${id}.`))),
-      update: async (id, { active }) => { tabs.get(id).active = active; },
+      get: async (id) => (tabs.get(id)?.url.endsWith("/apply") && await state.loading, tabs.has(id) ?{ ...tabs.get(id) } : Promise.reject(new Error(`No tab with id: ${id}.`))),
+      update: async (id, changes) => { Object.assign(tabs.get(id), changes); if (changes.url) state.moved?.(); },
       remove: async (id) => { tabs.delete(id); },
       group: async () => 5,
     },
@@ -94,6 +100,8 @@ async function env(state = {}) {
     minute: async () => { listeners.alarm({ name: READ }); openAskedTabs(); await settle(); },
     click: (id, button) => { if (button === undefined) listeners.clicked(id); else listeners.button(id, button); return settle(); },
     urls: () => [...tabs.values()].map(({ url, active, windowId }) => [url, active, windowId]),
+    fronts: () => Object.keys(session).filter((key) => key.startsWith("front:")),
+    tabsPosted: () => posts.filter(([path]) => path.endsWith("/tab")).map(([path, { tab_id }]) => [path.match(/\d+/)[0], tab_id]),
     accepts: () => posts.filter(([path]) => path.endsWith("/accept")).length,
     texts: () => [...shown.values()].map(({ title, message }) => `${title} | ${message}`),
   };
@@ -170,31 +178,97 @@ test("more than 3 offers give one notification that says how many and opens To r
   assert.equal(fake.shown.size, 3);
 });
 
-test("« Postuler » accepts, and the tab opens in front once the form's URL is known, after a worker restart too; the others open behind", async () => {
+test("« Postuler » accepts, and the offer's page opens at once in front; once the form's URL is known, after a worker restart too, the same tab goes to it, in front again; the others open behind", async () => {
   const fake = await postuler();
-  assert.deepEqual([fake.accepts(), fake.tabs.size, fake.shown.size], [1, 0, 0]);
+  assert.deepEqual([fake.accepts(), fake.urls(), fake.focused, fake.shown.size], [1, [[PAGE(42), true, 3]], [[3, true]], 0]);
   await fake.minute(); // its form's URL is not known yet
-  assert.deepEqual([fake.tabs.size, fake.shown.size], [0, 0]);
+  assert.deepEqual([fake.urls(), fake.focused.length, fake.shown.size], [[[PAGE(42), true, 3]], 1, 0]);
 
+  const [[id, tab]] = fake.tabs;
+  tab.active = false; // the candidate went to another tab
   await fake.start();
   fake.state.asked = [ASKED(41), ASKED(42)];
   await fake.minute();
-  assert.deepEqual([fake.urls().sort(), fake.focused], [[[FORM(41), false, 3], [FORM(42), true, 3]], [[3, true]]]);
+  assert.deepEqual([fake.urls().sort(), fake.focused.length], [[[FORM(41), false, 3], [FORM(42), true, 3]], 2]);
+  assert.equal(fake.tabs.get(id).url, FORM(42));
+  assert.deepEqual(fake.tabsPosted(), [["42", id], ["41", id + 1]]);
+  const offer = { title: "Data engineer", company: "Pivoine Analytics" }; // kept for the panel, which finds the application by it
+  assert.deepEqual(fake.session, { [`copilot-tab:${id}`]: { url: PAGE(42), card: offer, ...offer } });
   await fake.minute(); // brought to the front once: the candidate may be elsewhere since
-  assert.deepEqual([fake.focused.length, fake.session], [1, {}]);
+  assert.equal(fake.focused.length, 2);
   assert.deepEqual(fake.posts.map(([path]) => path), [ // nothing that sends, authorizes or decides more
     "/api/browser/notifications/shown", "/api/browser/notifications/12/accept", "/api/browser/code-fills/42/tab", "/api/browser/code-fills/41/tab",
   ]);
 });
 
-test("« Postuler » clicked twice: one application, one tab, brought to the front again", async () => {
+test("« Postuler » clicked twice, at once or later: one application, one tab, brought to the front again, on the offer's page then on its form", async () => {
+  const page = await env();
+  await Promise.all([page.click("offers:12:3", POSTULER), page.click("offers:12:3", POSTULER)]);
+  assert.deepEqual(page.urls(), [[PAGE(42), true, 3]]);
+  [...page.tabs.values()][0].active = false;
+  await page.click("offers:12:3", POSTULER);
+  assert.deepEqual([page.urls(), page.fronts()], [[[PAGE(42), true, 3]], ["front:42"]]);
+
   const fake = await env({ asked: [ASKED(42)] });
   await Promise.all([fake.click("offers:12:3", POSTULER), fake.click("offers:12:3", POSTULER)]);
   assert.deepEqual(fake.urls(), [[FORM(42), true, 3]]);
 
   [...fake.tabs.values()][0].active = false; // the candidate went to another tab
   await fake.click("offers:12:3", POSTULER);
-  assert.deepEqual([fake.urls(), fake.focused.at(-1), fake.session], [[[FORM(42), true, 3]], [3, true], {}]);
+  assert.deepEqual([fake.urls(), fake.focused.at(-1), fake.fronts()], [[[FORM(42), true, 3]], [3, true], []]);
+});
+
+test("the offer's tab closed, or gone to another page, another offer of the site included: left alone, the form opens in a new tab in front; a click before that opens the offer again", async () => {
+  const OTHER = [PAGE(77), "https://www.linkedin.com/feed/", null];
+  for (const [url, again] of OTHER.flatMap((page) => [[page, false], [page, true]])) {
+    const fake = await postuler(), [[id, tab]] = fake.tabs;
+    if (url) Object.assign(tab, { url, active: false });
+    else fake.tabs.delete(id);
+    const left = url ? [[url, false, 3]] : [];
+    if (again) {
+      await fake.click("offers:12:3", POSTULER);
+      assert.deepEqual(fake.urls(), [...left, [PAGE(42), true, 3]]);
+    }
+    fake.state.asked = [ASKED(42)];
+    await fake.minute();
+    assert.deepEqual([fake.urls(), fake.fronts()], [[...left, [FORM(42), true, 3]], []]);
+    assert.deepEqual(fake.tabsPosted().map(([, tabId]) => tabId === id), [false]);
+  }
+});
+
+test("the offer's tab on its way to another page, not shown yet, is left alone; on its way to the offer, it is the offer's", async () => {
+  for (const [url, pendingUrl, left] of [[PAGE(42), "https://www.linkedin.com/feed/", true], ["", PAGE(42), false]]) {
+    const fake = await postuler(), [[id, tab]] = fake.tabs;
+    Object.assign(tab, { url, pendingUrl });
+    fake.state.asked = [ASKED(42)];
+    await fake.minute();
+    assert.deepEqual(fake.tabsPosted().map(([, tabId]) => tabId === id), [!left]);
+    assert.equal(fake.tabs.get(id).url, left ? url : FORM(42));
+  }
+});
+
+test("applAI does not say whether the tab still shows the offer: nothing opens nor moves, and the next round takes it to the form", async () => {
+  const fake = await postuler();
+  Object.assign(fake.state, { asked: [ASKED(42)], copilot: 500 });
+  await fake.minute();
+  assert.deepEqual([fake.urls(), fake.tabsPosted()], [[[PAGE(42), true, 3]], []]);
+  fake.state.copilot = null;
+  await fake.minute();
+  assert.deepEqual([fake.urls(), fake.fronts()], [[[FORM(42), true, 3]], []]);
+});
+
+test("the offer's tab closed as it goes to the form: applAI is told its tab is gone, and no second tab opens", async () => {
+  const fake = await postuler(), [[id]] = fake.tabs;
+  Object.assign(fake.state, { asked: [ASKED(42)], moved: () => fake.tabs.delete(id) });
+  await fake.minute();
+  assert.deepEqual([fake.urls(), fake.posts.at(-1)], [[], ["/api/browser/locks/42/failure", { tab_id: id }]]);
+});
+
+test("an application copilot, the candidate or its end keeps from opening the offer: no page opens, as an older applAI that gives none", async () => {
+  for (const offer_url of [null, undefined, "javascript:alert(1)"]) {
+    const fake = await postuler({ accept: () => Response.json({ application_id: 42, offer_url }) });
+    assert.deepEqual([fake.tabs.size, fake.fronts()], [0, ["front:42"]]);
+  }
 });
 
 test("« Postuler » after « Intéressé »: its tab, still loading or locked since, comes to the front in its window, no other opens", async () => {
@@ -215,6 +289,18 @@ test("« Postuler » after « Intéressé »: its tab, still loading or locked s
   assert.deepEqual([locked.urls(), locked.focused], [[[FORM(42), true, 4], [FORM(43), false, 3]], [[4, true]]]);
 });
 
+test("« Postuler » while the round loads another application's tab: the offer's page opens at once, and that round's form goes in it", async () => {
+  let load;
+  const fake = await env({ asked: [ASKED(41), ASKED(42)], loading: new Promise((resolve) => { load = resolve; }) });
+  openAskedTabs(); // « Intéressé » asked for both
+  await fake.settle();
+  await fake.click("offers:12:3", POSTULER);
+  assert.deepEqual(fake.urls(), [[FORM(41), false, 3], [PAGE(42), true, 3]]);
+  load();
+  await fake.settle();
+  assert.deepEqual([fake.urls(), fake.fronts()], [[[FORM(41), false, 3], [FORM(42), true, 3]], []]);
+});
+
 test("the form_reader's tab is not the application's: not brought to the front, and the 2 min notification still says so", async () => {
   mock.timers.enable({ apis: ["Date"] });
   try {
@@ -224,7 +310,7 @@ test("the form_reader's tab is not the application's: not brought to the front, 
     await fake.click("offers:12:3", POSTULER);
     mock.timers.tick(120_000);
     await fake.minute();
-    assert.deepEqual([fake.focused, fake.tabs.get(7).active, fake.state.toasts], [[], false, ["tab:42"]]);
+    assert.deepEqual([fake.focused.length, fake.tabs.get(7).active, fake.state.toasts], [1, false, ["tab:42"]]); // the offer's page alone
   } finally { mock.timers.reset(); }
 });
 
@@ -258,21 +344,34 @@ test("no Chrome window open: « Voir l'offre » and « Postuler » open one", as
 
   const form = await env({ windows: [], asked: [ASKED(42)] });
   await form.click("offers:12:", POSTULER);
-  assert.deepEqual([form.urls(), form.focused], [[[FORM(42), true, 9]], [[9, true]]]);
+  assert.deepEqual([form.urls(), form.focused.at(-1)], [[[FORM(42), true, 9]], [9, true]]);
 });
 
-test("a tab applAI did not take is closed, never shown in front; the next round's is", async () => {
-  const fake = await postuler({ asked: [ASKED(42)], tabStatus: 503 });
-  assert.deepEqual([fake.tabs.size, fake.focused], [0, []]);
+test("applAI refuses the offer's tab, or does not answer: it stays on the offer, and the next round takes it to the form", async () => {
+  for (const [broken, mended] of [[{ tabStatus: 503 }, { tabStatus: 202 }], [{ tabStatus: 409 }, { tabStatus: 202 }], [{ fails: /\/tab$/ }, { fails: null }]]) {
+    const fake = await postuler({ asked: [ASKED(42)], ...broken }), [[id]] = fake.tabs;
+    assert.deepEqual([fake.urls(), fake.fronts()], [[[PAGE(42), true, 3]], ["front:42"]]);
+    Object.assign(fake.state, mended);
+    await fake.minute();
+    assert.deepEqual([fake.urls(), fake.tabs.has(id), fake.fronts()], [[[FORM(42), true, 3]], true, []]);
+  }
+});
+
+test("a new tab applAI did not take is closed, never shown in front; the next round's is", async () => {
+  const fake = await postuler();
+  fake.tabs.clear(); // the candidate closed the offer's
+  Object.assign(fake.state, { asked: [ASKED(42)], tabStatus: 503 });
+  await fake.minute();
+  assert.deepEqual([fake.tabs.size, fake.focused.length], [0, 1]);
   fake.state.tabStatus = 202;
   await fake.minute();
-  assert.deepEqual([fake.urls(), fake.focused], [[[FORM(42), true, 3]], [[3, true]]]);
+  assert.deepEqual([fake.urls(), fake.focused.length], [[[FORM(42), true, 3]], 2]);
 });
 
 test("the window closed since the notification: the tab opens in front in another one", async () => {
   const fake = await env({ asked: [ASKED(42)], windows: [4] });
   await fake.click("offers:12:3", POSTULER);
-  assert.deepEqual([fake.urls(), fake.focused], [[[FORM(42), true, 4]], [[4, true]]]);
+  assert.deepEqual([fake.urls(), fake.focused.at(-1)], [[[FORM(42), true, 4]], [4, true]]);
   await fake.click("offers:12:3", VOIR);
   assert.deepEqual(fake.urls()[1], [`${APPLAI}/?offer=12`, true, 4]);
 });
@@ -282,12 +381,12 @@ test("no tab 2 min after « Postuler »: a notification says why, once, and open
   try {
     const cases = [
       [{}, "Formulaire pas encore trouvé | Data engineer, Pivoine Analytics : ouvre applAI pour suivre la candidature."],
-      [{ asked: [ASKED(42)], tabStatus: 503 }, "Formulaire pas encore ouvert | Data engineer, Pivoine Analytics : son onglet ne s'ouvre pas, l'extension réessaie chaque minute."],
-      [{ review: { ...REVIEW, copilot_tab_closed: true } }, "Aucun onglet ouvert | Data engineer, Pivoine Analytics : ouvre applAI pour suivre la candidature."],
-      [{ review: { ...REVIEW, form_url: FORM(42) } }, "Aucun onglet ouvert | Data engineer, Pivoine Analytics : ouvre applAI pour suivre la candidature."],
-      [{ review: { ...REVIEW, state: "drafted" } }, "Aucun onglet ouvert | Data engineer, Pivoine Analytics : ouvre applAI pour suivre la candidature."],
-      [{ review: 500 }, "applAI a répondu 500 | L'offre est acceptée, mais aucun onglet ne s'est ouvert."],
-      [{ fails: /code-fills|review/ }, "applAI ne répond pas | L'offre est acceptée, mais aucun onglet ne s'est ouvert : relance applAI."],
+      [{ asked: [ASKED(42)], tabStatus: 503 }, "Formulaire pas encore ouvert | Data engineer, Pivoine Analytics : son formulaire ne s'ouvre pas, l'extension réessaie chaque minute."],
+      [{ review: { ...REVIEW, copilot_tab_closed: true } }, "Formulaire non ouvert | Data engineer, Pivoine Analytics : ouvre applAI pour suivre la candidature."],
+      [{ review: { ...REVIEW, form_url: FORM(42) } }, "Formulaire non ouvert | Data engineer, Pivoine Analytics : ouvre applAI pour suivre la candidature."],
+      [{ review: { ...REVIEW, state: "drafted" } }, "Formulaire non ouvert | Data engineer, Pivoine Analytics : ouvre applAI pour suivre la candidature."],
+      [{ review: 500 }, "applAI a répondu 500 | L'offre est acceptée, mais son formulaire ne s'est pas ouvert."],
+      [{ fails: /code-fills|review/ }, "applAI ne répond pas | L'offre est acceptée, mais son formulaire ne s'est pas ouvert : relance applAI."],
     ];
     for (const [state, text] of cases) {
       const fake = await postuler(state);
@@ -299,14 +398,14 @@ test("no tab 2 min after « Postuler »: a notification says why, once, and open
       await fake.minute();
       assert.deepEqual([fake.texts(), fake.state.toasts], [[text], ["offers:12:3", "tab:42"]]);
       await fake.click("tab:42");
-      assert.deepEqual([fake.urls(), fake.shown.size], [[[`${APPLAI}/`, true, 3]], 0]);
+      assert.deepEqual([fake.urls(), fake.shown.size], [[[PAGE(42), true, 3], [`${APPLAI}/`, true, 3]], 0]);
     }
 
     const late = await postuler();
     mock.timers.tick(120_000);
     await late.minute();
     late.state.asked = [ASKED(42)];
-    await late.minute();
+    await late.minute(); // told, and still in the offer's tab
     assert.deepEqual([late.urls(), late.texts()], [[[FORM(42), true, 3]], []]); // and it is no longer said missing
   } finally { mock.timers.reset(); }
 });
@@ -319,7 +418,7 @@ test("an application that ended, or whose offer the site closed, is said so at o
   for (const [review, title] of cases) {
     const fake = await postuler({ review: { ...REVIEW, ...review } });
     await fake.minute();
-    assert.deepEqual([fake.texts(), fake.state.toasts.length, fake.session], [[`${title} | Data engineer, Pivoine Analytics : aucun onglet ne s'ouvre.`], 2, {}]);
+    assert.deepEqual([fake.texts(), fake.state.toasts.length, fake.session], [[`${title} | Data engineer, Pivoine Analytics : aucun formulaire ne s'ouvre.`], 2, {}]);
   }
 });
 
@@ -371,7 +470,7 @@ test("applAI stopped, or an error it does not name: nothing opens, « Postuler �
     assert.deepEqual([fake.texts(), fake.tabs.size, fake.session], [[text], 0, {}]);
     assert.deepEqual(fake.panel, [["open", 3]]); // open before the click: left open
 
-    Object.assign(fake.state, { fails: null, accept: () => Response.json({ application_id: 42 }), asked: [ASKED(42)] });
+    Object.assign(fake.state, { fails: null, accept: () => Response.json({ application_id: 42, offer_url: PAGE(42) }), asked: [ASKED(42)] });
     await fake.click("offers:12:3", POSTULER);
     assert.deepEqual([fake.urls(), fake.shown.size], [[[FORM(42), true, 3]], 0]);
   }
