@@ -313,9 +313,15 @@ def _fetch(http: httpx2.Client, url: str, what: str = "the page") -> httpx2.Resp
 
 
 def _parse(url: str, html: str) -> tuple[str, Details]:
+    return url, read_html(html)
+
+
+def read_html(html: str) -> Details:
+    """What an offer's page says, or PageError when it is not the offer: no text, or Google's
+    consent page."""
     details = read_page(html)
     if not details.description:
         raise PageError("the page has no text")
     if is_consent_wall(details.description):
         raise PageError("Google's consent page, not the offer")
-    return url, details
+    return details

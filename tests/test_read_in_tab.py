@@ -258,6 +258,7 @@ def test_a_scan_refused_while_the_extension_reads_the_page_keeps_the_extensions_
 
 
 CLOSED_PAGE = "<main>Pivoine Analytics recrute. Cette offre a expiré.</main>"
+CONSENT_WALL = "<main><h1>Avant d'accéder à Google</h1></main>"
 LESJEUDIS = "https://lesjeudis.com/offers/0a1b2c3d-0000-4000-8000-000000000002"
 LESJEUDIS_API = "https://api.lesjeudis.com/api/v1/offers/0a1b2c3d-0000-4000-8000-000000000002"
 
@@ -331,18 +332,30 @@ def test_a_waiting_offer_a_tab_reads_as_closed_is_closed_once(
     assert (env.scan(client), _pages(client), env.asked) == ([], [], [SITE])
 
 
+@pytest.mark.parametrize(
+    ("html", "error"),
+    [
+        (None, "the page was not fetched"),  # the tab ended off the offer, for example
+        ("", "the page has no text"),
+        (CONSENT_WALL, "Google's consent page, not the offer"),
+    ],
+    ids=["not-fetched", "empty", "consent-wall"],
+)
 def test_a_closing_check_a_tab_cannot_read_is_recorded_and_asked_again_a_day_later(
-    env: Env, client: TestClient
+    env: Env, client: TestClient, html: str | None, error: str
 ):
+    def send() -> int:
+        return _fail(client, offer_id) if html is None else _send(client, offer_id, html)
+
     offer_id = env.offer(state="triaged")
     env.scan(client)
 
-    assert _fail(client, offer_id) == 204  # the tab ended off the offer, for example
+    assert send() == 204
 
     offer = env.stored(offer_id)
-    assert (offer.state, offer.detail_error) == ("triaged", "the page was not fetched")
+    assert (offer.state, offer.detail_error) == ("triaged", error)
     assert offer.closed_at is None
-    assert _fail(client, offer_id) == 409
+    assert send() == 409
     assert (env.scan(client), _pages(client), env.asked) == ([], [], [SITE])
     env.now[0] += timedelta(hours=25)
     assert (env.scan(client), env.asked) == ([], [SITE, SITE])

@@ -31,9 +31,9 @@ from applai.watch.details import (
     on_linkedin,
     read_by_extension,
     read_details,
+    read_html,
     read_in_tab,
 )
-from applai.watch.page.content import read_page
 
 CHECK_EVERY = timedelta(hours=24)
 _WAITING = (OfferState.TRIAGED, OfferState.LATER)
@@ -109,8 +109,13 @@ def due_in_browser(
 
 
 def read_in_browser(session: Session, offer: Offer, html: str, now: datetime) -> bool:
-    """Record a page the extension sent; whether it says the offer is closed. Does not commit."""
-    closed = read_page(html).closed
+    """Record a page the extension sent; whether it says the offer is closed. One that is not the
+    offer is a page it could not read. Does not commit."""
+    try:
+        closed = read_html(html).closed
+    except PageError as error:
+        failed_in_browser(session, offer, str(error), now)
+        return False
     _checked(offer, closed, now)
     if closed:
         set_closed(session, offer, now)
