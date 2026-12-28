@@ -23,6 +23,7 @@ from applai.agents import AgentRunner, FakeBackend
 from applai.app import create_app
 from applai.models import Application, Label, Offer
 from applai.offers.triage import retriage_offer
+from applai.orchestrator import ENDED_STATES, ApplicationState
 from applai.profile import load_profile
 from applai.settings import SettingsError, notification_min_score
 
@@ -98,6 +99,7 @@ def test_the_search_s_offers_at_60_or_more_are_listed_best_score_first(
     best = _found(engine, "llm-engineer", score=82)
 
     offer = {"company": "Pivoine Analytics", "earlier_application": None}
+    offer |= {"started_application": None}
     assert _listed(client) == [
         {"id": best, "title": "Llm engineer", "score": 82} | offer,
         {"id": least, "title": "Ai engineer", "score": 60} | offer,
@@ -386,6 +388,140 @@ def test_any_other_origin_than_the_extension_s_is_refused(
 
     assert [answer.status_code for answer in refused] == [403] * 3
     assert _stored(tmp_path) == before
+
+
+STARTED = "Data engineer (stage 6 mois, Lyon)"
+BEFORE_SENT = [state for state in ApplicationState if state not in ENDED_STATES]
+
+
+def _application(
+    engine: Engine,
+    title: str = STARTED,
+    state: str = "created",
+    company: str = "Pivoine Analytics",
+    slug: str = "started",
+    **application: Any,
+) -> int:
+    """An application on the offer the candidate added under another link."""
+    offer_id = reviewed_offer(engine, slug, "accepted", title=title)
+    with Session(engine) as session, session.begin():
+        session.get_one(Offer, offer_id).company = company
+        added = Application(user_id=1, offer_id=offer_id, state=state, **application)
+        session.add(added)
+        session.flush()
+        return added.id
+
+
+def _started(client: TestClient) -> str | None:
+    [listed] = _listed(client)
+    return listed["started_application"]
+
+
+@pytest.mark.parametrize("by_hand_at", [None, FOUND.replace(tzinfo=None)], ids=["applai", "by-hand"])
+@pytest.mark.parametrize("state", BEFORE_SENT)
+def test_an_application_not_sent_under_another_link_is_said(
+    engine: Engine, client: TestClient, state: str, by_hand_at: datetime | None
+):
+    _found(engine, title="Data engineer F/H")
+    _application(engine, state=state, by_hand_at=by_hand_at)
+
+    [listed] = _listed(client)
+
+    assert (listed["started_application"], listed["earlier_application"]) == (STARTED, None)
+
+
+@pytest.mark.parametrize(
+    ("title", "company"),
+    [
+        ("DATA ENGINEER H/F", "Pivoine Analytics"),
+        ("Data enginéer\n(H/F)", "Pivoine Analytics SAS"),
+    ],
+    ids=["case-and-gender-mark", "accent-space-line-break-legal-suffix"],
+)
+def test_the_same_title_written_another_way_is_said(
+    engine: Engine, client: TestClient, title: str, company: str
+):
+    _found(engine, title="Data engineer F/H")
+    _application(engine, title, company=company)
+
+    assert _started(client) == title
+
+
+@pytest.mark.parametrize(
+    "other",
+    [
+        {"state": "dropped"},
+        {"state": "refused"},
+        {"title": "Senior data engineer"},
+        {"title": "Data analyst"},
+        {"company": "Brightlake"},
+        {"company": "Groupe Pivoine"},
+    ],
+    ids=["dropped", "refused", "longer-title", "other-title", "other-company", "generic-word"],
+)
+def test_another_application_is_not_said_as_started(
+    engine: Engine, client: TestClient, other: dict[str, str]
+):
+    _found(engine, title="Data engineer F/H")
+    _application(engine, **other)
+
+    assert _started(client) is None
+
+
+def test_an_offer_accepted_with_no_application_is_not_said(engine: Engine, client: TestClient):
+    _found(engine, title="Data engineer F/H")
+    reviewed_offer(engine, "started", "accepted", title=STARTED)
+
+    assert _started(client) is None
+
+
+@pytest.mark.parametrize(
+    ("title", "company"),
+    [("(H/F)", "Pivoine Analytics"), ("Data engineer", "SAS")],
+    ids=["title", "company"],
+)
+def test_a_company_or_a_title_that_folds_to_nothing_matches_nothing(
+    engine: Engine, client: TestClient, title: str, company: str
+):
+    offer_id = _found(engine, title=title)
+    with Session(engine) as session, session.begin():
+        session.get_one(Offer, offer_id).company = company
+    _application(engine, title, company=company)
+
+    assert _started(client) is None
+
+
+@pytest.mark.parametrize(
+    ("action", "body"), [("sent-outside", None), ("drop", {"reasons": ["mission"]})]
+)
+def test_an_application_sent_or_dropped_between_two_rounds_is_no_longer_said(
+    engine: Engine, client: TestClient, action: str, body: dict[str, Any] | None
+):
+    _found(engine, title="Data engineer F/H")
+    application_id = _application(engine)
+    assert _started(client) == STARTED
+
+    url = f"/api/applications/{application_id}"
+    assert client.post(f"{url}/{action}", json=body).status_code == 204
+
+    assert _started(client) is None
+    if action == "drop":  # « Repêcher »: started again
+        assert client.post(f"{url}/rescue").status_code == 204
+        assert _started(client) == STARTED
+
+
+def test_postuler_on_an_offer_started_under_another_link_creates_its_application(
+    engine: Engine, client: TestClient
+):
+    offer_id = _found(engine, title="Data engineer F/H")
+    started = _application(engine)
+    assert _started(client) == STARTED
+
+    answer = _accept(client, offer_id)
+
+    [application_id], _ = _recorded(engine, offer_id)
+    assert (answer.status_code, answer.json()) == (200, {"application_id": application_id})
+    assert application_id != started
 
 
 def test_the_decision_route_stays_closed_to_the_extension(
