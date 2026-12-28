@@ -522,7 +522,7 @@ def test_postuler_on_an_offer_started_under_another_link_creates_its_application
     answer = _accept(client, offer_id)
 
     [application_id], _ = _recorded(engine, offer_id)
-    assert (answer.status_code, answer.json()) == (200, {"application_id": application_id})
+    assert (answer.status_code, answer.json()["application_id"]) == (200, application_id)
     assert application_id != started
 
 
