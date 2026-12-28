@@ -417,7 +417,7 @@ def _started(client: TestClient) -> str | None:
     return listed["started_application"]
 
 
-@pytest.mark.parametrize("by_hand_at", [None, FOUND.replace(tzinfo=None)], ids=["applai", "by-hand"])
+@pytest.mark.parametrize("by_hand_at", [None, FOUND], ids=["applai", "by-hand"])
 @pytest.mark.parametrize("state", BEFORE_SENT)
 def test_an_application_not_sent_under_another_link_is_said(
     engine: Engine, client: TestClient, state: str, by_hand_at: datetime | None
@@ -434,7 +434,7 @@ def test_an_application_not_sent_under_another_link_is_said(
     ("title", "company"),
     [
         ("DATA ENGINEER H/F", "Pivoine Analytics"),
-        ("Data enginéer\n(H/F)", "Pivoine Analytics SAS"),
+        ("Data\u00a0enginéer\n(H/F)", "Pivoine Analytics SAS"),
     ],
     ids=["case-and-gender-mark", "accent-space-line-break-legal-suffix"],
 )
