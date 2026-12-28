@@ -3,12 +3,19 @@
 // for), and keeps the tab and the words selected in chrome.storage.session for the panel
 // (panel/question.js), which finds the box the click focused. It reads nothing in the page, posts
 // nothing and sends nothing (ADR 0003).
+import { readLanguage, t } from "../texts.js";
+
 export const MENU = "applai-question";
 export const QUESTION = "applai-question"; // chrome.storage.session's key: { tabId, selection }
 
-// Made once installed or updated: Chrome keeps it; the one an earlier version made goes first.
-export const addMenu = (chrome) => chrome.contextMenus.removeAll()
-  .then(() => chrome.contextMenus.create({ id: MENU, title: "applAI : rédiger la réponse", contexts: ["editable"] }));
+// Made once installed or updated, and again when the language changes: Chrome keeps it; the one made
+// before goes first. One at a time: two at once would keep the first one's title.
+let making = Promise.resolve();
+export const addMenu = (chrome) => (making = making.catch(() => {}).then(async () => {
+  await chrome.contextMenus.removeAll();
+  await readLanguage(chrome);
+  chrome.contextMenus.create({ id: MENU, title: t("menu.write_answer"), contexts: ["editable"] });
+}));
 
 export function menuClicked(info, tab, chrome) {
   if (info?.menuItemId !== MENU || tab?.id === undefined) return;

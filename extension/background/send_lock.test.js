@@ -207,6 +207,24 @@ test("while an agent works in a copilot tab, the tab shows the frame; it is remo
   assert.deepEqual(frames(quiet), []);
 });
 
+test("the copilot frame is in the language kept, read again each time: a restarted worker holds none", async () => {
+  const locks = locksWith([{ application_id: 3, tab_id: 7, set: true, working: true }], [{ id: 7, url: LEVER, status: "complete" }]);
+  const shown = async () => {
+    locks.ran.length = 0;
+    await locks.sync();
+    return locks.ran.find(([, script]) => script === "showOverlay")[2][0];
+  };
+  assert.equal(await shown(), COPILOT_FRAME);
+  locks.stored.language = "en"; // kept while this worker was stopped: no message told it
+  assert.equal(await shown(), "applAI is filling this tab · Wait until it is done to edit");
+  const get = locks.browser.storage.local.get;
+  locks.browser.storage.local.get = async (k) => (k === "language" ? Promise.reject(new Error("unreadable")) : get(k));
+  assert.equal(await shown(), "applAI is filling this tab · Wait until it is done to edit");
+  locks.browser.storage.local.get = get;
+  locks.stored.language = "de";
+  assert.equal(await shown(), COPILOT_FRAME);
+});
+
 test("an agent's tab dropped after final validation closes the same; one dropped while locked closes, never unlocked", async () => {
   const { ended } = await validatedThen(ENDED, [AGENT_TAB()]); // applAI answers dropped as sent
   assert.deepEqual([ended.closed, ended.stored["send-locks"]], [[7], {}]);

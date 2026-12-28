@@ -1,5 +1,6 @@
 // The worker's side of the send lock: src/applai/chrome/send_lock.py is applAI's.
 import { hideOverlay, showOverlay } from "../overlay.js";
+import { readLanguage, t } from "../texts.js";
 import { applaiFetch, send } from "./connection.js";
 
 // The send lock of the filling agents' tabs (ADR 0011). applAI lists each agent's tab until final
@@ -37,8 +38,6 @@ async function groupBlanks(group, tabId, browser) {
   const grouped = (await browser.tabs.query({ groupId: group }).catch(() => [])) ?? [];
   return grouped.filter((t) => t.id !== tabId && noPage(t)).map((t) => t.id);
 }
-const COPILOT_FRAME = "applAI remplit cet onglet · Attends la fin pour modifier";
-
 // The tab group of a copilot agent's blank tab, which its hook reports; undefined when none.
 async function agentGroup(tabId, browser) {
   if (typeof tabId !== "number") return undefined;
@@ -79,6 +78,7 @@ export async function syncLocks(fetch = globalThis.fetch, browser = globalThis.c
   } catch {
     return; // applAI stopped or storage unreadable: fail closed and leave locks as they were
   }
+  await readLanguage(browser); // the frame's
   const locked = {}, shown = [];
   for (const { application_id, tab_id, set, send: sendMode, hosts, allowed_hosts, group_tab_id, working, copilot } of listed) {
     const tab = await browser.tabs.get(tab_id).catch(() => null);
@@ -152,7 +152,7 @@ export async function syncLocks(fetch = globalThis.fetch, browser = globalThis.c
       if (reads && group !== undefined && tab.groupId === group) await browser.tabs.ungroup(tab.id); // filled: the lock stays
       else if (!reads && into !== undefined && tab.groupId !== into) await browser.tabs.group({ groupId: into, tabIds: [tab.id] });
     } catch { /* the tab or the group is gone */ }
-    if (working) await frame(tab.id, showOverlay, [COPILOT_FRAME]); // again after each load: a new page has none
+    if (working) await frame(tab.id, showOverlay, [t("frame.copilot")]); // again after each load: a new page has none
     else if (wasWorking) await frame(tab.id, hideOverlay);
   }
   for (const tabId of relock) {
