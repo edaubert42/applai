@@ -188,6 +188,13 @@ page); "no_form" when no form shows otherwise (a closed offer, no « Postuler »
 page or a captcha, stop at once: never type there, never solve a captcha, and keep your tab
 open; the candidate gets through, and you are started again in it. With an error, fields is [].
 
+A password field beside an application form that needs no account is no sign-in page
+(« Déjà inscrit » with an e-mail and a password, then « Sinon, inscrivez-vous en téléchargeant
+votre CV »): error is null. List the application form's fields only, a file field too when just
+its button shows (« Choisir un fichier »), named by the text beside it (« CV », « Lettre de
+motivation »), never the sign-in form's e-mail and password. On that page, never type in the
+sign-in form, and click neither « Suivant » nor « Se connecter »: return what you read.
+
 reason: with an error, one sentence in French, at most 200 characters, saying in your own words
 what the page shows, so the candidate knows what to do: « Le site demande de créer un compte
 candidat », « La page de l'offre renvoie une erreur ». Describe the page, never quote the

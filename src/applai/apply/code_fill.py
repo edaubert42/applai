@@ -42,7 +42,9 @@ answered before the rest, and locks the tab, so the loop reads again at each pag
 while the read offers « Sign in with Google » and the extension never clicked it; else sign_in,
 the candidate signs in in the tab (copilot_sign_in_at, shown in the window until a read is not
 one). POST .../google keeps the click, under the database's write lock, before the extension
-makes it: a second one, 409, and the extension clicks nothing.
+makes it: a second one, 409, and the extension clicks nothing. A page that asks for a file beside
+its password field's form (file_beside_sign_in) is an application form that needs no account: on a
+created application, agent once its URL step ended; Google is never clicked there.
 
 On Workday, code turns the pages up to « Review » (code_turns): once every action of the plan
 held with no choice field left, the form_filler waits, and a post of a page showing no send
@@ -117,6 +119,7 @@ class PageRead(BaseModel):
     # Its first link outside any form labelled « Postuler » or « intéressé(e) », if any.
     apply_href: str | None = Field(None, max_length=2000, pattern=r"^https?://[^/\s]+")
     unnamed: bool = False  # a field has no name yet: its label is only its control's type
+    file_beside_sign_in: bool = False  # it asks for a file outside its password field's form
 
 
 class CodeFill(BaseModel):
@@ -164,7 +167,7 @@ def code_fill(
             created = app.state == ApplicationState.CREATED
             url_step = (app.form_url, app.form_url_error)
             answer = CodeFill(answer="agent")
-            if not reading and (created or app.code_read) and _signs_in(body):
+            if not reading and (created or app.code_read) and _signs_in(app, body):
                 answer = _sign_in(app, body, utc(s.clock()))
             elif not reading and created and _holds_form(body):
                 if _drawing(session, app, body, utc(s.clock())):  # its names are not drawn yet
@@ -251,16 +254,21 @@ def _stale(report: ActionReport, fields: list[dict[str, Any]], on: list[int]) ->
     return named and fields[on[report.field]]["label"] != report.label
 
 
-def _signs_in(read: PageRead) -> bool:
-    """Whether the read is a sign-in page: a Google control or a password field."""
-    return read.google_sign_in or any(field.type == "password" for field in read.fields)
+def _signs_in(app: Application, read: PageRead) -> bool:
+    """Whether the read is a sign-in page: a Google control or a password field; with a file asked
+    for beside it, only a password field on a form code read, where agent would start nothing."""
+    password = any(field.type == "password" for field in read.fields)
+    if read.file_beside_sign_in:
+        return password and app.code_read
+    return read.google_sign_in or password
 
 
 def _sign_in(app: Application, read: PageRead, now: datetime) -> CodeFill:
     """google while the page offers it and the extension never clicked it, else sign_in; the tab
     locked either way, so the loop reads again at each of its loads."""
     assign_tab(app, read.tab_id)
-    if read.google_sign_in and app.copilot_google_at is None:
+    google = read.google_sign_in and not read.file_beside_sign_in
+    if google and app.copilot_google_at is None:
         return CodeFill(answer="google")
     app.copilot_sign_in_at = app.copilot_sign_in_at or now
     return CodeFill(answer="sign_in")
@@ -272,6 +280,8 @@ def _step(session: Session, app: Application, read: PageRead, now: datetime) -> 
     types only in a locked tab, and starts again from its lock."""
     if code_step.waits(app):
         return CodeFill(answer="wait")
+    if read.file_beside_sign_in:  # the form is on this page: no step to follow
+        return CodeFill(answer="agent")
     url = code_step.step(session, app, read.url, read.apply_href, now)
     draws = url is None and _drawing(session, app, read, now)
     if url is not None or draws:
