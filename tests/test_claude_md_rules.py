@@ -141,3 +141,22 @@ def test_two_compared_page_texts_are_read_the_same_way():
 
 def test_the_test_of_a_page_text_reader_has_a_shadow_root_a_slot_and_a_style():
     assert "its test uses a page with a shadow root, a slot and a `<style>`" in _page_text_rule()
+
+
+def test_applai_s_own_buttons_go_by_their_english_name_and_a_site_s_words_stay_as_written():
+    rules = (ROOT / "CLAUDE.md").read_text().split("## Rules", 1)[1].split("\n## ", 1)[0]
+    [rule] = [b for b in rules.split("\n- ") if b.startswith("**One English name per thing.**")]
+    assert "never by their French label" in rule
+    assert "once in the issue's `## Labels`" in rule
+    assert "Words read in an ad, a mail or a site's form are data: quote them as written" in rule
+    assert "\n## Labels\n" in (ROOT / ".github/ISSUE_TEMPLATE/task.md").read_text()
+
+
+def test_the_glossary_tells_take_over_from_resume_by_the_labels_on_screen():
+    glossary = (ROOT / "GLOSSARY.md").read_text()
+    for term, label, shown_in in (
+        ("Take over", "Débloquer l'envoi", "extension/panel/lock.js"),
+        ("Resume", "Reprendre la candidature", "frontend/src/locales/fr.json"),
+    ):
+        [entry] = [line for line in glossary.splitlines() if line.startswith(f"**{term}**")]
+        assert label in entry and label in (ROOT / shown_in).read_text()
