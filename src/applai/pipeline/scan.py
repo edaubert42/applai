@@ -30,7 +30,6 @@ from sqlalchemy.orm import Session
 from applai.agents import AgentError, AgentRunner, AlreadyRunning, FailureKind
 from applai.models import LOCAL_USER_ID, Offer, OfferOrigin, OfferState
 from applai.offers.closed import check_closed
-from applai.offers.extension_pages import read_in_tab
 from applai.offers.screening import rescreen_waiting, screen_offer, screen_read_title
 from applai.offers.triage import TriageError, triage_offer
 from applai.orchestrator import StaleStateError
@@ -44,6 +43,7 @@ from applai.watch.details import (
     offer_removed,
     on_linkedin,
     read_by_extension,
+    read_in_tab,
     to_read,
 )
 from applai.watch.linkedin import Progress

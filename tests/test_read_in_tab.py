@@ -3,7 +3,7 @@ candidate's Chrome (in_tab), on any https host: the real scan, database and app,
 
 import json
 from collections.abc import Callable, Iterator
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -16,7 +16,8 @@ from sqlalchemy.orm import Session
 from applai.agents import AgentResult, AgentRunner, FakeBackend, Usage
 from applai.app import create_app
 from applai.database import open_database
-from applai.models import Offer, Scan
+from applai.models import Application, Offer, Scan
+from applai.offers.closed import check_closed
 from applai.offers.triage import TRIAGE_MODEL
 from applai.pipeline.scan import read_new_offer
 from applai.profile import load_profile
@@ -254,3 +255,127 @@ def test_a_scan_refused_while_the_extension_reads_the_page_keeps_the_extensions_
     assert (offer.state, offer.detail_error) == ("triaged", None)
     assert "bibliothèques" in (offer.description or "")
     assert errors == []
+
+
+CLOSED_PAGE = "<main>Pivoine Analytics recrute. Cette offre a expiré.</main>"
+LESJEUDIS = "https://lesjeudis.com/offers/0a1b2c3d-0000-4000-8000-000000000002"
+LESJEUDIS_API = "https://api.lesjeudis.com/api/v1/offers/0a1b2c3d-0000-4000-8000-000000000002"
+
+
+def _waiting(env: Env, state: str) -> int:
+    """An offer read once already, with its application when accepted."""
+    offer_id = env.offer(state=state)
+    if state != "accepted":
+        return offer_id
+    engine = open_database(env.root)
+    with Session(engine) as session, session.begin():
+        session.add(Application(user_id=1, offer_id=offer_id, state="created"))
+    engine.dispose()
+    return offer_id
+
+
+def _send(client: TestClient, offer_id: int, html: str) -> int:
+    path = f"/api/browser/pages/{offer_id}"
+    return client.post(path, json={"html": html}, headers=EXTENSION).status_code
+
+
+def _fail(client: TestClient, offer_id: int) -> int:
+    path = f"/api/browser/pages/{offer_id}/failure"
+    return client.post(path, json={}, headers=EXTENSION).status_code
+
+
+@pytest.mark.parametrize("state", ["triaged", "later", "accepted"])
+def test_a_closing_check_refused_with_403_is_left_to_a_tab_and_is_no_error_of_the_scan(
+    env: Env, client: TestClient, state: str
+):
+    offer_id = _waiting(env, state)
+
+    for _ in range(2):  # Chrome is closed meanwhile: the page still waits for it
+        assert env.scan(client) == []
+        assert _pages(client) == [{"offer_id": offer_id, "url": SITE, "in_tab": True}]
+        assert env.asked == [SITE]
+    offer = env.stored(offer_id)  # the refusal stays on the offer, which is not said checked
+    assert (offer.state, offer.detail_error, offer.closed_checked_at) == (state, REFUSED, None)
+
+
+def test_a_waiting_offer_a_tab_reads_as_open_is_checked_again_a_day_later(
+    env: Env, client: TestClient
+):
+    offer_id = env.offer(state="triaged")
+    env.scan(client)
+
+    assert _send(client, offer_id, PAGE) == 204
+
+    offer = env.stored(offer_id)
+    assert (offer.state, offer.detail_error, offer.closed_at) == ("triaged", None, None)
+    assert (env.scan(client), _pages(client), env.asked) == ([], [], [SITE])
+    env.now[0] += timedelta(hours=25)
+    assert (env.scan(client), env.asked) == ([], [SITE, SITE])
+    assert [page["offer_id"] for page in _pages(client)] == [offer_id]
+
+
+@pytest.mark.parametrize(("state", "after"), [("triaged", "screened_out"), ("accepted",) * 2])
+def test_a_waiting_offer_a_tab_reads_as_closed_is_closed_once(
+    env: Env, client: TestClient, state: str, after: str
+):
+    offer_id = _waiting(env, state)
+    env.scan(client)
+
+    assert _send(client, offer_id, CLOSED_PAGE) == 204
+
+    offer = env.stored(offer_id)
+    assert offer.closed_at is not None
+    assert (offer.state, offer.detail_error) == (after, None)
+    assert _send(client, offer_id, CLOSED_PAGE) == 409
+    env.now[0] += timedelta(hours=25)
+    assert (env.scan(client), _pages(client), env.asked) == ([], [], [SITE])
+
+
+def test_a_closing_check_a_tab_cannot_read_is_recorded_and_asked_again_a_day_later(
+    env: Env, client: TestClient
+):
+    offer_id = env.offer(state="triaged")
+    env.scan(client)
+
+    assert _fail(client, offer_id) == 204  # the tab ended off the offer, for example
+
+    offer = env.stored(offer_id)
+    assert (offer.state, offer.detail_error) == ("triaged", "the page was not fetched")
+    assert offer.closed_at is None
+    assert _fail(client, offer_id) == 409
+    assert (env.scan(client), _pages(client), env.asked) == ([], [], [SITE])
+    env.now[0] += timedelta(hours=25)
+    assert (env.scan(client), env.asked) == ([], [SITE, SITE])
+    assert [page["offer_id"] for page in _pages(client)] == [offer_id]
+
+
+@pytest.mark.parametrize(
+    ("url", "refused"),
+    [(SITE.replace("https:", "http:"), None), (LESJEUDIS, LESJEUDIS_API)],
+    ids=["not-https", "only-its-api-says-closed"],
+)
+def test_a_closing_check_no_tab_can_do_stays_an_error_of_the_scan(
+    env: Env, client: TestClient, url: str, refused: str | None
+):
+    env.pages[refused or url] = (403, "Forbidden")
+    offer_id = env.offer(url=url, state="triaged")
+
+    for _ in range(2):
+        assert env.scan(client) == [f"Offer {offer_id}: its page was not read: {REFUSED}."]
+        assert _pages(client) == []
+
+
+def test_a_page_sent_while_a_scan_checks_the_offer_is_refused_and_asked_for_after(
+    env: Env, client: TestClient
+):
+    offer_id = env.offer(state="triaged")
+    sent: list[int] = []
+    env.on_ask = lambda: sent.append(_send(client, offer_id, CLOSED_PAGE))
+
+    engine = open_database(env.root)
+    errors = check_closed(engine, env.http, NOON.astimezone(UTC).replace(tzinfo=None))
+    engine.dispose()
+
+    assert (sent, errors) == ([409], [])
+    assert [page["offer_id"] for page in _pages(client)] == [offer_id]
+    assert env.stored(offer_id).closed_at is None
