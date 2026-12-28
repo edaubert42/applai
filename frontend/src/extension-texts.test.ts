@@ -8,9 +8,7 @@ import fr from "../../extension/locales/fr.json";
 
 const ROOT = resolve(__dirname, "../../extension");
 // Not converted yet: each slice of #1462 removes its own.
-const NOT_CONVERTED = [
-  "popup.js",
-];
+const NOT_CONVERTED: string[] = [];
 // Their French words are those sites write on their pages, matched there: data, not applAI's texts.
 const SITES_WORDS = ["send.js", "lock.js", "forms.js", "fill.js", "code_fill.js"];
 // A French letter, a guillemet, or a capitalised word (not a part of a name like ApplAI or Content-Type).
@@ -125,12 +123,10 @@ describe("the extension's texts", () => {
       "// Écris « ici »", 'const a = "Envoyer";', "const b = `réglages ${a}`;", 'const c = "« x »";',
       'const d = ["ApplAI", "Content-Type", "lock.js", "applAI is using this tab"];',
     ].join("\n");
-    expect(problems({}, {}, { "new.js": code, "popup.js": code, "send.js": code })).toEqual([
+    expect(problems({}, {}, { "new.js": code, "send.js": code })).toEqual([
       'new.js:2: text "Envoyer"', 'new.js:3: text "réglages "', 'new.js:4: text "« x »"',
     ]);
     const page = '<style>.a::after { content: "é"; }</style><!-- Écris --><p title="Fermer">ok</p><button>Envoyer</button>';
-    expect(problems({}, {}, { "new.html": page, "popup.html": page })).toEqual([
-      'new.html: text "Fermer"', 'new.html: text "Envoyer"', 'popup.html: text "Fermer"', 'popup.html: text "Envoyer"',
-    ]);
+    expect(problems({}, {}, { "new.html": page })).toEqual(['new.html: text "Fermer"', 'new.html: text "Envoyer"']);
   });
 });
