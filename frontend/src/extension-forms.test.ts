@@ -3,7 +3,7 @@
 import { afterEach, expect, test, vi } from "vitest";
 
 import { readForm } from "../../extension/forms.js";
-import { hideOverlay, showOverlay } from "../../extension/overlay.js";
+import { hideOverlay, showOverlay } from "../../extension/background/overlay.js";
 
 const FORM = `
   <form action="/apply" method="post">
@@ -127,12 +127,12 @@ test("a file input taking several files is read as multiple, and with values giv
     [null, "CV_Camille_Martin.pdf, Lettre_de_motivation_Camille_Martin.pdf"]);
 });
 
-// The frame the extension draws on a tab it uses (extension/overlay.js).
+// The frame the extension draws on a tab it uses (extension/background/overlay.js).
 test("a page with the overlay gives the same fields as without it", async () => {
   document.body.innerHTML = FORM;
   const fields = await readForm(document);
 
-  showOverlay(undefined, document);
+  showOverlay("applAI utilise cet onglet", document);
 
   expect(document.getElementById("applai-overlay")).not.toBeNull();
   expect(await readForm(document)).toEqual(fields);
@@ -144,8 +144,8 @@ test("the overlay is a 4 px green frame and a label that catch no click, and one
   document.body.innerHTML = FORM;
   const attach = vi.spyOn(Element.prototype, "attachShadow");
 
-  showOverlay(undefined, document);
-  showOverlay(undefined, document); // asked again: still one frame
+  showOverlay("applAI is using this tab", document);
+  showOverlay("applAI is using this tab", document); // asked again: still one frame
 
   const host = document.getElementById("applai-overlay") as HTMLElement;
   const shadow = attach.mock.results.at(-1)?.value as ShadowRoot;
@@ -174,7 +174,7 @@ test("the overlay runs alone as Chrome sends it", () => {
   const show = new Function(`return (${showOverlay.toString()})`)() as typeof showOverlay;
   const hide = new Function(`return (${hideOverlay.toString()})`)() as typeof hideOverlay;
 
-  show();
+  show("applAI utilise cet onglet");
   expect(document.getElementById("applai-overlay")).not.toBeNull();
   hide();
   expect(document.getElementById("applai-overlay")).toBeNull();
