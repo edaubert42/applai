@@ -1,13 +1,14 @@
 // The side panel's overview, what the panel opens on: the offer's card, how many fields the page shows filled, the
 // required ones still empty (« Pour toi », a click outlines one in the page) and one row per drafted
 // answer and for the letter, each saying whether its field shows its text. The page is read in the
-// page itself (readForm with values): at the opening, each time the overview shows again and when
-// the panel's window takes the focus, never on a timer. A page Chrome does not script gives no
-// count and no state. It posts nothing and sends nothing (ADR 0003).
+// page itself (readForm with values, seenFiles): at the opening, each time the overview shows again,
+// when the panel's window takes the focus, and on a timer while a file is not seen in it (panel.js).
+// A page Chrome does not script gives no count and no state. It posts nothing and sends nothing
+// (ADR 0003).
 import { readForm } from "../forms.js";
 import { button, h, offerCard, tags } from "../popup.js";
 import { fieldOf, same, shownOf } from "./answers.js";
-import { markSlot } from "./page.js";
+import { markSlot, seenFiles } from "./page.js";
 import { writes } from "./question.js";
 
 let watching = null; // the one « focus » listener: a panel opened again takes the place of the last
@@ -16,14 +17,21 @@ const filled = (field) => Array.isArray(field.value) ? field.value.length > 0 : 
 const plural = (n, word, ending) => `${n} ${word}${n > 1 ? "s" : ""} ${ending}${n > 1 ? "s" : ""}`;
 
 // What it shows (tabId, redraw: the panel's draw, current: the status read last, draft(): the draft,
-// pick: opens an answer alone, infos(): opens « Mes infos »): nodes() are its section, entry() the row
-// of « Mes infos », read() reads the page again, never rejecting, page() gives its fields as last read.
-export function overviewSection({ tabId, redraw, current, draft, pick, infos }) {
-  let fields = null, reads = 0; // the page's fields as last read, null when it was not read; the reads begun
-  const read = async () => {
+// pick: opens an answer alone, infos(): opens « Mes infos », names(): the files' names): nodes() are its
+// section, entry() the row of « Mes infos », read() reads the page again, never rejecting, and says
+// whether it changed (keep: a failed read leaves the last), page() gives its fields as last read,
+// files() what seenFiles found.
+export function overviewSection({ tabId, redraw, current, draft, pick, infos, names }) {
+  let fields = null, files = null, reads = 0; // the page as last read, null when it was not; the reads begun
+  const run = (func, ...args) => chrome.scripting.executeScript({ target: { tabId }, func, args: [null, ...args] })
+    .then(([page]) => page?.result ?? null, () => null);
+  const read = async (keep = false) => {
     const mine = ++reads;
-    const [page] = await chrome.scripting.executeScript({ target: { tabId }, func: readForm, args: [null, false, true] }).catch(() => []);
-    if (mine === reads) fields = Array.isArray(page?.result) ? page.result : null; // an older read answered last is dropped
+    const [form, found] = await Promise.all([run(readForm, false, true), run(seenFiles, names())]);
+    if (mine !== reads || (keep && !(form && found))) return false; // an older read answered last is dropped
+    const before = JSON.stringify([fields, files]);
+    [fields, files] = [Array.isArray(form) ? form : null, found];
+    return JSON.stringify([fields, files]) !== before;
   };
   if (watching) window.removeEventListener("focus", watching);
   window.addEventListener("focus", (watching = () => read().then(redraw)));
@@ -60,5 +68,5 @@ export function overviewSection({ tabId, redraw, current, draft, pick, infos }) 
     row.append(h("span", { class: "note" }, "E-mail, téléphone, liens, salaire… à copier"));
     return [h("ul", { class: "entry" }, h("li", {}, row)), writes(current()) && h("p", { class: "note" }, "Clic droit sur une case de la page : « rédiger la réponse »")];
   };
-  return { nodes, entry, read, page: () => fields };
+  return { nodes, entry, read, page: () => fields, files: () => files };
 }

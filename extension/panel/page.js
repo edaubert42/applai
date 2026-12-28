@@ -55,6 +55,53 @@ export function markField(root, label, mark) {
   return field ? { value: field.type === "file" ? null : field.value } : null;
 }
 
+// Run in the page, alone: which of names the page shows, as text the candidate sees, in the block of a
+// control to choose a file (its input, shown or not, or a button named for it): the largest one around
+// it holding no other field or such control. chooser: whether a shown button chooses a file.
+export function seenFiles(root, names) {
+  root ??= document;
+  const win = root.defaultView ?? globalThis;
+  const CHOOSE = /^(parcourir|browse|joindre|attach|upload|importer|televerser)$|\b(parcourir|browse|choisir|choisissez|selectionner|selectionnez|ajouter|ajoutez|joindre|joignez|importer|importez|telecharger|telechargez|televerser|televersez|deposer|deposez|remplacer|attach|upload|choose|select|add|replace)\b.{0,30}\b(fichiers?|files?|cv|resume|documents?|lettre|cover letter|piece jointe)\b/;
+  const FIELD = 'input:not([type="hidden"], [type="submit"], [type="button"], [type="reset"], [type="image"], [type="file"]), select, textarea, [type="submit"]';
+  const slotted = (node) => (node.localName === "slot" ? node.assignedNodes() : []);
+  const inside = (node) => [...(slotted(node).length ? slotted(node) : (node.shadowRoot ?? node).childNodes)];
+  const all = (node, selector, found = []) => {
+    for (const el of node ? inside(node).filter(({ nodeType }) => nodeType === 1) : []) {
+      if (el.matches(selector)) found.push(el);
+      all(el, selector, found);
+    }
+    return found;
+  };
+  const up = (node) => node.assignedSlot ?? node.parentElement ?? node.getRootNode().host ?? null;
+  const gone = (el) => el.hidden || win.getComputedStyle(el).display === "none";
+  const displayed = (el) => !el || (!gone(el) && displayed(up(el)));
+  const textOf = (node, visible = true) => {
+    if (node.nodeType === 3) return visible ? node.data : "";
+    if (node.nodeType !== 1 || node.matches("style, script, noscript, template, select, textarea") || gone(node)) return "";
+    const seen = win.getComputedStyle(node).visibility !== "hidden";
+    return inside(node).map((child) => textOf(child, seen)).join(" ");
+  };
+  const flat = (text) => text.normalize("NFC").replace(/\s+/g, " ");
+  const fold = (text) => (text ?? "").normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^a-z]+/g, " ").trim();
+  const inputs = all(root, 'input[type="file"]');
+  const buttons = all(root, 'button, [role="button"], input[type="button"], label').filter((el) => !el.control && displayed(el) &&
+    [el.tagName === "INPUT" ? el.value : textOf(el), el.getAttribute("aria-label"), el.getAttribute("title")].some((label) => CHOOSE.test(fold(label))));
+  const alone = (node) => !all(node, `${FIELD}, main, form, nav, header, footer`).length &&
+    all(node, 'input[type="file"]').length <= 1 && all(node, "*").filter((el) => buttons.includes(el)).length <= 1;
+  const blockOf = (control) => {
+    let at = control;
+    for (let next = up(at); next && !next.matches("form, main, body, html") && !at.matches('fieldset, [role="group"]') && alone(next); next = up(at)) at = next;
+    return at;
+  };
+  const texts = [...new Set([...inputs, ...buttons].map(blockOf))].filter(displayed).map((block) => flat(textOf(block)));
+  // The name whole: « Mon_CV.pdf » and « CV.pdf.bak » are other files.
+  const holds = (name) => {
+    const whole = new RegExp(`(?<![\\p{L}\\p{N}_.-])${flat(name).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}_-]|\\.[\\p{L}\\p{N}])`, "u");
+    return texts.some((text) => whole.test(text));
+  };
+  return { seen: names.filter(holds), chooser: buttons.length > 0 };
+}
+
 // Run in the page, alone: the file input readForm lists at index (its order, forms.js's constants and
 // helpers as fill.js has them), outlined and scrolled to when mark is true, the one outlined before put
 // back; whether the field at that index is a file input (any field when any is true). With index
