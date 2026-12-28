@@ -4,12 +4,12 @@
 // Each is kept in chrome.storage.session, so a worker Chrome stopped loses none, until its tab shows. With
 // no form after LATE_MS, checked at the minute's alarm, a notification says why, once; one that ended, or
 // whose offer the site closed, is said at once and forgotten. It only shows tabs: it sends nothing (ADR 0003).
+import { lookup, readLanguage, t } from "../texts.js";
 import { applaiFetch } from "./connection.js";
 import { lockedTabs, lockEntry } from "./send_lock.js";
 
 export const FRONT = "front:"; // the key's start, then the application's id: { at, windowId, tabId (the offer's page), told }
 const LATE_MS = 120_000;
-const ENDED = { sent: "Candidature déjà envoyée", refused: "Candidature déjà refusée par l'entreprise", dropped: "Candidature déjà abandonnée" };
 export const TAB = "tab:"; // the start of its notification's id, then the application's
 export const opened = new Map(); // application id: the tab code_fill.js opened, not locked yet
 
@@ -111,20 +111,20 @@ export async function showFronts(listed, fetch, browser, known) {
 }
 
 async function whyNoTab(applicationId, listed, fetch, browser) {
-  const accepted = "L'offre est acceptée, mais son formulaire ne s'est pas ouvert"; // its page may be
+  await readLanguage(browser);
   let read;
   try {
     const answer = await applaiFetch(fetch, browser, `/api/applications/${applicationId}/review`);
-    if (!answer.ok) return { title: `applAI a répondu ${answer.status}`, message: `${accepted}.` };
+    if (!answer.ok) return { title: t("notification.answered", { status: answer.status }), message: t("front.accepted") };
     read = await answer.json();
   } catch {
-    return { title: "applAI ne répond pas", message: `${accepted} : relance applAI.` };
+    return { title: t("notification.stopped"), message: t("front.accepted.restart") };
   }
-  const offer = `${read.title}, ${read.company}`, follow = `${offer} : ouvre applAI pour suivre la candidature.`;
-  const over = { over: true, message: `${offer} : aucun formulaire ne s'ouvre.` };
-  if (read.state in ENDED) return { ...over, title: ENDED[read.state] };
-  if (listed.has(applicationId)) return { title: "Formulaire pas encore ouvert", message: `${offer} : son formulaire ne s'ouvre pas, l'extension réessaie chaque minute.` };
+  const offer = `${read.title}, ${read.company}`, ended = lookup(`front.ended.${read.state}`);
+  const over = { over: true, message: t("front.nothing_opens", { offer }) };
+  if (ended) return { ...over, title: ended };
+  if (listed.has(applicationId)) return { title: t("front.not_open"), message: t("front.not_open.message", { offer }) };
   const looking = read.state === "created" && !read.form_url && !read.copilot_tab_closed;
-  if (looking && read.offer_closed) return { ...over, title: "Offre fermée par le site" };
-  return { title: looking ? "Formulaire pas encore trouvé" : "Formulaire non ouvert", message: follow };
+  if (looking && read.offer_closed) return { ...over, title: t("front.offer_closed") };
+  return { title: t(looking ? "front.not_found" : "front.no_tab"), message: t("front.follow", { offer }) };
 }

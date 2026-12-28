@@ -19,7 +19,7 @@ export function offerNodes(status) {
   return [
     offerCard({ ...offer, tags: triaged ? tags(status) : "" }),
     h("p", { class: "note lock" }, line),
-    link && h("div", { class: "actions" }, h("a", { class: "voir", href: APPLAI, target: "_blank", rel: "noopener" }, t("offer.open_applai"))),
+    link && h("div", { class: "actions" }, h("a", { class: "voir", href: APPLAI, target: "_blank", rel: "noopener" }, t("lock.open_applai"))),
     triaged && h("p", { class: "score" }, t("offer.score", { n: offer.score })),
     list(t("offer.mission"), offer.mission),
     list(t("offer.pros"), offer.pros.map(({ text }) => text)),

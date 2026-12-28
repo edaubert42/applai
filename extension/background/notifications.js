@@ -7,6 +7,7 @@
 // where the panel opens. Nothing here sends or authorizes a send (ADR 0003).
 import { READ } from "../background.js";
 import { openAskedTabs } from "../code_fill.js";
+import { lookup, readLanguage, t } from "../texts.js";
 import { APPLAI, applaiFetch, send } from "./connection.js";
 import { askFront, inTurn, notify, openIn, TAB } from "./fronts.js";
 import { lastLocks } from "./send_lock.js";
@@ -15,21 +16,14 @@ const LISTED = "/api/browser/notifications";
 const MANY = 3;
 const IDS = 40; // offers named in an id, which Chrome cuts at 500 characters
 const ID = /^offers:([\d,]+):(\d*)$/; // the offers, then the window
-const POSTULER = [{ title: "Postuler" }, { title: "Voir l'offre" }];
-const REFUSED = {
-  offer_unknown: ["Offre introuvable", "applAI ne connaît pas cette offre."],
-  offer_declined: ["Offre déjà déclinée", "Tu as décliné cette offre dans applAI."],
-  offer_closed: ["Offre fermée", "Le site a fermé cette offre."],
-  company_full: ["Plus de place chez cette entreprise", "Ta limite de candidatures y est atteinte."],
-  demo: ["applAI est en démo", "La démo n'accepte aucune offre."],
-};
+const buttons = () => [{ title: t("notification.apply") }, { title: t("notification.view") }];
 
 function worded([offer, ...others]) {
-  if (others.length) return { title: `${others.length + 1} bonnes offres trouvées`, message: "Clique pour les voir dans applAI." };
+  if (others.length) return { title: t("notification.offers", { n: others.length + 1 }), message: t("notification.offers.message") };
   const { title, company, score, earlier_application: earlier, started_application: started } = offer;
-  const known = earlier ? `\nDéjà postulé chez ${earlier.company} : ${earlier.title}`
-    : started ? `\nDéjà commencée dans applAI : ${started}` : "";
-  return { title, message: `${company} · ${score}/100${known}`, buttons: POSTULER };
+  const known = earlier ? `\n${t("notification.applied", earlier)}`
+    : started ? `\n${t("notification.started", { title: started })}` : "";
+  return { title, message: `${company} · ${score}/100${known}`, buttons: buttons() };
 }
 
 async function notifyOffers(fetch, browser) {
@@ -54,6 +48,7 @@ async function notifyOffers(fetch, browser) {
     if (!groups.has(id) && id.match(ID)?.[1].split(",").some((offer) => listed.has(offer))) await browser.notifications.clear(id);
   }
   const marked = [];
+  await readLanguage(browser);
   for (const [id, group] of groups) if (await notify(id, worded(group), browser)) marked.push(...group.map((offer) => offer.id));
   if (marked.length) await send(fetch, browser, `${LISTED}/shown`, { offer_ids: marked });
 }
@@ -88,10 +83,11 @@ async function apply(offer, id, windowId, panels, fetch, browser) {
     if (!shown) await openAskedTabs(fetch, browser);
     return;
   }
-  const [title, why] = REFUSED[body?.detail] ?? [];
-  await notify(id, title ? { title, message: `${why} Aucune candidature créée.` }
-    : answer ? { title: `applAI a répondu ${answer.status}`, message: "« Postuler » n'a pas abouti : ouvre applAI, ou réessaie.", buttons: POSTULER }
-      : { title: "applAI ne répond pas", message: "Relance-le, puis clique de nouveau sur « Postuler ».", buttons: POSTULER }, browser);
+  await readLanguage(browser);
+  const title = lookup(`refused.${body?.detail}.title`);
+  await notify(id, title ? { title, message: `${lookup(`refused.${body.detail}.message`)} ${t("refused.nothing_created")}` }
+    : answer ? { title: t("notification.answered", { status: answer.status }), message: t("notification.apply_failed"), buttons: buttons() }
+      : { title: t("notification.stopped"), message: t("notification.stopped.apply"), buttons: buttons() }, browser);
   const wasOpen = (await panels).some((panel) => [windowId, -1].includes(panel.windowId)); // -1: Chrome does not say
   if (windowId !== undefined && !wasOpen) await browser.sidePanel.close?.({ windowId });
 }
