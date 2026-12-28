@@ -99,7 +99,7 @@
   };
   // What the candidate's event causes: all its own handlers do (acting), then, for a site that checks
   // or uploads first, a submit or a click in the same form as the button they pressed (cause). A
-  // field clicked, or another form's button, causes nothing later. A submit proves nothing by its
+  // field clicked, another form's button or one in no form causes nothing later. A submit proves nothing by its
   // own isTrusted: a script's is trusted too.
   const SENDING_MS = 60_000, OTHER_MS = 5_000; // a CV may take a minute to go; another button's work, less
   let acting = false, cause = null;
@@ -112,13 +112,13 @@
       const enters = event.type === "keydown" && field?.localName === "input"; // Enter submits its form
       if (control || enters) {
         const long = enters || names || control.type === "submit" || control.type === "image";
-        cause = { form: formOf(control ?? field), names, until: Date.now() + (long ? SENDING_MS : OTHER_MS) };
+        cause = { form: formOf(control ?? field), until:Date.now() + (long ? SENDING_MS : OTHER_MS) };
       }
       return true;
     }
     if (acting) return true;
     if (!cause || Date.now() > cause.until) return false;
-    return cause.form ? cause.form === formOf(submits ? event.target : control) : cause.names;
+    return Boolean(cause.form) && cause.form === formOf(submits ? event.target : control);
   };
   const controlNexts = (control) =>
     Boolean(control) && !controlSends(control) && labels(control).some((label) => NEXT.test(label));
@@ -144,13 +144,15 @@
     lastNextAt = now;
     readFields().then((fields) => notify({ type: "applai-copilot-fields", fields }), () => {});
   };
-  // « Postuler » alone may only open the form: with no field in its form, or in no form on a page
-  // that asks for no file, it is no send.
+  // « Postuler » alone may only open the form: with no field in its form, shadow roots and slots
+  // included, or in no form on a page with nothing typed and no file asked, it is no send.
+  const asks = (node) => (node.matches?.("input, select, textarea") && !UNTYPED.includes(node.type))
+    || [...((node.localName === "slot" && node.assignedElements().length && node.assignedElements()) || (node.shadowRoot ?? node).children || [])].some(asks);
   const opensOnly = (control, fields) => {
     if (!labels(control).flatMap((label) => label.match(SEND) ?? []).every((word) => OPENS.includes(word))) return false;
     const form = formOf(control);
-    return form ? ![...form.elements].some((el) => el.matches("input, select, textarea") && !UNTYPED.includes(el.type))
-      : !fields.some((field) => field.file !== undefined);
+    return form ? ![...form.elements, form].some(asks)
+      : !fields.some((field) => field.file !== undefined || field.value);
   };
   const emitSend = (control) => {
     const now = Date.now();

@@ -111,16 +111,17 @@ export async function openPanel(view, given = null) {
     };
     watch();
   } catch {
-    say(t(await unrecorded().catch(() => false) ? "panel.send_not_recorded" : "panel.stopped"));
+    const report = await unrecorded().catch(() => null);
+    say(t(!report ? "panel.stopped" : report.path === "/unconfirmed" ? "panel.send_unconfirmed_not_recorded" : "panel.send_not_recorded"));
   }
 }
 
-// Whether the window's tab holds a send of the candidate's that applAI has not taken yet: the worker
-// posts it again each minute (background/sends.js).
+// The send of the candidate's in the window's tab that applAI has not taken yet: the worker posts it
+// again each minute (background/sends.js). With `changes`, whether they concern it.
 async function unrecorded(changes = null) {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   const key = `${COPILOT_SEND_PREFIX}${(await entryOf(tab?.id))?.applicationId}`;
-  return key in (changes ?? await chrome.storage.local.get(key));
+  return changes ? key in changes : (await chrome.storage.local.get(key))[key];
 }
 
 // Reads the application of an agent's tab again every POLL_MS, until nothing more will change.

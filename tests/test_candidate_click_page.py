@@ -19,7 +19,8 @@ FORMS = f"""<!doctype html><title>Brindille Logistique</title>
 Envoyer ma candidature</button><label id="label" for="send">Fini</label></form>
 <form id="news" onsubmit="return false"><input name="mail"><button id="subscribe">Continuer</button>
 </form><div id="card" onclick="document.querySelector('#send').click()">Terminer</div>
-<button id="loose" onclick="fetch('{SENT}', {{method: 'POST'}})">Envoyer</button>"""
+<button id="loose" onclick="fetch('{SENT}', {{method: 'POST'}})">Envoyer</button>
+<button id="banner">Continuer</button>"""
 # The same form drawn by a web component: its fields in a shadow root, its buttons' labels slotted.
 SHADOW = f"""<!doctype html><title>Brindille Logistique</title><x-form></x-form><script>
 customElements.define("x-button", class extends HTMLElement {{ connectedCallback() {{
@@ -110,6 +111,12 @@ def test_a_script_s_send_just_after_a_click_on_another_form_s_button_is_cancelle
     assert (done["posted"], _types(done)) == ([], ["fields"])
 
 
+def test_a_click_on_a_button_in_no_form_lets_no_script_s_send_pass_later():
+    later = "script document.querySelector('#send').click(); script apply.requestSubmit()"
+    done = _clicked(THEIRS, f"click #banner; {later}")
+    assert (done["posted"], _types(done)) == ([], ["fields"])
+
+
 @pytest.mark.parametrize("page", [FORMS, SHADOW], ids=["plain", "shadow"])
 def test_while_an_agent_works_in_the_tab_every_send_is_cancelled_trusted_or_not(page: str):
     send = f"{IN[page]}.querySelector('#send').click()"
@@ -136,6 +143,22 @@ def test_a_postuler_that_only_opens_the_form_goes_through_and_is_reported_as_no_
     assert (opened["title"], opened["messages"]) == ("opened form", [])
     asks_a_cv = OPENS % "<label>CV <input type='file' name='cv'></label>"
     assert _types(_clicked(THEIRS, "click #open", asks_a_cv)) == ["send"]
+
+
+# The fields drawn by a web component: one in its shadow root, under a <style> and a slot.
+SHADOW_FIELDS = """<!doctype html><title>Offre</title><form id="go" onsubmit="return false">
+<x-field></x-field><button>Postuler</button></form><script>
+customElements.define("x-field", class extends HTMLElement { connectedCallback() {
+  this.attachShadow({mode: "open"}).innerHTML =
+    "<style>b { color: red }</style><slot></slot><input name='nom'>"; } });</script>"""
+NO_FORM = """<!doctype html><title>Offre</title><label>Nom <input name="nom"></label>
+<button id="open">Postuler</button>"""
+
+
+def test_a_postuler_with_fields_in_shadow_roots_or_typed_in_no_form_is_reported_as_a_send():
+    assert _types(_clicked(THEIRS, "click button", SHADOW_FIELDS)) == ["send"]
+    assert _types(_clicked(THEIRS, "fill input=>Zoé; click #open", NO_FORM)) == ["send"]
+    assert _types(_clicked(THEIRS, "click #open", NO_FORM)) == []
 
 
 def test_the_candidate_s_sign_in_goes_through_and_is_reported_as_no_send():

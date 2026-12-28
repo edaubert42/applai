@@ -421,6 +421,17 @@ test.each([
   expect(line(tab)).toBe(sent);
 });
 
+test.each([
+  ["fr", "applAI ne répond pas : ton envoi n'est pas enregistré. Relance-le, puis clique « Je l'ai envoyée » quand il s'affiche, en une minute."],
+  ["en", "applAI is not answering: your send is not recorded. Restart it, then click “I sent it” when it shows, within a minute."],
+])("applAI not reached at an unconfirmed send, in %s: the panel asks for the click that records it", async (language, said) => {
+  const tab = await speaking(language, agentTab({ entry: EARLY, status: BEFORE, review: { state: "created" } }));
+  await tab.chrome.storage.local.set({ "copilot-send:42": { path: "/unconfirmed", body: {} } });
+  tab.now.down = true;
+  await opened(tab);
+  expect(tab.view.textContent).toBe(said);
+});
+
 test("applAI stopped with no send waiting: the panel only says it does not answer", async () => {
   const tab = agentTab({ entry: EARLY, down: true });
   await opened(tab);
