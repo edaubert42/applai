@@ -1,6 +1,7 @@
 // The tabs the worker uses: the applAI tab group, the frame shown while a tab is in use, and the wait for a tab to load.
-import { hideOverlay, showOverlay } from "../overlay.js";
+import { readLanguage, t } from "../texts.js";
 import { send } from "./connection.js";
+import { hideOverlay, showOverlay } from "./overlay.js";
 
 const LOADED_WITHIN_MS = 30_000; // a form's tab, then it is reported as not loaded
 
@@ -45,12 +46,13 @@ export async function groupTab(tab, browser) {
 // Run work while the page shows the frame of a tab in use, and remove it when the work ends, success
 // or failure. A frame that cannot be drawn or removed (a page Chrome does not script) is not an error.
 export async function framed(tab, browser, work) {
-  const run = async (func) => {
+  const run = async (func, args) => {
     try {
-      await browser.scripting.executeScript({ target: { tabId: tab.id }, func });
+      await browser.scripting.executeScript({ target: { tabId: tab.id }, func, ...(args ? { args } : {}) });
     } catch { /* the page is gone or not scriptable */ }
   };
-  await run(showOverlay);
+  await readLanguage(browser);
+  await run(showOverlay, [t("frame.in_use")]);
   try {
     return await work();
   } finally {

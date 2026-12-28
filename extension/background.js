@@ -9,11 +9,13 @@ import { reportTabs, sleep } from "./background/tabs.js";
 import { COPILOT_FIELDS, COPILOT_SAVED, copilotFields, copilotSaved, saveEdits } from "./background/copilot_edits.js";
 import { clearLocksOnStartup, LOCK, lockAnswer, lockLost, syncLocks, tabLeft } from "./background/send_lock.js";
 import { COPILOT_SEND, copilotSend, flushCopilotSends, sendForms } from "./background/sends.js";
+import { LANGUAGE } from "./texts.js";
 
 export const READ = "read-pages";
 export const WAKE = "applai-wake"; // the type of the message applAI's page sends (wake.js)
 const RELOAD = "applai-reload"; // the type of the message its Relancer button sends (wake.js)
 const PANEL = "applai-panel"; // the type of the message it sends in the click that starts an application
+const LANGUAGES = { "applai-language-fr": "fr", "applai-language-en": "en" }; // the language it shows
 const SEARCHES_WITHIN_MS = 900_000; // 15 searches with 5 to 10 s pauses; a longer one is stuck
 const ROUND_WITHIN_MS = 300_000; // a round, then the next alarm starts another
 
@@ -51,10 +53,11 @@ if (globalThis.chrome?.alarms) {
     round(ALL);
     searchAts();
   });
-  // The wake, the reload and the panel of applAI's page (wake.js): only a message with that type and
-  // nothing else, from a page at applAI's own origin. The wake asks for the send lock's tabs, which starts
-  // the form_filler at once (#598), and never a send; the reload reloads the extension from its folder
-  // (Relancer, on applAI's services), which sends nothing; the panel opens the side panel in that window.
+  // The wake, the reload, the panel and the language of applAI's page (wake.js): only a message with that
+  // type and nothing else, from a page at applAI's own origin. The wake asks for the send lock's tabs, which
+  // starts the form_filler at once (#598), and never a send; the reload reloads the extension from its folder
+  // (Relancer, on applAI's services), which sends nothing; the panel opens the side panel in that window;
+  // the language is kept, and the menu renamed in it.
   // lock.js's messages (applai-lock, applai-copilot-fields, -saved, -send) come from this
   // extension's own content script in a tab.
   chrome.runtime.onMessage.addListener((message, sender, answer) => {
@@ -85,7 +88,7 @@ if (globalThis.chrome?.alarms) {
       lockAnswer(sender.tab.id, chrome).then(answer);
       return true; // answered once the locks are read
     }
-    if (![WAKE, RELOAD, PANEL].includes(message.type)) return;
+    if (![WAKE, RELOAD, PANEL, ...Object.keys(LANGUAGES)].includes(message.type)) return;
     // The side panel's (panel/lock.js), once the candidate took a tab over: at once, whatever round runs.
     if (message.type === WAKE && sender?.id === chrome.runtime.id && !sender.tab && sender.url === chrome.runtime.getURL("panel.html")) {
       syncLocks();
@@ -94,6 +97,10 @@ if (globalThis.chrome?.alarms) {
     if (!sender?.url || new URL(sender.url).origin !== new URL(APPLAI).origin) return;
     if (message.type === RELOAD) chrome.runtime.reload();
     else if (message.type === WAKE) round([syncLocks]);
+    else if (Object.hasOwn(LANGUAGES, message.type)) {
+      // Not kept, or the menu not remade: the page's next load sends it again.
+      chrome.storage.local.set({ [LANGUAGE]: LANGUAGES[message.type] }).then(() => addMenu(chrome)).catch(() => {});
+    }
     // Before any await: Chrome takes the page's click only until then.
     else if (ownTab) chrome.sidePanel.open({ windowId: sender.tab.windowId }).catch(() => {});
   });

@@ -274,10 +274,11 @@ test("once reloaded, the extension asks applAI for its pages at once, so it show
 });
 
 // The content script on applAI's page, run as Chrome runs it: a classic script on window.
-async function pageWith() {
+async function pageWith(stored = {}) {
   const page = new EventTarget();
   const relayed = [];
   page.location = new URL(APPLAI);
+  page.localStorage = { getItem: (key) => stored[key] ?? null };
   const real = { window: globalThis.window, chrome: globalThis.chrome };
   globalThis.window = page;
   globalThis.chrome = { runtime: { sendMessage: async (message) => { relayed.push(message); } } };
@@ -562,6 +563,128 @@ test("worker saves a copilot tab's fields only from its own content script", asy
     await worker.settle();
     assert.deepEqual(worker.asked, ["/api/browser/copilot/42/saved"]);
   } finally { worker.done(); }
+});
+
+// applAI's language (#1463): a storage that keeps, and a menu as Chrome holds it, one per id.
+async function languageWorker(kept = {}) {
+  const worker = await startWorker();
+  const menus = new Map(), refused = [];
+  const real = { set: async (values) => { Object.assign(kept, values); }, removeAll: async () => menus.clear() };
+  Object.assign(globalThis.chrome.storage.local, { get: async (key) => ({ [key]: kept[key] }), set: real.set });
+  Object.assign(globalThis.chrome.contextMenus, {
+    removeAll: real.removeAll,
+    create: ({ id, title }) => (menus.has(id) ? refused.push(title) : menus.set(id, title)),
+  });
+  const say = async (type, sender = PAGE) => { worker.listeners.message({ type }, sender); await worker.settle(); };
+  const install = async () => { worker.listeners.installed({ reason: "update" }); await worker.settle(); };
+  return { ...worker, kept, real, refused, say, install, menu: () => menus.get("applai-question") };
+}
+
+const FRENCH_MENU = "applAI : rédiger la réponse", ENGLISH_MENU = "applAI: draft the answer";
+
+test("English from applAI's page renames the menu at once, and it is still English once the worker starts again", async () => {
+  const worker = await languageWorker();
+  try {
+    await worker.install();
+    assert.equal(worker.menu(), FRENCH_MENU);
+    await worker.say("applai-language-en");
+    assert.deepEqual([worker.menu(), worker.kept.language], [ENGLISH_MENU, "en"]);
+  } finally { worker.done(); }
+  const again = await languageWorker(worker.kept);
+  try {
+    await again.install();
+    assert.equal(again.menu(), ENGLISH_MENU);
+    await again.say("applai-language-fr");
+    assert.equal(again.menu(), FRENCH_MENU);
+  } finally { again.done(); }
+});
+
+test("an unknown language, or one from another origin or port, keeps the language kept before; none or unknown kept is French", async () => {
+  const worker = await languageWorker({ language: "en" });
+  try {
+    await worker.install();
+    const refused = [{ url: "https://www.example.org/" }, { url: "http://127.0.0.1:9999/" }, {}];
+    for (const sender of refused) await worker.say("applai-language-fr", sender);
+    for (const type of ["applai-language-de", "applai-language"]) await worker.say(type);
+    worker.listeners.message({ type: "applai-language-fr", more: 1 }, PAGE);
+    await worker.settle();
+    assert.deepEqual([worker.menu(), worker.kept.language], [ENGLISH_MENU, "en"]);
+    for (const language of [undefined, "de"]) {
+      worker.kept.language = language;
+      await worker.install();
+      assert.equal(worker.menu(), FRENCH_MENU);
+    }
+  } finally { worker.done(); }
+});
+
+test("applAI stopped: the extension keeps the last language", async () => {
+  const worker = await languageWorker();
+  try {
+    await worker.say("applai-language-en");
+    globalThis.fetch = async () => { throw new TypeError("fetch failed"); };
+    worker.listeners.alarm({ name: "read-pages" });
+    await worker.install();
+    assert.deepEqual([worker.menu(), worker.kept.language], [ENGLISH_MENU, "en"]);
+  } finally { worker.done(); }
+});
+
+test("two changes of language at once: one menu, in the last one chosen", async () => {
+  const worker = await languageWorker();
+  try {
+    let slow = true;
+    globalThis.chrome.contextMenus.removeAll = async () => {
+      if (slow) { slow = false; await new Promise((resolve) => setTimeout(resolve, 5)); }
+      await worker.real.removeAll();
+    };
+    worker.listeners.message({ type: "applai-language-fr" }, PAGE);
+    worker.listeners.message({ type: "applai-language-en" }, PAGE);
+    await worker.settle();
+    assert.deepEqual([worker.menu(), worker.refused, worker.kept.language], [ENGLISH_MENU, [], "en"]);
+  } finally { worker.done(); }
+});
+
+test("a language that cannot be kept, or a menu Chrome refuses to remake, changes nothing shown, and the next message does it", async () => {
+  const worker = await languageWorker();
+  try {
+    await worker.install();
+    globalThis.chrome.storage.local.set = async () => { throw new Error("quota"); };
+    await worker.say("applai-language-en");
+    assert.deepEqual([worker.menu(), worker.kept.language], [FRENCH_MENU, undefined]);
+    globalThis.chrome.storage.local.set = worker.real.set;
+    globalThis.chrome.contextMenus.removeAll = async () => { throw new Error("no menus"); };
+    await worker.say("applai-language-en");
+    assert.deepEqual([worker.menu(), worker.kept.language], [FRENCH_MENU, "en"]);
+    globalThis.chrome.contextMenus.removeAll = worker.real.removeAll;
+    await worker.say("applai-language-en");
+    assert.equal(worker.menu(), ENGLISH_MENU);
+  } finally { worker.done(); }
+});
+
+test("applAI's page sends its language at its own load and on each change, and none or an unknown one not at all", async () => {
+  const stored = { "applai.language": "en" };
+  const page = await pageWith(stored);
+  try {
+    assert.deepEqual(page.relayed, [{ type: "applai-language-en" }]);
+    stored["applai.language"] = "fr";
+    page.post({ type: "applai-language" }, { origin: "https://www.example.org" });
+    page.post({ type: "applai-language" }, { from: {} });
+    page.post({ type: "applai-language", language: "fr" });
+    assert.equal(page.relayed.length, 1);
+    page.post({ type: "applai-language" });
+    assert.deepEqual(page.relayed.at(-1), { type: "applai-language-fr" });
+  } finally { page.done(); }
+  for (const unknown of [{}, { "applai.language": "de" }]) {
+    const other = await pageWith(unknown);
+    try {
+      other.post({ type: "applai-language" });
+      assert.deepEqual(other.relayed, []);
+    } finally { other.done(); }
+  }
+});
+
+test("a key no dictionary holds shows as itself", async () => {
+  const { lookup, t } = await import("./texts.js");
+  assert.deepEqual([t("no.such_key", { n: 1 }), lookup("no.such_key"), t("toString")], ["no.such_key", undefined, "toString"]);
 });
 
 test("the minute's round saves the candidate's edits", async () => {
