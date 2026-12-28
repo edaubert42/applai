@@ -258,7 +258,7 @@ export function answersSection({ applicationId: id, tabId, call, redraw, current
     running = false;
     redraw();
   };
-  const unchanged = () => t("answers.unchanged");
+  const unchanged = t("answers.unchanged");
   const rewrite = (answer, quick = null, chosen = []) => { // a quick remark leaves the box as it is
     const text = quick ?? box.value.trim(), part = only.checked && passage !== null && shownOf(answer).includes(passage);
     const remarks = chosen.length
@@ -268,17 +268,17 @@ export function answersSection({ applicationId: id, tabId, call, redraw, current
       [draft, message] = [data, adjusted(answer, t("answers.adjusted"))];
       if (quick === null) box.value = "";
       forget();
-    }, true, unchanged());
+    }, true, unchanged);
   };
   const ask = (answer) => {
     const instruction = box.value.trim();
     versions = null; // a failed ask leaves no earlier ones to pick
-    return post(`/api/applications/${id}/answers/${answer.id}/variants`, instruction ? { instruction } : {}, (data) => { versions = data; }, false, unchanged());
+    return post(`/api/applications/${id}/answers/${answer.id}/variants`, instruction ? { instruction } : {}, (data) => { versions = data; }, false, unchanged);
   };
   const choose = (answer, n) => guarded(answer, () => post(`/api/applications/${id}/answers/${answer.id}/variants/${n}`, {}, (data) => {
     [draft, versions, box.value, message] = [data, null, "", adjusted(answer, t("answers.chosen"))];
     forget();
-  }, true, unchanged()));
+  }, true, unchanged));
   // The draft read again, unless the candidate changed an answer since it began.
   const refresh = async (given = null) => {
     const before = given ? ++edits : edits, fresh = given ? { ok: true, data: given } : await call(`/api/applications/${id}/draft`);
