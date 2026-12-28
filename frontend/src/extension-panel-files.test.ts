@@ -181,6 +181,41 @@ test("the page read fails once: the panel stays as it was and reads again", asyn
   expect(kinds(tab)).toEqual(["CV · joint"]);
 });
 
+const ONLY = (beside: string) => `<form><div><div>${BUTTON}</div>${beside}</div></form>`;
+test.each([
+  ["a refusal on its line", TAKEN(`${CV} : fichier trop volumineux`)],
+  ["a refusal beside it", TAKEN(`<span>${CV}</span><div>Échec de l'envoi</div>`)],
+  ["a sentence, upload-only form", ONLY(`<p>Votre ancien envoi : ${CV} est archivé.</p>`)],
+  ["a sentence around a bold name", ONLY(`<p>Exemple de nom : <b>${CV}</b></p>`)],
+  ["a link, upload-only form", ONLY(`<div><a href="/ancien">${CV}</a></div>`)],
+])("not « joint »: %s", async (_, html) => {
+  const tab = await opened({ status: CV_ONLY, html });
+
+  expect(kinds(tab)).toEqual(["CV · pas dans la page"]);
+});
+
+test("the name with its label, size and « Supprimer » is « joint »", async () => {
+  const tab = await opened({ status: CV_ONLY, html: ONLY(`<ul><li>Fichier : ${CV} (125 Ko) <button type="button">Supprimer</button></li></ul>`) });
+
+  expect(kinds(tab)).toEqual(["CV · joint"]);
+});
+
+test("a timed read begun while « Joindre ici » reads the page does not discard that read", async () => {
+  const tab = await timed({ status: EARLY, html: TAKEN("", "", "") });
+  tab.page.querySelector("form div div")!.innerHTML = '<input type="file">'; // the site draws its input late
+  const run = tab.chrome.scripting.executeScript.getMockImplementation()!;
+  const held: (() => void)[] = [];
+  tab.chrome.scripting.executeScript.mockImplementation((call) =>
+    call.func.name === "readForm" ? new Promise((done) => held.push(() => done(run(call)))) : run(call));
+  joindre(tab);
+  await later(2000); // the timed read begins, and is not answered yet
+  expect(held).toHaveLength(2);
+  held[0]!();
+  await later(0);
+
+  expect(tab.woken()).toHaveLength(1);
+});
+
 test("a name in a shadow root, shown through a slot, beside a <style>: « joint »", async () => {
   const tab = setup({ status: EARLY, html: `<form><site-upload><span>${CV}</span></site-upload><button type="submit">Envoyer</button></form>` });
   tab.page.querySelector("site-upload")!.attachShadow({ mode: "open" }).innerHTML =

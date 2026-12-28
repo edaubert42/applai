@@ -57,7 +57,8 @@ export function markField(root, label, mark) {
 
 // Run in the page, alone: which of names the page shows, as text the candidate sees, in the block of a
 // control to choose a file (its input, shown or not, or a button named for it): the largest one around
-// it holding no other field or such control. chooser: whether a shown button chooses a file.
+// it holding no other field or such control. A link, a line with other words than an upload's and a
+// block telling of a refusal do not count. chooser: whether a shown button chooses a file.
 export function seenFiles(root, names) {
   root ??= document;
   const win = root.defaultView ?? globalThis;
@@ -76,10 +77,11 @@ export function seenFiles(root, names) {
   const gone = (el) => el.hidden || win.getComputedStyle(el).display === "none";
   const displayed = (el) => !el || (!gone(el) && displayed(up(el)));
   const textOf = (node, visible = true) => {
-    if (node.nodeType === 3) return visible ? node.data : "";
-    if (node.nodeType !== 1 || node.matches("style, script, noscript, template, select, textarea") || gone(node)) return "";
+    if (node.nodeType === 3) return visible ? node.data.replace(/\s+/g, " ") : "";
+    if (node.nodeType !== 1 || node.matches("style, script, noscript, template, select, textarea, a[href]") || gone(node)) return "";
     const seen = win.getComputedStyle(node).visibility !== "hidden";
-    return inside(node).map((child) => textOf(child, seen)).join(" ");
+    const text = inside(node).map((child) => textOf(child, seen)).join(" ");
+    return node.matches("b, strong, em, i, u, span, small, font, mark, code, slot") ? text : `\n${text}\n`; // one line a block
   };
   const flat = (text) => text.normalize("NFC").replace(/\s+/g, " ");
   const fold = (text) => (text ?? "").normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^a-z]+/g, " ").trim();
@@ -93,12 +95,16 @@ export function seenFiles(root, names) {
     for (let next = up(at); next && !next.matches("form, main, body, html") && !at.matches('fieldset, [role="group"]') && alone(next); next = up(at)) at = next;
     return at;
   };
-  const texts = [...new Set([...inputs, ...buttons].map(blockOf))].filter(displayed).map((block) => flat(textOf(block)));
   // The name whole: « Mon_CV.pdf » and « CV.pdf.bak » are other files.
-  const holds = (name) => {
-    const whole = new RegExp(`(?<![\\p{L}\\p{N}_.-])${flat(name).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}_-]|\\.[\\p{L}\\p{N}])`, "u");
-    return texts.some((text) => whole.test(text));
-  };
+  const whole = (name) => new RegExp(`(?<![\\p{L}\\p{N}_.-])${flat(name).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}_-]|\\.[\\p{L}\\p{N}])`, "u");
+  const rest = (text) => fold(names.reduce((left, name) => left.split(whole(name)).join(" "), text));
+  const REFUSED = /\b(erreur|error|echec|echoue|failed|failure|refusee?|rejete|rejected|invalide?|impossible|unable|cannot|could not|not|n a pas|pas ete|non (autorise|accepte|pris)|trop (volumineux|lourd|gros|grand)|too (large|big)|depasse|exceeds?|unsupported)\b/;
+  // What a site writes on the line of a file it took.
+  const ENTRY = new Set("fichier file cv resume lettre correctement avec succes successfully charge chargee telecharge televerse ajoute joint importe envoye depose selectionne uploaded loaded attached added selected supprimer retirer remplacer modifier voir telecharger remove delete replace view download ko mo go kb mb gb octets bytes ok".split(" "));
+  const lines = [...new Set([...inputs, ...buttons].map(blockOf))].filter(displayed)
+    .map((block) => textOf(block).split("\n").map(flat))
+    .filter((block) => !REFUSED.test(rest(block.join(" ")))).flat();
+  const holds = (name) => lines.some((line) => whole(name).test(line) && rest(line).split(" ").every((word) => !word || ENTRY.has(word)));
   // Or what is around a file input says so: a <span> drawn as a button.
   const chooser = buttons.length > 0 || inputs.map(up).some((box) => displayed(box) && CHOOSE.test(fold(textOf(box))));
   return { seen: names.filter(holds), chooser };

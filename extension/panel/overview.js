@@ -22,13 +22,14 @@ const plural = (n, word, ending) => `${n} ${word}${n > 1 ? "s" : ""} ${ending}${
 // whether it changed (keep: a failed read leaves the last), page() gives its fields as last read,
 // files() what seenFiles found.
 export function overviewSection({ tabId, redraw, current, draft, pick, infos, names }) {
-  let fields = null, files = null, reads = 0; // the page as last read, null when it was not; the reads begun
+  let fields = null, files = null, reads = 0, done = 0; // the page as last read, null when it was not; the reads begun, the latest kept
   const run = (func, ...args) => chrome.scripting.executeScript({ target: { tabId }, func, args: [null, ...args] })
     .then(([page]) => page?.result ?? null, () => null);
   const read = async (keep = false) => {
     const mine = ++reads;
     const [form, found] = await Promise.all([run(readForm, false, true), run(seenFiles, names())]);
-    if (mine !== reads || (keep && !(form && found))) return false; // an older read answered last is dropped
+    if (mine < done || (keep && !(form && found))) return false; // an older read answered last is dropped
+    done = mine;
     const before = JSON.stringify([fields, files]);
     [fields, files] = [Array.isArray(form) ? form : null, found];
     return JSON.stringify([fields, files]) !== before;
