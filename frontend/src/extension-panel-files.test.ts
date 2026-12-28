@@ -132,8 +132,11 @@ test.each<[string, object, string, string]>([
   expect(kinds(tab)).toEqual([line]);
 });
 
-test("no file input shown but a button to choose a file: « Joindre ici » says how by hand and offers « Aperçu », until the file is there", async () => {
-  const tab = await timed({ status: CV_ONLY, html: TAKEN() });
+test.each([
+  ["a button beside it", BUTTON],
+  ["an element around it", '<span class="btn">Parcourir…<input type="file" hidden></span>'],
+])("no file input shown, %s to choose a file: « Joindre ici » says how by hand and offers « Aperçu », until the file is there", async (_, control) => {
+  const tab = await timed({ status: CV_ONLY, html: TAKEN("", "", control) });
   joindre(tab);
   await later(0);
   expect(tab.view.querySelector(".file .note")?.textContent).toBe(HIDDEN);

@@ -99,7 +99,9 @@ export function seenFiles(root, names) {
     const whole = new RegExp(`(?<![\\p{L}\\p{N}_.-])${flat(name).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}_-]|\\.[\\p{L}\\p{N}])`, "u");
     return texts.some((text) => whole.test(text));
   };
-  return { seen: names.filter(holds), chooser: buttons.length > 0 };
+  // Or what is around a file input says so: a <span> drawn as a button.
+  const chooser = buttons.length > 0 || inputs.map(up).some((box) => displayed(box) && CHOOSE.test(fold(textOf(box))));
+  return { seen: names.filter(holds), chooser };
 }
 
 // Run in the page, alone: the file input readForm lists at index (its order, forms.js's constants and
