@@ -4,7 +4,7 @@ and the real database; only LinkedIn's answers are fixtures."""
 import threading
 import time
 from collections.abc import Callable, Iterator
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import httpx2
@@ -97,6 +97,12 @@ def _row_errors(engine: Engine) -> dict[str, str | None]:
 
 def _scan_errors(client: TestClient) -> list[str]:
     return client.get("/api/scan").json()["last_scan"]["errors"]
+
+
+def _read_before(data_dir: Path, hours: float = 1) -> None:
+    """The search was last read that many hours before NOON."""
+    at = NOON.astimezone(UTC).replace(tzinfo=None) - timedelta(hours=hours)
+    seed_rows(data_dir, LinkedInSearch(user_id=1, query=AI_QUERY, asked_at=at, read_at=at))
 
 
 def _view(job: int) -> str:
@@ -278,7 +284,7 @@ def test_a_failed_search_is_told_waits_an_hour_and_is_read_again(
 
 
 def test_a_full_page_adds_its_offers_and_says_to_split_the_search_until_a_page_is_not_full(
-    engine: Engine, linkedin: LinkedIn, client: TestClient, tick: Tick
+    data_dir: Path, engine: Engine, linkedin: LinkedIn, client: TestClient, tick: Tick
 ):
     cards = [_card(4100000000 + n, company=f"Maison {n}") for n in range(60)]
     linkedin.answers = [
@@ -287,6 +293,7 @@ def test_a_full_page_adds_its_offers_and_says_to_split_the_search_until_a_page_i
         _page(*cards),
         _page(*cards[:59]),
     ]
+    _read_before(data_dir)
 
     tick()
     assert len(_offers(engine)) == 60
@@ -303,6 +310,47 @@ def test_a_full_page_adds_its_offers_and_says_to_split_the_search_until_a_page_i
     assert len(_offers(engine)) == 60
 
 
+@pytest.mark.parametrize(
+    ("hours", "told"), [(None, False), (15, False), (4.1, False), (4, True), (2.5, True)]
+)
+def test_a_page_full_of_a_long_pause_adds_its_offers_without_saying_to_split_the_search(
+    data_dir: Path,
+    engine: Engine,
+    linkedin: LinkedIn,
+    client: TestClient,
+    tick: Tick,
+    hours: float | None,
+    told: bool,
+):
+    """The first read, or the first of the morning: a narrower search would fill its page too."""
+    cards = [_card(4100000000 + n, company=f"Maison {n}") for n in range(60)]
+    linkedin.answers = [_page(*cards), _page(*cards)]
+    if hours is not None:
+        _read_before(data_dir, hours)
+
+    tick()
+    assert len(_offers(engine)) == 60
+    assert _scan_errors(client) == ([FULL] if told else [])
+    assert _row_errors(engine) == {AI_QUERY: FULL if told else None}
+
+    tick(60)  # full again, of the last hours only: now it is the search that is too wide
+    assert (_row_errors(engine), _scan_errors(client)) == ({AI_QUERY: FULL}, [FULL])
+
+
+def test_a_page_full_of_a_long_pause_keeps_the_advice_already_given(
+    data_dir: Path, linkedin: LinkedIn, client: TestClient, tick: Tick
+):
+    cards = [_card(4100000000 + n, company=f"Maison {n}") for n in range(60)]
+    linkedin.answers = [_page(*cards), _page(*cards)]
+    _read_before(data_dir)
+
+    tick()
+    tick(5 * 60)  # says nothing of a short period: the search is still too wide
+
+    assert linkedin.asked()[-1][1] > "r14400"
+    assert _scan_errors(client) == [FULL]
+
+
 @pytest.mark.parametrize("at", [NOON, datetime(2026, 11, 21, 12, 0, tzinfo=PARIS)])
 def test_splitting_a_full_search_clears_its_message_before_any_new_search(
     data_dir: Path,
@@ -314,6 +362,7 @@ def test_splitting_a_full_search_clears_its_message_before_any_new_search(
 ):
     cards = [_card(4100000000 + n, company=f"Maison {n}") for n in range(60)]
     linkedin.answers = [_page(*cards)]
+    _read_before(data_dir)
     tick()
     tick(1)
     assert _scan_errors(client) == [FULL]  # the search is still the profile's
