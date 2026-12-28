@@ -325,6 +325,10 @@ test("a form that redirects is posted in the offer's tab; not loaded in time, th
     [FORM(42), `${FORM(42)}?step=1`], [PAGE(42), `${PAGE(42)}/?trk=apply`],
     ["https://boards.greenhouse.io/pivoine/jobs/42", "https://job-boards.greenhouse.io/pivoine/jobs/42?gh_src=a"],
     [`${OWN}/apply/applyManually`, `${ATS}/login?redirect=${encodeURIComponent("/jobs/view/42/apply/applyManually")}`, OWN],
+    // an accented path, encoded once more by the site or not, and a sign-in on another host that names the form's
+    [`${OWN}/Ing%C3%A9nieur_R42`, `${ATS}/login?redirect=${encodeURIComponent("/jobs/view/42/Ing%C3%A9nieur_R42")}`, OWN],
+    [`${OWN}/Ing%C3%A9nieur_R42`, `${ATS}/login?redirect=${encodeURIComponent("/jobs/view/42/Ingénieur_R42")}`, OWN],
+    [`${OWN}/apply`, `https://login.myworkdayjobs.com/?next=${encodeURIComponent(`${OWN}/apply`)}`, OWN],
   ];
   for (const [url, landed, page = PAGE(42)] of redirects) {
     for (const slow of [false, true]) {
@@ -340,13 +344,21 @@ test("a form that redirects is posted in the offer's tab; not loaded in time, th
   }
 });
 
-test("a page that only looks like the form's redirect is not posted: a longer job number, the same path on another site, another offer's sign-in", async () => {
-  const form = "https://boards.greenhouse.io/pivoine/jobs/42";
-  for (const page of ["https://job-boards.greenhouse.io/pivoine/jobs/421", "https://www.example.org/pivoine/jobs/42", "https://my.greenhouse.io/login?redirect=%2Fpivoine%2Fjobs%2F77", "https://my.greenhouse.io/100%"]) {
-    const fake = await postuler(), [[, tab]] = fake.tabs;
-    Object.assign(fake.state, { asked: [{ application_id: 42, url: form }], moved: () => { fake.state.moved = null; tab.url = page; } });
-    await fake.minute();
-    assert.deepEqual([tab.url, fake.tabsPosted()], [page, []]);
+test("a page that only looks like the form's redirect is not posted nor replaced: another offer, linking back to this one or not, another company of the same ATS, another site", async () => {
+  const GREENHOUSE = "https://boards.greenhouse.io/pivoine/jobs/42", RECRUITEE = "https://pivoine.recruitee.com/o/data-engineer";
+  const lookalikes = [
+    ...["https://job-boards.greenhouse.io/pivoine/jobs/421", "https://www.example.org/pivoine/jobs/42", "https://my.greenhouse.io/login?redirect=%2Fpivoine%2Fjobs%2F77", "https://my.greenhouse.io/100%",
+      "https://job-boards.greenhouse.io/glycine/jobs/77?back=/pivoine/jobs/42"].map((page) => [GREENHOUSE, page]),
+    ...["https://glycine.recruitee.com/o/data-engineer", "https://glycine.recruitee.com/login?redirect=%2Fo%2Fdata-engineer"].map((page) => [RECRUITEE, page]),
+    ...["https://www.linkedin.com/jobs/view/77?back=/jobs/view/42", "https://www.linkedin.com/jobs/view/sso-engineer-77?back=/jobs/view/42"].map((page) => [PAGE(42), page]),
+  ];
+  for (const [form, page] of lookalikes) {
+    for (const refused of [false, true]) { // opened as the form loads, or as applAI refuses the tab
+      const fake = await postuler(), [[, tab]] = fake.tabs, when = refused ? "posting" : "moved";
+      Object.assign(fake.state, { asked: [{ application_id: 42, url: form }], ...(refused && { tabStatus: 409 }), [when]: () => { fake.state[when] = null; tab.url = page; } });
+      await fake.minute();
+      assert.deepEqual([tab.url, fake.tabsPosted().length], [page, refused ? 1 : 0], page);
+    }
   }
 });
 

@@ -312,15 +312,20 @@ async function toForm({ id, page, title, company }, url, browser) {
   await browser.tabs.update(id, { url });
 }
 
-// Whether a page of the form's site names the form: a redirect to its new host, or a sign-in that comes back
-// to it (/login?redirect=…). Another offer's page names another.
+// Whether a page of the form's site is the form (its path, on its host or Greenhouse's new one) or a sign-in
+// that comes back to it (/login?redirect=…). Two hosts of one ATS are two companies', and a link back to the
+// form on any other page, another offer's say, does not count.
+const SIGN_IN = /(^|[./])(log[-_]?in|sign[-_]?in|o?auth2?|authorize|sso|connexion|accounts?)(?=[./]|$)/i;
 function namesForm(shown, url) {
   try {
-    const { hostname, pathname, search } = new URL(url), at = new URL(shown), form = decodeURIComponent(pathname + search);
-    const rest = decodeURIComponent(at.href).split(form).slice(1);
-    return /^https?:$/.test(at.protocol) && siteOf(at.hostname) === siteOf(hostname) && pathname !== "/" && rest.some((after) => !/^[\w-]/.test(after));
+    const at = new URL(shown), form = new URL(url), path = form.pathname.replace(/\/$/, "");
+    if (!/^https?:$/.test(at.protocol) || siteOf(at.hostname) !== siteOf(form.hostname) || !path) return false;
+    const pages = SIGN_IN.test(at.hostname + at.pathname) ? [...at.searchParams.values()].map((back) => new URL(back, at)) : [at];
+    return pages.some(({ hostname, pathname, searchParams }) =>
+      (hostname === form.hostname || [hostname, form.hostname].every((host) => siteOf(host) === "greenhouse.io")) &&
+      `${pathname}/`.startsWith(`${path}/`) && [...form.searchParams].every(([key, value]) => searchParams.get(key) === value));
   } catch {
-    return false; // not a URL, or one that does not decode
+    return false; // not a URL
   }
 }
 
