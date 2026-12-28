@@ -134,6 +134,18 @@ def read_by_extension(url: str) -> bool:
     return any(host == site or host.endswith(f".{site}") for site in EXTENSION_SITES)
 
 
+def read_in_tab(offer: Offer) -> bool:
+    """Whether the extension reads an offer's page in a tab of the candidate's Chrome, whatever
+    its host: its https page answered HTTP 403 to applAI, a bot filter that serves Chrome. The
+    extension's own sites and LinkedIn keep their readers."""
+    url = offer.url
+    return (
+        offer.detail_error == page_answered(403)
+        and url.lower().startswith("https://")
+        and not (on_linkedin(url) or read_by_extension(url))
+    )
+
+
 def describe_from_alert(session: Session, offer: Offer) -> None:
     """Describe an offer from its alert fields and move it to described, without committing."""
     fields = (offer.title, offer.company, offer.location, offer.contract)
@@ -301,9 +313,15 @@ def _fetch(http: httpx2.Client, url: str, what: str = "the page") -> httpx2.Resp
 
 
 def _parse(url: str, html: str) -> tuple[str, Details]:
+    return url, read_html(html)
+
+
+def read_html(html: str) -> Details:
+    """What an offer's page says, or PageError when it is not the offer: no text, or Google's
+    consent page."""
     details = read_page(html)
     if not details.description:
         raise PageError("the page has no text")
     if is_consent_wall(details.description):
         raise PageError("Google's consent page, not the offer")
-    return url, details
+    return details
