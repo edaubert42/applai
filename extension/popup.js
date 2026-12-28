@@ -5,15 +5,15 @@
 // what the panel says of its send. It only reads and starts: it sends nothing (ADR 0003).
 import { readHtml } from "./forms.js";
 import { entryOf, lockSection, NONE, sentence } from "./panel/lock.js";
-import { lookup, readLanguage, t } from "./texts.js";
+import { isOne, lookup, readLanguage, t } from "./texts.js";
 
 export const APPLAI = "http://127.0.0.1:8000"; // applai serve's address
 const POLL_MS = 2000;
-const LANGUAGES = { fr: "Français", en: "English" };
-const IN = { fr: "en français", en: "en anglais" };
-const PHOTOS = { auto: "Auto", with: "Avec", without: "Sans" };
-const STEPS = ["Lecture du formulaire", "Rédaction", "Remplissage", "Prêt : vérifie et envoie"];
-const FAILURES = { read: "La lecture du formulaire a échoué", draft: "La rédaction a échoué", fill: "Le remplissage a échoué" };
+const LANGUAGES = ["fr", "en"];
+const PHOTOS = ["auto", "with", "without"];
+const languageName = (id) => lookup(`language.${id}`) ?? id;
+const photoName = (id) => lookup(`photo.${id}`) ?? id;
+const STEPS = ["read", "draft", "fill", "ready"]; // status.failed names one of the first three
 const TAB_CLOSED = "fill_lock_failed"; // the fill's error once the form's tab is gone
 const ORDER = ["created", "form_captured", "drafted", "answers_checked"]; // then filled and what follows
 // A code of Review's code, as the app words it (frontend/src/locales, message.*); else its own words.
@@ -54,9 +54,9 @@ export async function call(path, body, method = body === undefined ? "GET" : "PO
 }
 
 const show = (...nodes) => view.replaceChildren(...nodes.flat().filter(Boolean));
-const lamp = (connected) => header.replaceChildren(h("i", { class: connected ? "dot" : "dot off" }), connected ? "Connecté" : "applAI ne tourne pas");
+const lamp = (connected) => header.replaceChildren(h("i", { class: connected ? "dot" : "dot off" }), t(connected ? "window.connected" : "window.not_running"));
 const say = (text) => show(h("p", { class: "note" }, text));
-const answered = (status) => say(`applAI a répondu ${status} : réessaie dans un instant.`);
+const answered = (status) => say(t("panel.answered", { status }));
 // Chrome takes it from a click only: called before any await. Its refusal stops nothing.
 const openPanelOn = (tabId) => chrome.sidePanel.open({ tabId }).catch(() => {});
 // The offer's company and title find it when it is known at another URL (LinkedIn, then the company's site).
@@ -65,6 +65,8 @@ const previewOf = (tab) => call("/api/browser/copilot/preview", { url: tab.url, 
 
 async function main() {
   await readLanguage();
+  document.documentElement.lang = t("lang");
+  document.getElementById("panel").textContent = t("window.open_panel");
   try {
     await open();
   } catch {
@@ -76,7 +78,7 @@ async function open() {
   const [found] = await chrome.tabs.query({ active: true, currentWindow: true });
   document.getElementById("panel").onclick = () => openPanelOn(found?.id);
   const entry = await entryOf(found?.id);
-  if (!entry && !/^https?:\/\//.test(found?.url ?? "")) return say("Ouvre une offre dans cet onglet pour la remplir avec applAI.");
+  if (!entry && !/^https?:\/\//.test(found?.url ?? "")) return say(t("window.open_offer"));
   const key = `copilot-tab:${found.id}`;
   // The page the filler took the tab to is no longer the offer: the click kept which one it was.
   const kept = (await chrome.storage.session.get(key))[key];
@@ -120,13 +122,13 @@ async function offer(tab, data, key) {
 // No offer in the page (no JSON-LD): « Scanner l'offre » asks the Offer reader for its title and company,
 // then the preview again with them. A failed read says why and can be tried again.
 function noOffer(tab, key, detail, failure = "") {
-  const scan = h("button", { class: "ghost", type: "button" }, "Scanner l'offre");
+  const scan = h("button", { class: "ghost", type: "button" }, t("window.scan"));
   scan.addEventListener("click", async () => {
     scan.disabled = true;
     try {
       const read = await call("/api/browser/copilot/read-offer", { url: tab.url, html: tab.html });
-      if (read.status === 404) return show(h("div", { class: "block refusal" }, h("strong", {}, "Pas d'offre sur cette page"), h("p", {}, "Aucune candidature créée.")));
-      if (!read.ok) return noOffer(tab, key, detail, `La lecture de l'offre a échoué : ${read.data?.detail ?? read.status}`);
+      if (read.status === 404) return show(h("div", { class: "block refusal" }, h("strong", {}, t("window.no_offer_here")), h("p", {}, t("refused.nothing_created"))));
+      if (!read.ok) return noOffer(tab, key, detail, t("window.scan_failed", { why: read.data?.detail ?? read.status }));
       const scanned = { ...tab, title: read.data.title, company: read.data.company };
       const preview = await previewOf(scanned);
       if (!preview.ok) return answered(preview.status);
@@ -136,7 +138,7 @@ function noOffer(tab, key, detail, failure = "") {
       lamp(false);
     }
   });
-  show(h("div", { class: "block refusal" }, h("strong", {}, "Pas d'offre détectée"), h("p", {}, detail), h("div", { class: "actions" }, scan)), failure && h("p", { class: "note" }, failure));
+  show(h("div", { class: "block refusal" }, h("strong", {}, t("window.no_offer")), h("p", {}, detail), h("div", { class: "actions" }, scan)), failure && h("p", { class: "note" }, failure));
 }
 
 async function pageOf(tabId) {
@@ -166,8 +168,8 @@ function form(tab, card, preview, key) {
   const available = preview.cv_languages;
   let language = available.includes(preview.offer_language) ? preview.offer_language : available[0];
   let photo = "auto";
-  const missing = Object.keys(LANGUAGES).filter((id) => !available.includes(id));
-  const start = h("button", { class: "start", type: "button" }, "Remplir avec applAI");
+  const missing = LANGUAGES.filter((id) => !available.includes(id));
+  const start = h("button", { class: "start", type: "button" }, t("window.fill"));
   start.addEventListener("click", async () => {
     openPanelOn(tab.id);
     start.disabled = true;
@@ -187,31 +189,32 @@ function form(tab, card, preview, key) {
   });
   show(
     offerCard(card),
-    h("div", { class: "label" }, "Langue"),
-    segmented("language", Object.entries(LANGUAGES), language, (id) => (language = id), missing),
-    missing.map((id) => h("p", { class: "hint" }, `Pas de CV ${IN[id]}`)),
-    language === preview.offer_language && h("p", { class: "hint" }, "Détectée dans l'offre"),
-    h("div", { class: "label" }, "Photo sur le CV"),
-    segmented("photo", Object.entries(PHOTOS), photo, (id) => (photo = id)),
+    h("div", { class: "label" }, t("window.language")),
+    segmented("language", LANGUAGES.map((id) => [id, languageName(id)]), language, (id) => (language = id), missing),
+    missing.map((id) => h("p", { class: "hint" }, lookup(`window.no_cv.${id}`))),
+    language === preview.offer_language && h("p", { class: "hint" }, t("window.detected")),
+    h("div", { class: "label" }, t("window.photo")),
+    segmented("photo", PHOTOS.map((id) => [id, photoName(id)]), photo, (id) => (photo = id)),
     start,
-    h("p", { class: "note" }, "Tu vérifies et tu envoies toi-même."),
+    h("p", { class: "note" }, t("window.you_send")),
   );
 }
 
 // What applAI refuses, in one block that names the cause (and the earlier application); the detail is
-// a French sentence, the quota's figures or the earlier application.
+// a sentence applAI wrote, the quota's figures or the earlier application.
 function refusal(card, detail) {
-  const link = h("a", { href: APPLAI, target: "_blank", rel: "noopener" }, "Voir les candidatures");
-  let title = "Remplissage impossible", body = [typeof detail === "string" ? detail : "applAI refuse cette offre."];
+  const link = h("a", { href: APPLAI, target: "_blank", rel: "noopener" }, t("window.see_applications"));
+  let title = t("window.cannot_fill"), body = [typeof detail === "string" ? detail : t("window.refused")];
   if (detail?.duplicate) {
-    title = "Déjà envoyée";
-    body = [`Tu as déjà postulé à cette offre : « ${detail.duplicate.title} », ${detail.duplicate.company}. `, link];
+    title = t("window.already_sent");
+    body = [t("window.duplicate", detail.duplicate), " ", link];
   } else if (detail?.max !== undefined) {
-    const next = detail.next_free && new Date(`${detail.next_free}T00:00:00`).toLocaleDateString("fr-FR", { day: "numeric", month: "long" });
-    title = `Plus de place chez ${detail.company}`;
-    body = [`${detail.used} candidature${detail.used > 1 ? "s" : ""} sur ${detail.max} en ${detail.days} jours.${next ? ` Prochaine place le ${next}.` : ""} `, link];
+    const next = detail.next_free && new Date(`${detail.next_free}T00:00:00`).toLocaleDateString(t("lang"), { day: "numeric", month: "long" });
+    const places = t(isOne(detail.used) ? "window.quota.one" : "window.quota", { n: detail.used, max: detail.max, days: detail.days });
+    title = t("window.company_full", { company: detail.company });
+    body = [[places, next && t("window.next_free", { date: next })].filter(Boolean).join(" "), " ", link];
   }
-  show(offerCard(card), h("div", { class: "block refusal" }, h("strong", {}, title), h("p", {}, ...body)), h("p", { class: "note" }, "Aucune candidature créée."));
+  show(offerCard(card), h("div", { class: "block refusal" }, h("strong", {}, title), h("p", {}, ...body)), h("p", { class: "note" }, t("refused.nothing_created")));
 }
 
 // A fill plan with no action: from filled on, nothing was typed.
@@ -236,7 +239,7 @@ function progress(tab, card, first) {
   const act = async (to, body, method) => {
     try {
       const answer = await call(to, body, method);
-      message = answer.ok ? "" : `applAI a refusé (${answer.status}). Réessaie dans un instant.`;
+      message = answer.ok ? "" : t("window.act_refused", { status: answer.status });
       await refresh(true);
     } catch {
       lamp(false);
@@ -253,29 +256,29 @@ function progress(tab, card, first) {
     drawn = shape;
     const states = stepStates(status), sent = status.state === "sent";
     const closed = status.failed === "fill" && status.fill_error === TAB_CLOSED;
-    const actions = status.failed && [button(closed ? "Remplir avec applAI" : "Réessayer", retry), status.failed === "fill" && status.state === "answers_checked" && !status.by_hand && button("Je finis à la main", () => act(`/api/browser/copilot/${id()}/by-hand`, undefined, "POST"))];
+    const actions = status.failed && [button(t(closed ? "window.fill" : "window.retry"), retry), status.failed === "fill" && status.state === "answers_checked" && !status.by_hand && button(t("window.by_hand"), () => act(`/api/browser/copilot/${id()}/by-hand`, undefined, "POST"))];
     // Review warns and never holds the send back (ADR 0016); its problems come blocking first.
     const { review, problems } = status, count = problems.length;
     const reviewed = review && !sent && !status.filling_again && h("div", { class: review === "failed" || count ? "block warn review" : "block review" },
-      h("strong", {}, { running: "Relecture en cours", failed: "La relecture a échoué" }[review] ?? (count ? `Relecture : ${count} problème${count > 1 ? "s" : ""}` : "Relecture : rien à signaler")),
+      h("strong", {}, lookup(`window.review.${review}`) ?? (count ? t(isOne(count) ? "window.review.problems.one" : "window.review.problems", { n: count }) : t("window.review.none"))),
       review === "done" && count > 0 && problemList(problems),
-      review === "failed" && h("div", { class: "actions" }, button("Relancer la relecture", () => act(`/api/browser/copilot/${id()}/review`, undefined, "POST"))));
+      review === "failed" && h("div", { class: "actions" }, button(t("window.review.retry"), () => act(`/api/browser/copilot/${id()}/review`, undefined, "POST"))));
     show(
-      offerCard({ ...card, tags: `${LANGUAGES[status.language]} · Photo ${PHOTOS[status.photo].toLowerCase()}` }),
-      h("ol", { class: "steps" }, STEPS.map((text, index) => h("li", { "data-state": sent ? "done" : states[index] }, h("span", { class: "icon" }), text))),
-      !sent && !ORDER.slice(0, 2).includes(status.state) && h("div", { class: "actions" }, button("Ajuster les réponses", () => openPanelOn(tab.id))), // once drafted
+      offerCard({ ...card, tags: t("window.chosen", { language: languageName(status.language), photo: photoName(status.photo).toLowerCase() }) }),
+      h("ol", { class: "steps" }, STEPS.map((step, index) => h("li", { "data-state": sent ? "done" : states[index] }, h("span", { class: "icon" }), lookup(`window.step.${step}`)))),
+      !sent && !ORDER.slice(0, 2).includes(status.state) && h("div", { class: "actions" }, button(t("window.adjust_answers"), () => openPanelOn(tab.id))), // once drafted
       // A sign-in page (ADR 0020): the candidate signs in there, and the fill goes on at its next page.
-      status.sign_in && !sent && h("div", { class: "block warn" }, h("strong", {}, "Connecte-toi dans cet onglet"), h("p", {}, "applAI reprend le remplissage après la connexion.")),
-      status.failed && h("div", { class: "block" }, h("strong", {}, closed ? "L'onglet du formulaire est fermé" : FAILURES[status.failed]), status.failed === "fill" && status.by_hand && h("p", {}, "Tu finis à la main : applAI enregistrera ton envoi."), h("div", { class: "actions" }, actions)),
+      status.sign_in && !sent && h("div", { class: "block warn" }, h("strong", {}, t("window.sign_in")), h("p", {}, t("window.sign_in.message"))),
+      status.failed && h("div", { class: "block" }, h("strong", {}, closed ? t("window.tab_closed") : lookup(`window.failed.${status.failed}`)), status.failed === "fill" && status.by_hand && h("p", {}, t("window.by_hand.message")), h("div", { class: "actions" }, actions)),
       reviewed,
       // The rows code filled that no option of the site holds (option_missing), with the labels tried.
-      status.missing?.length > 0 && !sent && h("div", { class: "block warn missing" }, h("strong", {}, "Absent de ce site"),
-        h("ul", {}, status.missing.map((m) => h("li", {}, `${m.label} : aucun de ${m.tried.map((t) => `« ${t} »`).join(", ")} sur ce site`)))),
-      typedNothing(status) && !sent && h("div", { class: "block" }, h("strong", {}, "Rien n'a été rempli"), h("p", {}, "applAI n'a trouvé aucun champ à remplir dans ce formulaire : remplis-le à la main.")),
+      status.missing?.length > 0 && !sent && h("div", { class: "block warn missing" }, h("strong", {}, t("window.missing")),
+        h("ul", {}, status.missing.map((m) => h("li", {}, t("window.missing.line", { label: m.label, tried: m.tried.map((text) => t("window.quoted", { text })).join(", ") }))))),
+      typedNothing(status) && !sent && h("div", { class: "block" }, h("strong", {}, t("window.nothing_filled")), h("p", {}, t("window.nothing_filled.message"))),
       status.send_unconfirmed && !sent && unconfirmed(status, () => act(`/api/browser/copilot/${id()}/sent-by-hand`, undefined, "POST")),
-      sent && h("p", { class: "sent" }, "Envoyée"),
+      sent && h("p", { class: "sent" }, t("window.sent")),
       message && h("p", { class: "note" }, message),
-      status.files.length > 0 && h("h2", {}, status.files.some((f) => f.attached) ? "Fichiers transmis" : "CV d'applAI"),
+      status.files.length > 0 && h("h2", {}, t(status.files.some((f) => f.attached) ? "window.files_attached" : "window.own_cv")),
       status.files.length > 0 && h("ul", { class: "files" }, status.files.map((f) => file(f))),
     );
   };
@@ -289,9 +292,9 @@ function progress(tab, card, first) {
 }
 
 const kind = ({ slot, warning, attached }) =>
-  slot !== "cv" ? "Lettre" : !attached ? "CV non joint : le site garde le sien" : warning ? "CV non adapté" : "CV";
+  slot !== "cv" ? t("files.letter") : !attached ? t("window.cv_kept") : warning ? t("files.cv_untailored") : "CV";
 
 const file = (f) =>
-  h("li", { class: "file" }, h("span", { class: "pdf" }, "PDF"), h("div", { class: "meta" }, h("div", { class: "name", title: f.name }, f.name), h("div", { class: "kind" }, kind(f))), h("a", { class: "voir", href: APPLAI + f.url, target: "_blank", rel: "noopener" }, "Voir"));
+  h("li", { class: "file" }, h("span", { class: "pdf" }, "PDF"), h("div", { class: "meta" }, h("div", { class: "name", title: f.name }, f.name), h("div", { class: "kind" }, kind(f))), h("a", { class: "voir", href: APPLAI + f.url, target: "_blank", rel: "noopener" }, t("window.view")));
 
 if (location.pathname.endsWith("/popup.html")) main(); // not when the panel imports its helpers

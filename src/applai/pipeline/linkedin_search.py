@@ -59,7 +59,7 @@ def tick(
             due = search.take_next(session, profile, utc(asked_at), LOCAL_USER_ID)
     if due is None:
         return
-    query, url = due
+    query, url, catching_up = due
     run = Round(engine, data_dir, watch, clock, cancel)
     full, refusal = False, None
     try:
@@ -82,7 +82,8 @@ def tick(
         else:
             row.refusals, row.account_error = 0, None
             over = search.full(query)
-            code = over if full else None
+            # Full after a long pause says nothing of the search: the last scan stays as it is.
+            code = over if full and not catching_up else None
         scan = last_scan(session)
         if scan is not None and not full:
             scan.errors = [error for error in scan.errors if error != over]

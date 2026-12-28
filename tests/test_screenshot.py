@@ -309,7 +309,7 @@ def test_a_side_panel_that_raises_a_page_error_fails_naming_the_screen_and_write
     [
         ("panel", "locales/fr.json", '"Pour toi"'),
         ("panel-cv", "locales/fr.json", '"Ce qui a changé pour cette offre"'),
-        ("panel-infos", "panel/infos.js", '"Contact"'),
+        ("panel-infos", "locales/fr.json", '"Contact"'),
         ("panel-answer", "locales/fr.json", '"Identique à la page"'),
     ],
 )

@@ -128,7 +128,7 @@ test.each<[string, Now, string, ("unlock" | "link")?]>([
   ["refused by the company", { review: { state: "refused" }, lock: { status: "lifted", tab_id: null, ended: true } }, "L'entreprise a refusé cette candidature."],
   ["dropped", { review: { state: "dropped" }, lock: { status: "lifted", tab_id: null, ended: true } }, "Candidature abandonnée."],
 ])("%s", async (_, now, french, gives) => {
-  for (const [language, said, takeOver, open] of [["fr", french, UNLOCK, "Ouvrir applAI"], ["en", ENGLISH[french], "Take over", "Open applAI"]] as const) {
+  for (const [language, said, takeOver, open, panel] of [["fr", french, UNLOCK, "Ouvrir applAI", OPEN], ["en", ENGLISH[french], "Take over", "Open applAI", "Open the panel"]] as const) {
     const tab = await speaking(language, agentTab(now));
     await opened(tab);
 
@@ -139,13 +139,13 @@ test.each<[string, Now, string, ("unlock" | "link")?]>([
     expect(tab.view.querySelector("a")?.textContent).toBe(gives === "link" ? open : undefined);
     expect(tab.fetch.mock.calls.some(([url]) => url.endsWith("/api/browser/locks"))).toBe(false); // it hands out the agents' groups
 
-    // The extension's window on the same tab: the card, the sentence, « Ouvrir le panneau », nothing posted.
+    // The extension's window on the same tab: the card, the sentence, the panel's button, nothing posted.
     tab.fetch.mockClear();
     tab.chrome.runtime.sendMessage.mockClear();
     const view = await openWindow();
     expect(view.querySelector(".lock")?.textContent).toBe(said);
     expect(view.querySelector(".offer .company")?.textContent).toBe("Northwind");
-    expect([...document.querySelectorAll("button")].map((b) => b.textContent)).toEqual([OPEN]);
+    expect([...document.querySelectorAll("button")].map((b) => b.textContent)).toEqual([panel]);
     expect([tab.fetch.mock.calls.filter(([, init]) => init?.method !== "GET"), tab.woken()]).toEqual([[], []]);
     expect(tab.chrome.sidePanel.open).not.toHaveBeenCalled();
   }

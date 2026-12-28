@@ -344,7 +344,7 @@ def test_a_full_page_stays_told_when_the_account_answers(
     engine: Engine, server: FictionalServer, tick: Tick
 ):
     cards = [card(4200000000 + n, "AI Engineer", f"Lys {n}") for n in range(60)]
-    tick(results(*cards), REFUSED, REFUSED)
+    tick(NOTHING, results(*cards), REFUSED, REFUSED)
     assert _searches(server) == 1
     assert f"linkedin_search_full:{AI_QUERY}" in _errors(engine)
 
