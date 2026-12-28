@@ -5,13 +5,14 @@
 // what the panel says of its send. It only reads and starts: it sends nothing (ADR 0003).
 import { readHtml } from "./forms.js";
 import { entryOf, lockSection, NONE, sentence } from "./panel/lock.js";
-import { lookup, readLanguage, t } from "./texts.js";
+import { isOne, lookup, readLanguage, t } from "./texts.js";
 
 export const APPLAI = "http://127.0.0.1:8000"; // applai serve's address
 const POLL_MS = 2000;
-const LANGUAGES = { fr: "Français", en: "English" };
-const IN = { fr: "en français", en: "en anglais" };
-const PHOTOS = { auto: "Auto", with: "Avec", without: "Sans" };
+const LANGUAGES = ["fr", "en"];
+const PHOTOS = ["auto", "with", "without"];
+const languageName = (id) => lookup(`language.${id}`) ?? id;
+const photoName = (id) => lookup(`photo.${id}`) ?? id;
 const STEPS = ["Lecture du formulaire", "Rédaction", "Remplissage", "Prêt : vérifie et envoie"];
 const FAILURES = { read: "La lecture du formulaire a échoué", draft: "La rédaction a échoué", fill: "Le remplissage a échoué" };
 const TAB_CLOSED = "fill_lock_failed"; // the fill's error once the form's tab is gone
@@ -54,9 +55,9 @@ export async function call(path, body, method = body === undefined ? "GET" : "PO
 }
 
 const show = (...nodes) => view.replaceChildren(...nodes.flat().filter(Boolean));
-const lamp = (connected) => header.replaceChildren(h("i", { class: connected ? "dot" : "dot off" }), connected ? "Connecté" : "applAI ne tourne pas");
+const lamp = (connected) => header.replaceChildren(h("i", { class: connected ? "dot" : "dot off" }), t(connected ? "window.connected" : "window.not_running"));
 const say = (text) => show(h("p", { class: "note" }, text));
-const answered = (status) => say(`applAI a répondu ${status} : réessaie dans un instant.`);
+const answered = (status) => say(t("panel.answered", { status }));
 // Chrome takes it from a click only: called before any await. Its refusal stops nothing.
 const openPanelOn = (tabId) => chrome.sidePanel.open({ tabId }).catch(() => {});
 // The offer's company and title find it when it is known at another URL (LinkedIn, then the company's site).
@@ -65,6 +66,8 @@ const previewOf = (tab) => call("/api/browser/copilot/preview", { url: tab.url, 
 
 async function main() {
   await readLanguage();
+  document.documentElement.lang = t("lang");
+  document.getElementById("panel").textContent = t("window.open_panel");
   try {
     await open();
   } catch {
@@ -76,7 +79,7 @@ async function open() {
   const [found] = await chrome.tabs.query({ active: true, currentWindow: true });
   document.getElementById("panel").onclick = () => openPanelOn(found?.id);
   const entry = await entryOf(found?.id);
-  if (!entry && !/^https?:\/\//.test(found?.url ?? "")) return say("Ouvre une offre dans cet onglet pour la remplir avec applAI.");
+  if (!entry && !/^https?:\/\//.test(found?.url ?? "")) return say(t("window.open_offer"));
   const key = `copilot-tab:${found.id}`;
   // The page the filler took the tab to is no longer the offer: the click kept which one it was.
   const kept = (await chrome.storage.session.get(key))[key];
@@ -120,13 +123,13 @@ async function offer(tab, data, key) {
 // No offer in the page (no JSON-LD): « Scanner l'offre » asks the Offer reader for its title and company,
 // then the preview again with them. A failed read says why and can be tried again.
 function noOffer(tab, key, detail, failure = "") {
-  const scan = h("button", { class: "ghost", type: "button" }, "Scanner l'offre");
+  const scan = h("button", { class: "ghost", type: "button" }, t("window.scan"));
   scan.addEventListener("click", async () => {
     scan.disabled = true;
     try {
       const read = await call("/api/browser/copilot/read-offer", { url: tab.url, html: tab.html });
-      if (read.status === 404) return show(h("div", { class: "block refusal" }, h("strong", {}, "Pas d'offre sur cette page"), h("p", {}, "Aucune candidature créée.")));
-      if (!read.ok) return noOffer(tab, key, detail, `La lecture de l'offre a échoué : ${read.data?.detail ?? read.status}`);
+      if (read.status === 404) return show(h("div", { class: "block refusal" }, h("strong", {}, t("window.no_offer_here")), h("p", {}, t("refused.nothing_created"))));
+      if (!read.ok) return noOffer(tab, key, detail, t("window.scan_failed", { why: read.data?.detail ?? read.status }));
       const scanned = { ...tab, title: read.data.title, company: read.data.company };
       const preview = await previewOf(scanned);
       if (!preview.ok) return answered(preview.status);
@@ -136,7 +139,7 @@ function noOffer(tab, key, detail, failure = "") {
       lamp(false);
     }
   });
-  show(h("div", { class: "block refusal" }, h("strong", {}, "Pas d'offre détectée"), h("p", {}, detail), h("div", { class: "actions" }, scan)), failure && h("p", { class: "note" }, failure));
+  show(h("div", { class: "block refusal" }, h("strong", {}, t("window.no_offer")), h("p", {}, detail), h("div", { class: "actions" }, scan)), failure && h("p", { class: "note" }, failure));
 }
 
 async function pageOf(tabId) {
@@ -166,8 +169,8 @@ function form(tab, card, preview, key) {
   const available = preview.cv_languages;
   let language = available.includes(preview.offer_language) ? preview.offer_language : available[0];
   let photo = "auto";
-  const missing = Object.keys(LANGUAGES).filter((id) => !available.includes(id));
-  const start = h("button", { class: "start", type: "button" }, "Remplir avec applAI");
+  const missing = LANGUAGES.filter((id) => !available.includes(id));
+  const start = h("button", { class: "start", type: "button" }, t("window.fill"));
   start.addEventListener("click", async () => {
     openPanelOn(tab.id);
     start.disabled = true;
@@ -187,31 +190,32 @@ function form(tab, card, preview, key) {
   });
   show(
     offerCard(card),
-    h("div", { class: "label" }, "Langue"),
-    segmented("language", Object.entries(LANGUAGES), language, (id) => (language = id), missing),
-    missing.map((id) => h("p", { class: "hint" }, `Pas de CV ${IN[id]}`)),
-    language === preview.offer_language && h("p", { class: "hint" }, "Détectée dans l'offre"),
-    h("div", { class: "label" }, "Photo sur le CV"),
-    segmented("photo", Object.entries(PHOTOS), photo, (id) => (photo = id)),
+    h("div", { class: "label" }, t("window.language")),
+    segmented("language", LANGUAGES.map((id) => [id, languageName(id)]), language, (id) => (language = id), missing),
+    missing.map((id) => h("p", { class: "hint" }, lookup(`window.no_cv.${id}`))),
+    language === preview.offer_language && h("p", { class: "hint" }, t("window.detected")),
+    h("div", { class: "label" }, t("window.photo")),
+    segmented("photo", PHOTOS.map((id) => [id, photoName(id)]), photo, (id) => (photo = id)),
     start,
-    h("p", { class: "note" }, "Tu vérifies et tu envoies toi-même."),
+    h("p", { class: "note" }, t("window.you_send")),
   );
 }
 
 // What applAI refuses, in one block that names the cause (and the earlier application); the detail is
-// a French sentence, the quota's figures or the earlier application.
+// a sentence applAI wrote, the quota's figures or the earlier application.
 function refusal(card, detail) {
-  const link = h("a", { href: APPLAI, target: "_blank", rel: "noopener" }, "Voir les candidatures");
-  let title = "Remplissage impossible", body = [typeof detail === "string" ? detail : "applAI refuse cette offre."];
+  const link = h("a", { href: APPLAI, target: "_blank", rel: "noopener" }, t("window.see_applications"));
+  let title = t("window.cannot_fill"), body = [typeof detail === "string" ? detail : t("window.refused")];
   if (detail?.duplicate) {
-    title = "Déjà envoyée";
-    body = [`Tu as déjà postulé à cette offre : « ${detail.duplicate.title} », ${detail.duplicate.company}. `, link];
+    title = t("window.already_sent");
+    body = [t("window.duplicate", detail.duplicate), " ", link];
   } else if (detail?.max !== undefined) {
-    const next = detail.next_free && new Date(`${detail.next_free}T00:00:00`).toLocaleDateString("fr-FR", { day: "numeric", month: "long" });
-    title = `Plus de place chez ${detail.company}`;
-    body = [`${detail.used} candidature${detail.used > 1 ? "s" : ""} sur ${detail.max} en ${detail.days} jours.${next ? ` Prochaine place le ${next}.` : ""} `, link];
+    const next = detail.next_free && new Date(`${detail.next_free}T00:00:00`).toLocaleDateString(t("lang"), { day: "numeric", month: "long" });
+    const places = t(isOne(detail.used) ? "window.quota.one" : "window.quota", { n: detail.used, max: detail.max, days: detail.days });
+    title = t("window.company_full", { company: detail.company });
+    body = [[places, next && t("window.next_free", { date: next })].filter(Boolean).join(" "), " ", link];
   }
-  show(offerCard(card), h("div", { class: "block refusal" }, h("strong", {}, title), h("p", {}, ...body)), h("p", { class: "note" }, "Aucune candidature créée."));
+  show(offerCard(card), h("div", { class: "block refusal" }, h("strong", {}, title), h("p", {}, ...body)), h("p", { class: "note" }, t("refused.nothing_created")));
 }
 
 // A fill plan with no action: from filled on, nothing was typed.
@@ -261,7 +265,7 @@ function progress(tab, card, first) {
       review === "done" && count > 0 && problemList(problems),
       review === "failed" && h("div", { class: "actions" }, button("Relancer la relecture", () => act(`/api/browser/copilot/${id()}/review`, undefined, "POST"))));
     show(
-      offerCard({ ...card, tags: `${LANGUAGES[status.language]} · Photo ${PHOTOS[status.photo].toLowerCase()}` }),
+      offerCard({ ...card, tags: `${languageName(status.language)} · Photo ${photoName(status.photo).toLowerCase()}` }),
       h("ol", { class: "steps" }, STEPS.map((text, index) => h("li", { "data-state": sent ? "done" : states[index] }, h("span", { class: "icon" }), text))),
       !sent && !ORDER.slice(0, 2).includes(status.state) && h("div", { class: "actions" }, button("Ajuster les réponses", () => openPanelOn(tab.id))), // once drafted
       // A sign-in page (ADR 0020): the candidate signs in there, and the fill goes on at its next page.
