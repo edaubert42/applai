@@ -30,6 +30,33 @@ const UNLOCK = "Débloquer l'envoi", UNLOCKED = "Envoi débloqué : clique toi-m
 const OLD = "Cet onglet est un ancien remplissage : ferme-le. La candidature est dans un autre onglet.";
 const STOPPED = "Envoi bloqué : le remplissage s'est arrêté. Relance-le dans applAI.";
 const LATER = "Envoi bloqué : applAI remplira ce formulaire dans un autre onglet.";
+const ENGLISH: Record<string, string> = {
+  "Envoi bloqué : applAI travaille dans cet onglet.": "Sending locked: applAI is working in this tab.",
+  "Envoi bloqué : la lecture du formulaire s'est arrêtée. Relance-la dans applAI.": "Sending locked: reading the form stopped. Restart it in applAI.",
+  [LATER]: "Sending locked: applAI will fill this form in another tab.",
+  [STOPPED]: "Sending locked: filling stopped. Restart it in applAI.",
+  "Envoi bloqué : relecture en cours.": "Sending locked: review in progress.",
+  "Envoi bloqué : applAI remplit de nouveau ce formulaire dans un autre onglet.": "Sending locked: applAI is filling this form again in another tab.",
+  "Envoi bloqué : applAI relit ce formulaire dans un autre onglet.": "Sending locked: applAI is reading this form again in another tab.",
+  "Envoi bloqué jusqu'à ta vérification : relis la page, puis débloque.": "Sending locked until you check: read the page again, then take over.",
+  "La relecture a échoué : relis la page toi-même, puis débloque.": "The review failed: read the page yourself, then take over.",
+  [OLD]: "This tab is an old filling: close it. The application is in another tab.",
+  "Envoi bloqué : applAI ne suit plus cet onglet. « Reprendre la candidature » dans applAI remplit le formulaire de nouveau.": "Sending locked: applAI no longer follows this tab. “Resume the application” in applAI fills the form in again.",
+  [UNLOCKED]: "Sending unlocked: click the site's send button yourself.",
+  "Déblocage…": "Unlocking…",
+  "applAI envoie cette candidature : ne clique pas.": "applAI is sending this application: do not click.",
+  "Elle est peut-être partie : vérifie la page et tes e-mails avant de cliquer.": "It may have been sent: check the page and your e-mails before clicking.",
+  "applAI n'a pas pu l'envoyer : clique toi-même sur le bouton d'envoi du site.": "applAI could not send it: click the site's send button yourself.",
+  "applAI remplit de nouveau ce formulaire dans un autre onglet : n'envoie pas depuis celui-ci.": "applAI is filling this form again in another tab: do not send from this one.",
+  "Cet onglet n'est plus à jour : n'envoie pas depuis celui-ci. Suis la candidature dans applAI.": "This tab is out of date: do not send from this one. Follow the application in applAI.",
+  "Candidature envoyée.": "Application sent.",
+  "L'entreprise a refusé cette candidature.": "The company refused this application.",
+  "Candidature abandonnée.": "Application dropped.",
+};
+const speaking = async <T extends ReturnType<typeof setup>>(language: string, tab: T) => {
+  await tab.chrome.storage.local.set({ language });
+  return tab;
+};
 
 type Now = { entry?: unknown; review?: object; lock?: object; status?: object; takes?: Reply[]; sents?: Reply[]; down?: boolean } & Partial<Parameters<typeof setup>[0]>;
 
@@ -100,25 +127,61 @@ test.each<[string, Now, string, ("unlock" | "link")?]>([
   ["sent", { review: { state: "sent" }, lock: { status: "lifted", tab_id: null, ended: true } }, "Candidature envoyée."],
   ["refused by the company", { review: { state: "refused" }, lock: { status: "lifted", tab_id: null, ended: true } }, "L'entreprise a refusé cette candidature."],
   ["dropped", { review: { state: "dropped" }, lock: { status: "lifted", tab_id: null, ended: true } }, "Candidature abandonnée."],
-])("%s", async (_, now, said, gives) => {
-  const tab = agentTab(now);
+])("%s", async (_, now, french, gives) => {
+  for (const [language, said, takeOver, open] of [["fr", french, UNLOCK, "Ouvrir applAI"], ["en", ENGLISH[french], "Take over", "Open applAI"]] as const) {
+    const tab = await speaking(language, agentTab(now));
+    await opened(tab);
+
+    expect(line(tab)).toBe(said);
+    expect(tab.view.querySelector(".offer .company")?.textContent).toBe("Northwind");
+    expect(tab.buttons(takeOver)).toHaveLength(gives === "unlock" ? 1 : 0);
+    expect(tab.view.querySelector<HTMLAnchorElement>("a")?.href).toBe(gives === "link" ? "http://127.0.0.1:8000/" : undefined);
+    expect(tab.view.querySelector("a")?.textContent).toBe(gives === "link" ? open : undefined);
+    expect(tab.fetch.mock.calls.some(([url]) => url.endsWith("/api/browser/locks"))).toBe(false); // it hands out the agents' groups
+
+    // The extension's window on the same tab: the card, the sentence, « Ouvrir le panneau », nothing posted.
+    tab.fetch.mockClear();
+    tab.chrome.runtime.sendMessage.mockClear();
+    const view = await openWindow();
+    expect(view.querySelector(".lock")?.textContent).toBe(said);
+    expect(view.querySelector(".offer .company")?.textContent).toBe("Northwind");
+    expect([...document.querySelectorAll("button")].map((b) => b.textContent)).toEqual([OPEN]);
+    expect([tab.fetch.mock.calls.filter(([, init]) => init?.method !== "GET"), tab.woken()]).toEqual([[], []]);
+    expect(tab.chrome.sidePanel.open).not.toHaveBeenCalled();
+  }
+});
+
+test("in English, « Take over » goes from its click to the unlocked sentence", async () => {
+  const tab = await speaking("en", agentTab());
   await opened(tab);
+  tab.pick("Take over");
+  [tab.now.status, tab.now.review] = [TAKEN, { ...REVIEW, state: "filled" }];
+  await drawn();
+  expect([line(tab), tab.taken.length, wakes(tab).length > 0]).toEqual(["Unlocking…", 1, true]);
+  await tab.relock(MINE);
+  await drawn();
+  expect(line(tab)).toBe(ENGLISH[UNLOCKED]);
+});
 
-  expect(line(tab)).toBe(said);
-  expect(tab.view.querySelector(".offer .company")?.textContent).toBe("Northwind");
-  expect(tab.buttons(UNLOCK)).toHaveLength(gives === "unlock" ? 1 : 0);
-  expect(tab.view.querySelector<HTMLAnchorElement>("a")?.href).toBe(gives === "link" ? "http://127.0.0.1:8000/" : undefined);
-  expect(tab.fetch.mock.calls.some(([url]) => url.endsWith("/api/browser/locks"))).toBe(false); // it hands out the agents' groups
+test.each([
+  ["fr", UNLOCK, "applAI a refusé (500).", "applAI ne répond pas : rien n'est débloqué. Relance-le, puis réessaie.", "Je l'ai envoyée", "applAI ne répond pas : relance-le, puis réessaie."],
+  ["en", "Take over", "applAI refused (500).", "applAI is not answering: nothing is unlocked. Restart it, then try again.", "I sent it", "applAI is not answering: restart it, then try again."],
+])("in %s, a takeover or « Je l'ai envoyée » that fails says so", async (language, takeOver, refused, unreached, sentIt, unsaid) => {
+  const tab = await speaking(language, agentTab({ takes: [{ status: 500, body: {} }, "unreachable"] }));
+  await opened(tab);
+  for (const said of [refused, unreached]) {
+    tab.pick(takeOver);
+    await drawn();
+    expect(tab.view.textContent).toContain(said);
+    expect(tab.buttons(takeOver)).toHaveLength(1);
+  }
 
-  // The extension's window on the same tab: the card, the sentence, « Ouvrir le panneau », nothing posted.
-  tab.fetch.mockClear();
-  tab.chrome.runtime.sendMessage.mockClear();
-  const view = await openWindow();
-  expect(view.querySelector(".lock")?.textContent).toBe(said);
-  expect(view.querySelector(".offer .company")?.textContent).toBe("Northwind");
-  expect([...document.querySelectorAll("button")].map((b) => b.textContent)).toEqual([OPEN]);
-  expect([tab.fetch.mock.calls.filter(([, init]) => init?.method !== "GET"), tab.woken()]).toEqual([[], []]);
-  expect(tab.chrome.sidePanel.open).not.toHaveBeenCalled();
+  const by = await speaking(language, mine({ status: { ...TAKEN, send_unconfirmed: true }, sents: ["unreachable"] }));
+  await opened(by);
+  by.pick(sentIt);
+  await drawn();
+  expect(by.view.textContent).toContain(unsaid);
+  expect(by.buttons(sentIt)).toHaveLength(1);
 });
 
 test("on an agent's tab the window never offers the form: no application, or applAI's error, says so", async () => {
