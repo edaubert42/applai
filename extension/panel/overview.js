@@ -7,7 +7,7 @@
 // (ADR 0003).
 import { readForm } from "../forms.js";
 import { button, h, offerCard, tags } from "../popup.js";
-import { lookup, t } from "../texts.js";
+import { isOne, lookup, t } from "../texts.js";
 import { fieldOf, same, shownOf } from "./answers.js";
 import { markSlot, seenFiles } from "./page.js";
 import { writes } from "./question.js";
@@ -15,8 +15,7 @@ import { writes } from "./question.js";
 let watching = null; // the one « focus » listener: a panel opened again takes the place of the last
 
 const filled = (field) => Array.isArray(field.value) ? field.value.length > 0 : Boolean(field.value ?? field.file);
-// French counts 0 as one, English does not.
-const filledCount = (n) => t(new Intl.PluralRules(t("lang")).select(n) === "one" ? "overview.filled.one" : "overview.filled", { n });
+const filledCount = (n) => t(isOne(n) ? "overview.filled.one" : "overview.filled", { n });
 
 // What it shows (tabId, redraw: the panel's draw, current: the status read last, draft(): the draft,
 // pick: opens an answer alone, infos(): opens « Mes infos », names(): the files' names): nodes() are its

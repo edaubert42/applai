@@ -17,3 +17,6 @@ export const lookup = (key) => (Object.hasOwn(messages, key) ? messages[key] : u
 // A message, its {name} placeholders filled from values; an unknown key shows as itself.
 export const t = (key, values = {}) =>
   (lookup(key) ?? key).replace(/\{(\w+)\}/g, (_, name) => String(values[name] ?? ""));
+
+// Whether n takes the .one key: French counts 0 as one, English does not.
+export const isOne = (n) => new Intl.PluralRules(t("lang")).select(n) === "one";
