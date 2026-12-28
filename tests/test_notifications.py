@@ -399,11 +399,10 @@ def _application(
     title: str = STARTED,
     state: str = "created",
     company: str = "Pivoine Analytics",
-    slug: str = "started",
     **application: Any,
 ) -> int:
     """An application on the offer the candidate added under another link."""
-    offer_id = reviewed_offer(engine, slug, "accepted", title=title)
+    offer_id = reviewed_offer(engine, "started", "accepted", title=title)
     with Session(engine) as session, session.begin():
         session.get_one(Offer, offer_id).company = company
         added = Application(user_id=1, offer_id=offer_id, state=state, **application)
