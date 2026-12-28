@@ -130,6 +130,22 @@ test("an offer listed gives one notification at the next minute, is marked shown
   assert.deepEqual([fake.shown.size, fake.tabs.size], [0, 0]);
 });
 
+test("an offer whose application is started under another link says so, a sent one at the company coming first; « Postuler » stays offered", async () => {
+  const started_application = "Data engineer (stage 6 mois, Lyon)";
+  const earlier_application = { company: "Pivoine Analytics", title: "Data analyst", status: "sent", count: 1 };
+  const fake = await env({ offers: [OFFER(12, { started_application }), OFFER(13, { started_application, earlier_application })] });
+  await fake.minute();
+  assert.deepEqual([...fake.shown.values()].map(({ message, buttons }) => [message, buttons.length]), [
+    [`Pivoine Analytics · 82/100\nDéjà commencée dans applAI : ${started_application}`, 2],
+    ["Pivoine Analytics · 82/100\nDéjà postulé chez Pivoine Analytics : Data analyst", 2],
+  ]);
+
+  fake.state.offers = [1, 2, 3, 4].map((id) => OFFER(id, { started_application }));
+  fake.shown.clear();
+  await fake.minute();
+  assert.deepEqual(fake.texts(), ["4 bonnes offres trouvées | Clique pour les voir dans applAI."]);
+});
+
 test("applAI not reached when marking it shown: the same notification again, never a second one beside it, whatever window or offers came since", async () => {
   const fake = await env({ offers: [OFFER(12)], fails: /shown/ });
   await fake.minute();

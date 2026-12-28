@@ -26,9 +26,10 @@ const REFUSED = {
 
 function worded([offer, ...others]) {
   if (others.length) return { title: `${others.length + 1} bonnes offres trouvées`, message: "Clique pour les voir dans applAI." };
-  const { title, company, score, earlier_application: earlier } = offer;
-  const applied = earlier ? `\nDéjà postulé chez ${earlier.company} : ${earlier.title}` : "";
-  return { title, message: `${company} · ${score}/100${applied}`, buttons: POSTULER };
+  const { title, company, score, earlier_application: earlier, started_application: started } = offer;
+  const known = earlier ? `\nDéjà postulé chez ${earlier.company} : ${earlier.title}`
+    : started ? `\nDéjà commencée dans applAI : ${started}` : "";
+  return { title, message: `${company} · ${score}/100${known}`, buttons: POSTULER };
 }
 
 async function notifyOffers(fetch, browser) {

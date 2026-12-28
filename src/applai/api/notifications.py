@@ -20,6 +20,7 @@ from applai.chrome.extension import BROWSER_PREFIX, record_extension_version
 from applai.database import hold_write_lock
 from applai.models import LOCAL_USER_ID, Application, Offer
 from applai.models.base import utc
+from applai.offers.earlier import started_title
 from applai.offers.notifications import mark_shown, refusal, to_notify
 from applai.offers.quota import QuotaError, QuotaFull
 from applai.offers.review import Decision, DecisionRequest, EarlierApplication
@@ -34,7 +35,8 @@ router = APIRouter(
 
 
 class Notification(BaseModel):
-    """An offer to notify the candidate of; earlier_application as To review's card shows it."""
+    """An offer to notify the candidate of; earlier_application as To review's card shows it,
+    started_application the title of one not sent (applai.offers.earlier.started_title)."""
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -43,6 +45,7 @@ class Notification(BaseModel):
     company: str
     score: int
     earlier_application: EarlierApplication | None
+    started_application: str | None = None
 
 
 class Shown(BaseModel):
@@ -70,7 +73,12 @@ def notifications(session: _Session, min_score: _MinScore, request: Request) -> 
         raise HTTPException(500, str(error)) from None
     statuses = notion.applied_statuses(s.data_dir)
     found = to_notify(session, LOCAL_USER_ID, least, statuses, utc(s.clock()))
-    return [Notification.model_validate(card) for card in found]
+    listed = [Notification.model_validate(card) for card in found]
+    for offer in listed:
+        offer.started_application = started_title(
+            session, LOCAL_USER_ID, offer.company, offer.title
+        )
+    return listed
 
 
 @router.post("/shown", status_code=204)
