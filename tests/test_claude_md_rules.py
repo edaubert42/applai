@@ -150,3 +150,13 @@ def test_applai_s_own_buttons_go_by_their_english_name_and_a_site_s_words_stay_a
     assert "once in the issue's `## Labels`" in rule
     assert "Words read in an ad, a mail or a site's form are data: quote them as written" in rule
     assert "\n## Labels\n" in (ROOT / ".github/ISSUE_TEMPLATE/task.md").read_text()
+
+
+def test_the_glossary_tells_take_over_from_resume_by_the_labels_on_screen():
+    glossary = (ROOT / "GLOSSARY.md").read_text()
+    for term, label, shown_in in (
+        ("Take over", "Débloquer l'envoi", "extension/panel/lock.js"),
+        ("Resume", "Reprendre la candidature", "frontend/src/locales/fr.json"),
+    ):
+        [entry] = [line for line in glossary.splitlines() if line.startswith(f"**{term}**")]
+        assert label in entry and label in (ROOT / shown_in).read_text()

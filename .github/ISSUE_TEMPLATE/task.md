@@ -20,7 +20,7 @@ about: One vertical slice an agent or a human can build in one PR
 
 ## Labels
 
-<!-- Optional, for a text added or reworded on screen: its English name, then both texts, one line each: `Take over`: fr « Reprendre la main », en "Take over". Everywhere else in the issue, the English name only. -->
+<!-- Optional, for a text added or reworded on screen: its English name, then both texts, one line each: `Resume`: fr « Reprendre la candidature », en "Resume the application". Everywhere else in the issue, the English name only. -->
 
 ## Target
 
