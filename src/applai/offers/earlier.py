@@ -1,7 +1,8 @@
 """The offers the candidate already applied to: one sent by applAI, or one of the old workflow's
 with a Notion status in applied_statuses (applai.watch.notion.applied_statuses). Shown on a card
 (offers.review) and, for the same title at the same company, a reason to screen a new offer out
-(applai.offers.screening)."""
+(applai.offers.screening). An application started and not sent is only said, in the offer's
+notification (started_title)."""
 
 import re
 from collections.abc import Collection
@@ -11,7 +12,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from applai.models import Application, Offer, OfferOrigin, StateChange
-from applai.orchestrator import SENT_STATES, ApplicationState
+from applai.orchestrator import ENDED_STATES, SENT_STATES, ApplicationState
 from applai.watch.mail import title_words
 from applai.watch.match.offer import company_names
 
@@ -65,4 +66,26 @@ def already_applied(session: Session, offer: Offer, applied_statuses: Collection
         mine & company_names(known.company) and folded_title(known.title) == title
         for _, offer_id, known, _ in earlier.values()
         if offer_id != offer.id
+    )
+
+
+def started_title(session: Session, user_id: int, company: str, title: str) -> str | None:
+    """The title of the latest application neither sent nor dropped for the same title at the
+    same company, compared as already_applied does."""
+    mine, folded = company_names(company), folded_title(title)
+    if not (mine and folded):
+        return None
+    started = session.execute(
+        select(Offer.company, Offer.title)
+        .join(Application, Application.offer_id == Offer.id)
+        .where(Application.user_id == user_id, Application.state.not_in(ENDED_STATES))
+        .order_by(Application.id.desc())
+    )
+    return next(
+        (
+            known
+            for known_company, known in started
+            if mine & company_names(known_company) and folded_title(known) == folded
+        ),
+        None,
     )
