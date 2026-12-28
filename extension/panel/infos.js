@@ -1,5 +1,5 @@
-// The side panel's profile values for this application (copilot's infos route), in three groups,
-// each a label, its value and a copy button; a box keeps the rows whose label, in applAI's language,
+// The side panel's “My details”: the profile's values for this application (copilot's infos route),
+// in three groups, each a label, its value and a copy button; a box keeps the rows whose label
 // or value holds what is typed, case and accents ignored. The values are read when the screen opens,
 // never kept. It posts nothing and sends nothing (ADR 0003).
 import { h, head } from "../popup.js";

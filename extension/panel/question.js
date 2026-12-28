@@ -1,8 +1,8 @@
-// The side panel's new answer, opened by the menu's click on a box of the page
+// The side panel's “New answer”, opened by the menu's click on a box of the page
 // (background/menu.js): the box the right click focused, found by its index in readForm's order
-// (page.js's markSlot); the question understood, the words selected, else the box's label as
-// readForm gives it, which the candidate corrects; an instruction, if any. Its button posts them
-// (applai.apply.copilot_question), shows that Drafting runs, then wakes the code-fill loop
+// (page.js's markSlot); “Question understood”, the words selected, else the box's label as
+// readForm gives it, which the candidate corrects; an instruction, if any. “Draft and fill” posts
+// them (applai.apply.copilot_question), shows that Drafting runs, then wakes the code-fill loop
 // (code_fill.js), which puts the answer in the box. A box the read does not list, or a file field, is
 // refused before any post. It clicks nothing in the page and sends nothing (ADR 0003).
 import { readForm } from "../forms.js";
@@ -59,7 +59,7 @@ export function questionSection({ applicationId: id, tabId, call, redraw, curren
     }
     running = false;
     if (!draft) {
-      shown = true; // left meanwhile (the way back): the screen comes back with why it failed
+      shown = true; // left meanwhile (“‹ All”): the screen comes back with why it failed
       return redraw();
     }
     chrome.runtime.sendMessage({ type: START, applicationId: id, tabId }).catch(() => {});
