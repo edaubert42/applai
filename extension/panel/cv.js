@@ -4,8 +4,9 @@
 // renders the CV again, then the panel attaches it as « Joindre ici » does; a refusal is shown and
 // nothing is attached. It sends nothing (ADR 0003).
 import { button, h, head } from "../popup.js";
+import { lookup, t } from "../texts.js";
+import { refusalOf } from "./lock.js";
 
-const CHANGES = { reorder: "Compétences réordonnées", reword: "Point reformulé", drop: "Point retiré", intro: "Intro adaptée" };
 const detail = (c) => (c.op === "reorder" ? c.new_items?.slice(0, 3).join(", ") : c.op === "drop" ? c.old_text : c.op === "reword" ? c.edited_text || c.new_text : ""); // under a change's words
 
 // What it shows (applicationId, call, redraw: the panel's draw, current: the status read last,
@@ -20,14 +21,14 @@ export function cvSection({ applicationId: id, call, redraw, current, draft, pre
     input.addEventListener("input", () => { box.typed = true; redraw(); });
     return box;
   };
-  const title = boxOf(h("input", { type: "text", class: "title", "aria-label": "Titre du CV" }), button("Garder", () => keepTitle(), "back"));
-  const intro = boxOf(h("textarea", { class: "intro", rows: 4, "aria-label": "Intro du CV" }));
+  const title = boxOf(h("input", { type: "text", class: "title", "aria-label": t("cv.title.label") }), button(t("cv.title.keep"), () => keepTitle(), "back"));
+  const intro = boxOf(h("textarea", { class: "intro", rows: 4, "aria-label": t("cv.intro.label") }));
   const section = (box, heading, value, modify) => {
     if (value == null) return [];
     if (!box.typed) box.input.value = value; // the status's, till typed in
     box.label.textContent = heading;
-    return [box.card, posting === box && h("p", { class: "note" }, "Envoi à applAI…"),
-      box.typed && !posting && h("div", { class: "actions" }, button("Modifier", modify, "start")), box.note && h("p", { class: "note" }, box.note)];
+    return [box.card, posting === box && h("p", { class: "note" }, t("cv.sending")),
+      box.typed && !posting && h("div", { class: "actions" }, button(t("cv.modify"), modify, "start")), box.note && h("p", { class: "note" }, box.note)];
   };
   // One post at a time (applAI renders one CV at a time); an edit it kept rendered the CV again, attached in its slot.
   const post = async (box, path, body, said, unchanged) => {
@@ -37,8 +38,7 @@ export function cvSection({ applicationId: id, call, redraw, current, draft, pre
     let answered = null;
     try {
       answered = await call(`/api/applications/${id}/cv/${path}`, body, "POST");
-      const refused = typeof answered.data?.detail === "string" ? answered.data.detail : `applAI a refusé (${answered.status}).`;
-      box.note = answered.ok ? said : refused;
+      box.note = answered.ok ? said : refusalOf(answered);
     } catch {
       box.note = unchanged;
     }
@@ -58,13 +58,12 @@ export function cvSection({ applicationId: id, call, redraw, current, draft, pre
     const fresh = await call(`/api/applications/${id}/draft`).catch(() => null);
     if (mine !== reads) return; // an older read answered last is dropped
     if (fresh?.ok) own = fresh.data;
-    else box.note += " Changements non relus : rouvre ce panneau.";
+    else box.note += ` ${t("cv.not_read")}`;
     redraw();
   };
-  const noTitle = "applAI ne répond pas : le titre n'a pas changé.";
-  const keepTitle = () => post(title, "headline/keep", undefined, "Titre gardé.", noTitle);
-  const editTitle = () => post(title, "headline", { text: title.input.value.trim() }, "Titre modifié : le CV est refait.", noTitle);
-  const editIntro = () => post(intro, "intro", { text: intro.input.value.trim() }, "Intro modifiée : le CV est refait.", "applAI ne répond pas : l'intro n'a pas changé.");
+  const keepTitle = () => post(title, "headline/keep", undefined, t("cv.title.kept"), t("cv.title.stopped"));
+  const editTitle = () => post(title, "headline", { text: title.input.value.trim() }, t("cv.title.changed"), t("cv.title.stopped"));
+  const editIntro = () => post(intro, "intro", { text: intro.input.value.trim() }, t("cv.intro.changed"), t("cv.intro.stopped"));
   // What CV tailoring changed that the CV holds: not a change rejected, nor an intro dropped to fit one page.
   const held = () => {
     const { cv_changes: all, cv_warning: warning } = own ?? draft();
@@ -88,15 +87,15 @@ export function cvSection({ applicationId: id, call, redraw, current, draft, pre
     const changes = held(), { again, note, alone } = files.join("cv");
     const cv = current().files.find((f) => f.slot === "cv");
     return [
-      head("CV", leave, cv && h("span", { class: "note" }, cv.warning ? "non adapté à l'offre" : "adapté à l'offre")),
+      head("CV", leave, cv && h("span", { class: "note" }, t(cv.warning ? "cv.unfit" : "cv.fits"))),
       ...preview.nodes("cv"),
-      ...section(title, title.typed || !ofOffer(own ?? draft()) ? "Titre" : "Titre · repris de l'offre", current().cv_title_line, editTitle),
-      ...section(intro, changes.some((c) => c.op === "intro") ? "Intro · adaptée à l'offre" : "Intro", current().cv_intro, editIntro),
-      changes.length > 0 && h("h2", {}, "Ce qui a changé pour cette offre"),
-      changes.length > 0 && h("ul", { class: "changes" }, changes.map((c) => h("li", { class: "dot in" }, CHANGES[c.op], detail(c) && h("p", { class: "note" }, detail(c))))),
+      ...section(title, t(title.typed || !ofOffer(own ?? draft()) ? "cv.title.heading" : "cv.title.from_offer"), current().cv_title_line, editTitle),
+      ...section(intro, t(changes.some((c) => c.op === "intro") ? "cv.intro.tailored" : "cv.intro.heading"), current().cv_intro, editIntro),
+      changes.length > 0 && h("h2", {}, t("cv.changes")),
+      changes.length > 0 && h("ul", { class: "changes" }, changes.map((c) => h("li", { class: "dot in" }, lookup(`cv.change.${c.op}`) ?? c.op, detail(c) && h("p", { class: "note" }, detail(c))))),
       cv && h("div", { class: "actions" }, preview.link("cv"), again),
       note,
-      editable() && h("p", { class: "note" }, `Après un changement, le CV est refait en PDF${alone ? "" : " et rejoint dans la page"}.`),
+      editable() && h("p", { class: "note" }, t(alone ? "cv.after.alone" : "cv.after")),
     ];
   };
   return { nodes, row, open };

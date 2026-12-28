@@ -18,7 +18,7 @@ const STOPPED = { key: "lock.stopped", link: true };
 const OLD = { key: "lock.old", over: true };
 
 export const entryOf = async (tabId) => lockEntry((await lockedTabs(chrome, {}))[String(tabId)]);
-const refusalOf = ({ data, status }) => (typeof data?.detail === "string" ? data.detail : t("lock.refused_status", { status }));
+export const refusalOf =({ data, status }) => (typeof data?.detail === "string" ? data.detail : t("lock.refused_status", { status }));
 
 // The line for the tab, the first case that holds, null when the tab is copilot's. key: its sentence's
 // in the dictionaries; link: it names applAI; unlock: « Débloquer l'envoi »; over: nothing more is

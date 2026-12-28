@@ -3,9 +3,9 @@
 // applAI is asked for the file first (a GET: its route answers HEAD with 404); a file it no longer
 // serves says so and shows no frame. It reads only and sends nothing (ADR 0003).
 import { APPLAI, h } from "../popup.js";
+import { lookup, t } from "../texts.js";
 
 const FIT = "#toolbar=0&navpanes=0&view=FitH"; // Chrome's viewer: no toolbar, no thumbnails, the page as wide as the panel
-const SAYS = { gone: "Fichier indisponible", down: "applAI ne répond pas : l'aperçu n'est pas chargé." };
 
 // What it shows (redraw: the panel's draw, current: the status read last): has(slot) says whether the
 // status lists that file, open(slot) loads it, nodes(slot) is its frame, always the same node till it
@@ -39,11 +39,11 @@ export function previewSection({ redraw, current }) {
     renders[name] = (renders[name] ?? 0) + 1;
     if (slot === name) return open(name);
   };
-  const link = (name) => h("a", { class: "voir", href: urlOf(fileOf(name)), target: "_blank", rel: "noopener" }, "Ouvrir le PDF");
+  const link = (name) => h("a", { class: "voir", href: urlOf(fileOf(name)), target: "_blank", rel: "noopener" }, t("preview.open"));
   const nodes = (name) => {
     if (!has(name)) return [];
     if (slot === name && !asked) load();
-    if (slot !== name || reply !== "ok") return [h("p", { class: "note" }, SAYS[slot === name ? reply : null] ?? "Chargement de l'aperçu…")];
+    if (slot !== name || reply !== "ok") return [h("p", { class: "note" }, lookup(`preview.${slot === name ? reply : null}`) ?? t("preview.loading"))];
     const src = urlOf(fileOf(name)) + FIT;
     if (frame?.getAttribute("src") !== src) frame = h("iframe", { class: "preview", src, title: fileOf(name).name });
     return [frame];
