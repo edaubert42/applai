@@ -307,7 +307,7 @@ def test_a_side_panel_that_raises_a_page_error_fails_naming_the_screen_and_write
 @pytest.mark.parametrize(
     ("screen", "file", "old"),
     [
-        ("panel", "panel/overview.js", '"Pour toi"'),
+        ("panel", "locales/fr.json", '"Pour toi"'),
         ("panel-cv", "panel/cv.js", '"Ce qui a changé pour cette offre"'),
         ("panel-infos", "panel/infos.js", '"Contact"'),
         ("panel-answer", "panel/answers.js", '"Identique à la page"'),

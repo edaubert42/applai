@@ -4,7 +4,7 @@
 // module's helpers) as an application starts and on « Ouvrir le panneau »; on an agent's tab it says
 // what the panel says of its send. It only reads and starts: it sends nothing (ADR 0003).
 import { readHtml } from "./forms.js";
-import { entryOf, lockSection, NONE } from "./panel/lock.js";
+import { entryOf, lockSection, NONE, sentence } from "./panel/lock.js";
 import { lookup, readLanguage, t } from "./texts.js";
 
 export const APPLAI = "http://127.0.0.1:8000"; // applai serve's address
@@ -99,9 +99,9 @@ async function open() {
 async function locked(tab) {
   const now = await lockSection({ tabId: tab.id }).read();
   lamp(true);
-  if (!now) return say(NONE);
+  if (!now) return say(sentence(NONE));
   if (now.refused) return answered(now.refused);
-  if (now.line) return show(offerCard(now.card), h("p", { class: "note lock" }, now.line.text));
+  if (now.line) return show(offerCard(now.card), h("p", { class: "note lock" }, sentence(now.line.key)));
   progress({ ...tab, url: now.url, title: now.card.title, company: now.card.company }, now.card, now.status);
 }
 
