@@ -188,6 +188,13 @@ test.each([
   ["a sentence, upload-only form", ONLY(`<p>Votre ancien envoi : ${CV} est archivé.</p>`)],
   ["a sentence around a bold name", ONLY(`<p>Exemple de nom : <b>${CV}</b></p>`)],
   ["a link, upload-only form", ONLY(`<div><a href="/ancien">${CV}</a></div>`)],
+  ["a link drawn as a button", ONLY(`<div><a href="/ancien" role="button">${CV}</a></div>`)],
+  ...["Taille dépassée", "Format non valide", "Fichier corrompu", "Le fichier n'est pas accepté", "File size exceeded", "Veuillez réessayer"]
+    .map((refusal): [string, string] => [`« ${refusal} » beside it`, TAKEN(`<span>${CV}</span><div>${refusal}</div>`)]),
+  ["an alert in other words", TAKEN(`<span>${CV}</span><div role="alert">Seuls les PDF passent</div>`)],
+  ["an error in other words", TAKEN(`<span>${CV}</span><div class="upload-Error">10 Mo, le site en prend 5</div>`)],
+  ...["kbd", "abbr", "q", "file-name", "button"]
+    .map((tag): [string, string] => [`a sentence, the name in <${tag}>`, ONLY(`<p>Exemple de nom : <${tag}>${CV}</${tag}></p>`)]),
 ])("not « joint »: %s", async (_, html) => {
   const tab = await opened({ status: CV_ONLY, html });
 
@@ -197,6 +204,32 @@ test.each([
 test("the name with its label, size and « Supprimer » is « joint »", async () => {
   const tab = await opened({ status: CV_ONLY, html: ONLY(`<ul><li>Fichier : ${CV} (125 Ko) <button type="button">Supprimer</button></li></ul>`) });
 
+  expect(kinds(tab)).toEqual(["CV · joint"]);
+});
+
+test.each([
+  ["a hint of what the site takes", `<span>${CV}</span><p>Formats acceptés : PDF, DOCX. Ne doit pas dépasser 5 Mo (non obligatoire)</p>`],
+  ["an alert that it took it", `<div role="alert">${CV} chargé avec succès</div>`],
+  ["an error not shown", `<span>${CV}</span><div class="error" hidden>Ce champ manque</div>`],
+  ["its own element", `<file-name>${CV}</file-name>`],
+  ["a button of its own", `<button type="button">${CV}</button>`],
+])("still « joint »: %s", async (_, said) => {
+  const tab = await opened({ status: CV_ONLY, html: TAKEN(said) });
+
+  expect(kinds(tab)).toEqual(["CV · joint"]);
+});
+
+test.each([
+  ["a link with the role of a button", '<a href="#" role="button">Choisir un fichier</a>'],
+  ["a link around the input", '<a href="#">Parcourir…<input type="file" hidden></a>'],
+])("%s chooses a file: said by hand, and the name beside it is « joint »", async (_, control) => {
+  const tab = await timed({ status: CV_ONLY, html: TAKEN("", "", control) });
+  joindre(tab);
+  await later(0);
+  expect(tab.view.querySelector(".file .note")?.textContent).toBe(HIDDEN);
+
+  site(tab, LOADED);
+  await later(2000);
   expect(kinds(tab)).toEqual(["CV · joint"]);
 });
 
