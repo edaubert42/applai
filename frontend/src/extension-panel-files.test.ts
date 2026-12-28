@@ -190,7 +190,9 @@ test.each([
   ["a link, upload-only form", ONLY(`<div><a href="/ancien">${CV}</a></div>`)],
   ["a link drawn as a button", ONLY(`<div><a href="/ancien" role="button">${CV}</a></div>`)],
   ...["Taille dépassée", "Format non valide", "Fichier corrompu", "Le fichier n'est pas accepté", "File size exceeded", "Veuillez réessayer",
-    "Le fichier ne peut pas être envoyé", "Le fichier n'est pas un PDF", "File type isn't supported", "Can’t be uploaded"]
+    "Le fichier ne peut pas être envoyé", "Le fichier n'est pas un PDF", "File type isn't supported", "Can’t be uploaded",
+    "Le fichier n'a pu être envoyé", "Vos fichiers n'ont pu être chargés", "Le fichier ne peut être envoyé", "Le fichier n'est plus disponible",
+    "Vous n'avez pas joint un PDF", "Pas de CV valide", "You don't have permission", "File was not uploaded"]
     .map((refusal): [string, string] => [`« ${refusal} » beside it`, TAKEN(`<span>${CV}</span><div>${refusal}</div>`)]),
   ["an alert in other words", TAKEN(`<span>${CV}</span><div role="alert">Seuls les PDF passent</div>`)],
   ["an error in other words", TAKEN(`<span>${CV}</span><div class="upload-Error">10 Mo, le site en prend 5</div>`)],
@@ -210,7 +212,9 @@ test("the name with its label, size and « Supprimer » is « joint »", async (
 
 test.each([
   ["a hint of what the site takes", `<span>${CV}</span><p>Formats acceptés : PDF, DOCX. Ne doit pas dépasser 5 Mo (non obligatoire)</p>`],
-  ...["La taille ne peut pas dépasser 5 Mo", "Ce champ n'est pas obligatoire", "Please don't exceed 5 MB"]
+  ...["La taille ne peut pas dépasser 5 Mo", "Ce champ n'est pas obligatoire", "Please don't exceed 5 MB",
+    "N'oubliez pas de joindre votre lettre", "Vous n'avez pas de CV ?", "Pas plus de 5 Mo", "Don't forget your cover letter", "Do not forget your cover letter",
+    "La taille ne peut excéder 5 Mo", "You don't have a resume?", "Must not exceed 5 MB", "Cover letter not required"]
     .map((hint): [string, string] => [`the hint « ${hint} »`, `<span>${CV}</span><p>${hint}</p>`]),
   ["an alert that it took it", `<div role="alert">${CV} chargé avec succès</div>`],
   ["an error not shown", `<span>${CV}</span><div class="error" hidden>Ce champ manque</div>`],
