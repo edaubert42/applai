@@ -24,6 +24,7 @@ import { offerNodes } from "./panel/offer.js";
 import { overviewSection } from "./panel/overview.js";
 import { previewSection } from "./panel/preview.js";
 import { questionSection } from "./panel/question.js";
+import { readLanguage } from "./texts.js";
 
 const POLL_MS = 2000;
 const pause = () => new Promise((resolve) => setTimeout(resolve, POLL_MS));
@@ -64,6 +65,7 @@ export async function openPanel(view, given = null) {
     const url = kept?.url ?? (tab?.pendingUrl || tab?.url || ""), entry = await entryOf(tab?.id);
     const refused = (code) => say(`applAI a répondu ${code} : réessaie dans un instant.`);
     let path = statusPath(url, kept?.card), status = null;
+    await readLanguage(); // here only: an open panel keeps its language
     if (/^https?:\/\//.test(url) && (!entry || entry.copilot)) {
       const found = await call(path);
       if (!found.ok && found.status !== 404) return refused(found.status);

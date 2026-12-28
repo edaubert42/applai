@@ -1,0 +1,16 @@
+{
+  "menu.write_answer": "applAI : rédiger la réponse",
+  "frame.in_use": "applAI utilise cet onglet",
+  "frame.copilot": "applAI remplit cet onglet · Attends la fin pour modifier",
+  "offer.form.looked_for": "applAI cherche le formulaire.",
+  "offer.form.opening": "applAI a trouvé le formulaire et l'ouvre.",
+  "offer.form.not_found": "applAI n'a pas trouvé le formulaire : colle son adresse dans applAI.",
+  "offer.form.closed": "Le site a fermé cette offre : aucun formulaire ne s'ouvre.",
+  "offer.form.prepared": "applAI prépare cette candidature : suis-la dans applAI.",
+  "offer.form.failed": "applAI n'a pas pu préparer cette candidature : ouvre applAI pour voir pourquoi.",
+  "offer.open_applai": "Ouvrir applAI",
+  "offer.score": "Score {n}/100",
+  "offer.mission": "La mission",
+  "offer.pros": "Pour",
+  "offer.cons": "Contre"
+}

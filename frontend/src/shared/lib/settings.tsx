@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import en from "../../locales/en.json";
 import fr from "../../locales/fr.json";
 import { applyTheme, type ThemeName } from "./theme";
@@ -40,7 +40,12 @@ export function useStored<T extends string>(key: string, allowed: readonly T[], 
 
 /** The candidate's language and theme, French and dark by default. */
 export function SettingsProvider({ children }: { children: ReactNode }) {
-  const [language, setLanguage] = useStored<Language>("applai.language", ["fr", "en"], "fr");
+  const [language, storeLanguage] = useStored<Language>("applai.language", ["fr", "en"], "fr");
+  const chosen = useRef(false);
+  const setLanguage = (next: Language) => {
+    chosen.current = true;
+    storeLanguage(next);
+  };
   const [theme, setTheme] = useStored<ThemeName>("applai.theme", ["dark", "light"], "dark");
 
   useEffect(() => {
@@ -48,6 +53,10 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     document.title = messages[language]["app.name"];
   }, [language]);
   useEffect(() => applyTheme(theme, document.documentElement), [theme]);
+  // After useStored's effect: the extension reads the stored language when told (extension/wake.js).
+  useEffect(() => {
+    if (chosen.current) window.postMessage({ type: "applai-language" }, window.location.origin);
+  }, [language]);
 
   const t: Settings["t"] = (key, values = {}) =>
     messages[language][key].replace(/\{(\w+)\}/g, (_, name: string) => String(values[name] ?? ""));

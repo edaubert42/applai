@@ -1,0 +1,16 @@
+{
+  "menu.write_answer": "applAI: draft the answer",
+  "frame.in_use": "applAI is using this tab",
+  "frame.copilot": "applAI is filling this tab · Wait until it is done to edit",
+  "offer.form.looked_for": "applAI is looking for the form.",
+  "offer.form.opening": "applAI found the form and is opening it.",
+  "offer.form.not_found": "applAI did not find the form: paste its address in applAI.",
+  "offer.form.closed": "The site closed this offer: no form opens.",
+  "offer.form.prepared": "applAI is preparing this application: follow it in applAI.",
+  "offer.form.failed": "applAI could not prepare this application: open applAI to see why.",
+  "offer.open_applai": "Open applAI",
+  "offer.score": "Score {n}/100",
+  "offer.mission": "The mission",
+  "offer.pros": "Pros",
+  "offer.cons": "Cons"
+}

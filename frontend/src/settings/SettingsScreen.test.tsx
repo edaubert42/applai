@@ -37,6 +37,21 @@ async function openSection(section: Section, words: typeof fr | typeof en = fr) 
 }
 
 describe("the Settings page", () => {
+  it("tells the extension, once the language chosen is stored", async () => {
+    await openPage("fr", servicesRoutes(services), "general");
+    const stored: (string | null)[] = [];
+    const post = vi.spyOn(window, "postMessage").mockImplementation((message: { type: string }) => {
+      if (message.type === "applai-language") stored.push(localStorage.getItem("applai.language"));
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: fr["language.en"] }));
+
+    expect(stored).toEqual(["en"]);
+    expect(post).toHaveBeenCalledWith({ type: "applai-language" }, window.location.origin);
+    post.mockRestore();
+    localStorage.removeItem("applai.language");
+  });
+
   it.each(["fr", "en"] as const)(
     "shows each service with its state as a light and, when not green, its sentence, in %s",
     async (language) => {

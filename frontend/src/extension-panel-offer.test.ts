@@ -69,7 +69,28 @@ test.each([
   expect(tab.view.querySelectorAll("a")).toHaveLength(link ? 1 : 0);
 });
 
-test("opened before the accept is recorded, on the offer's page: it shows the offer by itself once it is", async () => {
+test("English chosen in applAI: every state of the form and the card's titles are in English, an open panel once it opens again", async () => {
+  const tab = await opened();
+  await tab.chrome.storage.local.set({ language: "en" });
+  await later(2000);
+  expect(tab.line()).toBe(LOOKED_FOR);
+  await openPanel(tab.view);
+  expect([...tab.view.querySelectorAll(".lock, .score, h2")].map((node) => node.textContent)).toEqual([
+    "applAI is looking for the form.", "Score 82/100", "The mission", "Pros", "Cons"]);
+  for (const [form, said, link] of [
+    ["opening", "applAI found the form and is opening it."],
+    ["not_found", "applAI did not find the form: paste its address in applAI.", "Open applAI"],
+    ["closed", "The site closed this offer: no form opens."],
+    ["prepared", "applAI is preparing this application: follow it in applAI.", "Open applAI"],
+    ["failed", "applAI could not prepare this application: open applAI to see why.", "Open applAI"],
+  ]) {
+    tab.now.status = { ...UNTAKEN, offer: { ...OFFER, form } };
+    await later(2000);
+    expect([tab.line(), tab.view.querySelector("a")?.textContent]).toEqual([said, link]);
+  }
+});
+
+test("opened before the accept is recorded,on the offer's page: it shows the offer by itself once it is", async () => {
   const tab = await opened(null);
   expect(tab.view.textContent).toBe(NONE);
   tab.now.status = UNTAKEN;

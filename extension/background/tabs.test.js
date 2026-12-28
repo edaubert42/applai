@@ -5,7 +5,19 @@ import { test } from "node:test";
 import manifest from "../manifest.json" with { type: "json" };
 import { APPLAI } from "./connection.js";
 import { IN_GROUP, LEVER, OFFER, SENT } from "./fakes.test.js";
-import { reportTabs } from "./tabs.js";
+import { framed, reportTabs } from "./tabs.js";
+
+test("the frame of a tab in use is in the language kept: French when none, English once chosen", async () => {
+  const stored = {}, shown = [];
+  const chrome = {
+    storage: { local: { get: async (k) => ({ [k]: stored[k] }) } },
+    scripting: { executeScript: async ({ args }) => { if (args) shown.push(...args); } },
+  };
+  await framed({ id: 7 }, chrome, async () => {});
+  stored.language = "en";
+  await framed({ id: 7 }, chrome, async () => {});
+  assert.deepEqual(shown, ["applAI utilise cet onglet", "applAI is using this tab"]);
+});
 
 // The URLs of the tabs of the applAI group, posted each minute so applAI shows which forms are still open.
 async function reportTabsWith(tabs, { groups = IN_GROUP, queryGroups, postStatus = 204 } = {}) {

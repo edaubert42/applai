@@ -96,7 +96,8 @@ class Chrome:
         request, parts = route.request, urlsplit(route.request.url)
         if parts.path.startswith("/__extension/"):
             file = EXTENSION_FILES / parts.path.removeprefix("/__extension/")
-            kind = "text/javascript" if file.suffix == ".js" else "text/css"
+            types = {".js": "text/javascript", ".json": "application/json"}
+            kind = types.get(file.suffix, "text/css")
             route.fulfill(content_type=kind, body=file.read_bytes())
         elif parts.path == "/__chrome/message":
             sender = next(i for i, page in self.tabs.items() if page == request.frame.page)
