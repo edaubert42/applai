@@ -312,14 +312,28 @@ async function toForm({ id, page, title, company }, url, browser) {
   await browser.tabs.update(id, { url });
 }
 
-// Whether the tab shows the form it was taken to: its URL, or a redirect's on the form's host. With the form
-// on the offer's own site (Easy Apply), applAI says whether another URL is still the offer's. Any other page
-// may be one the candidate opened: not the form.
+// Whether a page of the form's site names the form: a redirect to its new host, or a sign-in that comes back
+// to it (/login?redirect=…). Another offer's page names another.
+function namesForm(shown, url) {
+  try {
+    const { hostname, pathname, search } = new URL(url), at = new URL(shown), form = decodeURIComponent(pathname + search);
+    const rest = decodeURIComponent(at.href).split(form).slice(1);
+    return /^https?:$/.test(at.protocol) && siteOf(at.hostname) === siteOf(hostname) && pathname !== "/" && rest.some((after) => !/^[\w-]/.test(after));
+  } catch {
+    return false; // not a URL, or one that does not decode
+  }
+}
+
+const siteOf = (host) => host.split(".").slice(-2).join(".");
+
+// Whether the tab shows the form it was taken to: its URL, or a redirect's, that names it or is on its host.
+// With the form on the offer's own site (Easy Apply), applAI says whether another URL is still the offer's.
+// Any other page may be one the candidate opened: not the form.
 async function showsForm(applicationId, { id, page }, url, fetch, browser) {
   const now = async () => shows(await browser.tabs.get(id)), shown = await now();
-  const { hostname } = new URL(url), site = (host) => host.split(".").slice(-2).join(".");
-  if (shown === url) return true;
-  if (site(hostname) !== site(new URL(page).hostname)) return onLockHosts(shown, [hostname]);
+  const { hostname } = new URL(url);
+  if (shown === url || namesForm(shown, url)) return true;
+  if (siteOf(hostname) !== siteOf(new URL(page).hostname)) return onLockHosts(shown, [hostname]);
   const still = await offerTab(applicationId, fetch, browser);
   return still !== null && still.page === await now(); // left while applAI answered
 }

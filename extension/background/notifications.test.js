@@ -37,7 +37,7 @@ async function env(state = {}) {
     if (last === "accept") return state.accept(Number(id));
     if (path === "/api/browser/code-fills") return Response.json(state.asked);
     if (path.startsWith("/api/browser/copilot?")) { // the application of the offer at a URL
-      const at = new URL(url).searchParams.get("url").match(/jobs\/view\/(\d+)/)?.[1];
+      const at = new URL(url).searchParams.get("url").match(/jobs\/view\/(?:[a-z-]+-)?(\d+)/)?.[1];
       state.answering?.();
       if (state.copilot) return new Response(null, { status: state.copilot });
       return at ? Response.json({ application_id: Number(at), offer: { title: "Data engineer", company: "Pivoine Analytics" } }) : Response.json({ detail: "Aucune" }, { status: 404 });
@@ -320,13 +320,19 @@ test("a page the candidate opens while applAI answers, the form loads or the tab
 });
 
 test("a form that redirects is posted in the offer's tab; not loaded in time, that tab goes back to the offer, and the next round opens no second one", async () => {
-  for (const [url, landed] of [[FORM(42), `${FORM(42)}?step=1`], [PAGE(42), `${PAGE(42)}/?trk=apply`]]) {
+  const ATS = "https://pivoine.wd3.myworkdayjobs.com", OWN = `${ATS}/jobs/view/42`; // an offer read on its own ATS
+  const redirects = [
+    [FORM(42), `${FORM(42)}?step=1`], [PAGE(42), `${PAGE(42)}/?trk=apply`],
+    ["https://boards.greenhouse.io/pivoine/jobs/42", "https://job-boards.greenhouse.io/pivoine/jobs/42?gh_src=a"],
+    [`${OWN}/apply/applyManually`, `${ATS}/login?redirect=${encodeURIComponent("/jobs/view/42/apply/applyManually")}`, OWN],
+  ];
+  for (const [url, landed, page = PAGE(42)] of redirects) {
     for (const slow of [false, true]) {
-      const fake = await postuler(), [[id, tab]] = fake.tabs;
+      const fake = await postuler({ accept: () => Response.json({ application_id: 42, offer_url: page }) }), [[id, tab]] = fake.tabs;
       const moved = () => { fake.state.moved = null; Object.assign(tab, { url: landed, status: slow ? "loading" : "complete" }); };
       Object.assign(fake.state, { asked: [{ application_id: 42, url }], moved });
       await openAskedTabs(fetch, chrome, async () => {}); // the 30 s a form has to load pass at once
-      assert.deepEqual([tab.url, fake.tabsPosted().length], slow ? [PAGE(42), 0] : [landed, 1]);
+      assert.deepEqual([tab.url, fake.tabsPosted().length], slow ? [page, 0] : [landed, 1]);
       tab.status = "complete";
       await fake.minute();
       assert.deepEqual([fake.tabs.size, fake.tabsPosted()], [1, [["42", id]]]);
@@ -334,11 +340,21 @@ test("a form that redirects is posted in the offer's tab; not loaded in time, th
   }
 });
 
+test("a page that only looks like the form's redirect is not posted: a longer job number, the same path on another site, another offer's sign-in", async () => {
+  const form = "https://boards.greenhouse.io/pivoine/jobs/42";
+  for (const page of ["https://job-boards.greenhouse.io/pivoine/jobs/421", "https://www.example.org/pivoine/jobs/42", "https://my.greenhouse.io/login?redirect=%2Fpivoine%2Fjobs%2F77", "https://my.greenhouse.io/100%"]) {
+    const fake = await postuler(), [[, tab]] = fake.tabs;
+    Object.assign(fake.state, { asked: [{ application_id: 42, url: form }], moved: () => { fake.state.moved = null; tab.url = page; } });
+    await fake.minute();
+    assert.deepEqual([tab.url, fake.tabsPosted()], [page, []]);
+  }
+});
+
 test("Easy Apply, redirected: applAI does not say whether the page is still the offer's, or the candidate leaves as it answers: not posted, and the next round takes the tab only if it is", async () => {
   for (const left of [false, true]) {
     const fake = await postuler(), [[id, tab]] = fake.tabs;
     const answering = () => { if (left) tab.url = PAGE(77); else fake.state.copilot = 500; };
-    const moved = () => { tab.url = `${PAGE(42)}/?trk=apply`; Object.assign(fake.state, { moved: null, answering }); };
+    const moved = () => { tab.url = "https://www.linkedin.com/jobs/view/data-engineer-42/"; Object.assign(fake.state, { moved: null, answering }); };
     Object.assign(fake.state, { asked: [{ application_id: 42, url: PAGE(42) }], moved });
     await fake.minute();
     assert.deepEqual([fake.tabs.size, fake.tabsPosted()], [1, []]);
