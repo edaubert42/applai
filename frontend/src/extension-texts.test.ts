@@ -96,7 +96,7 @@ describe("the extension's texts", () => {
   it("come from two dictionaries with the same keys and placeholders, none left in the converted files", () => {
     expect(problems(fr, en, sources)).toEqual([]);
     expect([...NOT_CONVERTED, ...SITES_WORDS].filter((name) => !existsSync(resolve(ROOT, name)))).toEqual([]);
-    expect(Object.keys(sources)).toEqual(expect.arrayContaining(["overlay.js", "background/menu.js", "background/send_lock.js"]));
+    expect(Object.keys(sources)).toEqual(expect.arrayContaining(["background/overlay.js", "background/menu.js", "background/send_lock.js"]));
   });
 
   it("fail on a key missing from one file, and name it", () => {

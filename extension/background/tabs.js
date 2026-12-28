@@ -1,7 +1,7 @@
 // The tabs the worker uses: the applAI tab group, the frame shown while a tab is in use, and the wait for a tab to load.
-import { hideOverlay, showOverlay } from "../overlay.js";
 import { readLanguage, t } from "../texts.js";
 import { send } from "./connection.js";
+import { hideOverlay, showOverlay } from "./overlay.js";
 
 const LOADED_WITHIN_MS = 30_000; // a form's tab, then it is reported as not loaded
 

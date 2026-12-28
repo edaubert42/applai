@@ -3,7 +3,7 @@
 import { afterEach, expect, test, vi } from "vitest";
 
 import { readForm } from "../../extension/forms.js";
-import { hideOverlay, showOverlay } from "../../extension/overlay.js";
+import { hideOverlay, showOverlay } from "../../extension/background/overlay.js";
 
 const FORM = `
   <form action="/apply" method="post">
@@ -127,7 +127,7 @@ test("a file input taking several files is read as multiple, and with values giv
     [null, "CV_Camille_Martin.pdf, Lettre_de_motivation_Camille_Martin.pdf"]);
 });
 
-// The frame the extension draws on a tab it uses (extension/overlay.js).
+// The frame the extension draws on a tab it uses (extension/background/overlay.js).
 test("a page with the overlay gives the same fields as without it", async () => {
   document.body.innerHTML = FORM;
   const fields = await readForm(document);

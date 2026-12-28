@@ -1,7 +1,7 @@
 // The worker's side of the send lock: src/applai/chrome/send_lock.py is applAI's.
-import { hideOverlay, showOverlay } from "../overlay.js";
 import { readLanguage, t } from "../texts.js";
 import { applaiFetch, send } from "./connection.js";
+import { hideOverlay, showOverlay } from "./overlay.js";
 
 // The send lock of the filling agents' tabs (ADR 0011). applAI lists each agent's tab until final
 // validation; lock.js, in every page and frame, asks the service worker whether its tab is locked,
