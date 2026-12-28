@@ -13,8 +13,7 @@ const LANGUAGES = ["fr", "en"];
 const PHOTOS = ["auto", "with", "without"];
 const languageName = (id) => lookup(`language.${id}`) ?? id;
 const photoName = (id) => lookup(`photo.${id}`) ?? id;
-const STEPS = ["Lecture du formulaire", "Rédaction", "Remplissage", "Prêt : vérifie et envoie"];
-const FAILURES = { read: "La lecture du formulaire a échoué", draft: "La rédaction a échoué", fill: "Le remplissage a échoué" };
+const STEPS = ["read", "draft", "fill", "ready"]; // status.failed names one of the first three
 const TAB_CLOSED = "fill_lock_failed"; // the fill's error once the form's tab is gone
 const ORDER = ["created", "form_captured", "drafted", "answers_checked"]; // then filled and what follows
 // A code of Review's code, as the app words it (frontend/src/locales, message.*); else its own words.
@@ -240,7 +239,7 @@ function progress(tab, card, first) {
   const act = async (to, body, method) => {
     try {
       const answer = await call(to, body, method);
-      message = answer.ok ? "" : `applAI a refusé (${answer.status}). Réessaie dans un instant.`;
+      message = answer.ok ? "" : t("window.act_refused", { status: answer.status });
       await refresh(true);
     } catch {
       lamp(false);
@@ -257,29 +256,29 @@ function progress(tab, card, first) {
     drawn = shape;
     const states = stepStates(status), sent = status.state === "sent";
     const closed = status.failed === "fill" && status.fill_error === TAB_CLOSED;
-    const actions = status.failed && [button(closed ? "Remplir avec applAI" : "Réessayer", retry), status.failed === "fill" && status.state === "answers_checked" && !status.by_hand && button("Je finis à la main", () => act(`/api/browser/copilot/${id()}/by-hand`, undefined, "POST"))];
+    const actions = status.failed && [button(t(closed ? "window.fill" : "window.retry"), retry), status.failed === "fill" && status.state === "answers_checked" && !status.by_hand && button(t("window.by_hand"), () => act(`/api/browser/copilot/${id()}/by-hand`, undefined, "POST"))];
     // Review warns and never holds the send back (ADR 0016); its problems come blocking first.
     const { review, problems } = status, count = problems.length;
     const reviewed = review && !sent && !status.filling_again && h("div", { class: review === "failed" || count ? "block warn review" : "block review" },
-      h("strong", {}, { running: "Relecture en cours", failed: "La relecture a échoué" }[review] ?? (count ? `Relecture : ${count} problème${count > 1 ? "s" : ""}` : "Relecture : rien à signaler")),
+      h("strong", {}, lookup(`window.review.${review}`) ?? (count ? t(isOne(count) ? "window.review.problems.one" : "window.review.problems", { n: count }) : t("window.review.none"))),
       review === "done" && count > 0 && problemList(problems),
-      review === "failed" && h("div", { class: "actions" }, button("Relancer la relecture", () => act(`/api/browser/copilot/${id()}/review`, undefined, "POST"))));
+      review === "failed" && h("div", { class: "actions" }, button(t("window.review.retry"), () => act(`/api/browser/copilot/${id()}/review`, undefined, "POST"))));
     show(
-      offerCard({ ...card, tags: `${languageName(status.language)} · Photo ${photoName(status.photo).toLowerCase()}` }),
-      h("ol", { class: "steps" }, STEPS.map((text, index) => h("li", { "data-state": sent ? "done" : states[index] }, h("span", { class: "icon" }), text))),
-      !sent && !ORDER.slice(0, 2).includes(status.state) && h("div", { class: "actions" }, button("Ajuster les réponses", () => openPanelOn(tab.id))), // once drafted
+      offerCard({ ...card, tags: t("window.chosen", { language: languageName(status.language), photo: photoName(status.photo).toLowerCase() }) }),
+      h("ol", { class: "steps" }, STEPS.map((step, index) => h("li", { "data-state": sent ? "done" : states[index] }, h("span", { class: "icon" }), lookup(`window.step.${step}`)))),
+      !sent && !ORDER.slice(0, 2).includes(status.state) && h("div", { class: "actions" }, button(t("window.adjust_answers"), () => openPanelOn(tab.id))), // once drafted
       // A sign-in page (ADR 0020): the candidate signs in there, and the fill goes on at its next page.
-      status.sign_in && !sent && h("div", { class: "block warn" }, h("strong", {}, "Connecte-toi dans cet onglet"), h("p", {}, "applAI reprend le remplissage après la connexion.")),
-      status.failed && h("div", { class: "block" }, h("strong", {}, closed ? "L'onglet du formulaire est fermé" : FAILURES[status.failed]), status.failed === "fill" && status.by_hand && h("p", {}, "Tu finis à la main : applAI enregistrera ton envoi."), h("div", { class: "actions" }, actions)),
+      status.sign_in && !sent && h("div", { class: "block warn" }, h("strong", {}, t("window.sign_in")), h("p", {}, t("window.sign_in.message"))),
+      status.failed && h("div", { class: "block" }, h("strong", {}, closed ? t("window.tab_closed") : lookup(`window.failed.${status.failed}`)), status.failed === "fill" && status.by_hand && h("p", {}, t("window.by_hand.message")), h("div", { class: "actions" }, actions)),
       reviewed,
       // The rows code filled that no option of the site holds (option_missing), with the labels tried.
-      status.missing?.length > 0 && !sent && h("div", { class: "block warn missing" }, h("strong", {}, "Absent de ce site"),
-        h("ul", {}, status.missing.map((m) => h("li", {}, `${m.label} : aucun de ${m.tried.map((t) => `« ${t} »`).join(", ")} sur ce site`)))),
-      typedNothing(status) && !sent && h("div", { class: "block" }, h("strong", {}, "Rien n'a été rempli"), h("p", {}, "applAI n'a trouvé aucun champ à remplir dans ce formulaire : remplis-le à la main.")),
+      status.missing?.length > 0 && !sent && h("div", { class: "block warn missing" }, h("strong", {}, t("window.missing")),
+        h("ul", {}, status.missing.map((m) => h("li", {}, t("window.missing.line", { label: m.label, tried: m.tried.map((text) => t("window.quoted", { text })).join(", ") }))))),
+      typedNothing(status) && !sent && h("div", { class: "block" }, h("strong", {}, t("window.nothing_filled")), h("p", {}, t("window.nothing_filled.message"))),
       status.send_unconfirmed && !sent && unconfirmed(status, () => act(`/api/browser/copilot/${id()}/sent-by-hand`, undefined, "POST")),
-      sent && h("p", { class: "sent" }, "Envoyée"),
+      sent && h("p", { class: "sent" }, t("window.sent")),
       message && h("p", { class: "note" }, message),
-      status.files.length > 0 && h("h2", {}, status.files.some((f) => f.attached) ? "Fichiers transmis" : "CV d'applAI"),
+      status.files.length > 0 && h("h2", {}, t(status.files.some((f) => f.attached) ? "window.files_attached" : "window.own_cv")),
       status.files.length > 0 && h("ul", { class: "files" }, status.files.map((f) => file(f))),
     );
   };
@@ -293,9 +292,9 @@ function progress(tab, card, first) {
 }
 
 const kind = ({ slot, warning, attached }) =>
-  slot !== "cv" ? "Lettre" : !attached ? "CV non joint : le site garde le sien" : warning ? "CV non adapté" : "CV";
+  slot !== "cv" ? t("files.letter") : !attached ? t("window.cv_kept") : warning ? t("files.cv_untailored") : "CV";
 
 const file = (f) =>
-  h("li", { class: "file" }, h("span", { class: "pdf" }, "PDF"), h("div", { class: "meta" }, h("div", { class: "name", title: f.name }, f.name), h("div", { class: "kind" }, kind(f))), h("a", { class: "voir", href: APPLAI + f.url, target: "_blank", rel: "noopener" }, "Voir"));
+  h("li", { class: "file" }, h("span", { class: "pdf" }, "PDF"), h("div", { class: "meta" }, h("div", { class: "name", title: f.name }, f.name), h("div", { class: "kind" }, kind(f))), h("a", { class: "voir", href: APPLAI + f.url, target: "_blank", rel: "noopener" }, t("window.view")));
 
 if (location.pathname.endsWith("/popup.html")) main(); // not when the panel imports its helpers
