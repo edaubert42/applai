@@ -21,6 +21,7 @@ import { ENDED, entryOf, lockSection, NONE, sendSection } from "./panel/lock.js"
 import { overviewSection } from "./panel/overview.js";
 import { previewSection } from "./panel/preview.js";
 import { questionSection } from "./panel/question.js";
+import { readLanguage } from "./texts.js";
 
 const POLL_MS = 2000;
 const pause = () => new Promise((resolve) => setTimeout(resolve, POLL_MS));
@@ -49,6 +50,7 @@ export async function openPanel(view, given = null) {
   };
   const say = (text) => show(h("p", { class: "note" }, text));
   try {
+    await readLanguage();
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     if (tab?.url?.startsWith(`${APPLAI}/`)) return say("Ouvre l'onglet d'une candidature : ce panneau la suit.");
     const stored = (await chrome.storage.session.get(QUESTION))[QUESTION];

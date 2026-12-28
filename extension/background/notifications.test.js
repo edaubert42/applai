@@ -60,7 +60,13 @@ async function env(state = {}) {
     },
     storage: {
       session: { get: async () => structuredClone(session), set: async (items) => { Object.assign(session, structuredClone(items)); }, remove: async (key) => { delete session[key]; } },
-      local: { get: async () => structuredClone(local), set: async (items) => { Object.assign(local, structuredClone(items)); } },
+      local: {
+        get: async () => {
+          if (state.unreadable) throw new Error("storage");
+          return structuredClone({ ...local, ...(state.language && { language: state.language }) });
+        },
+        set: async (items) => { Object.assign(local, structuredClone(items)); },
+      },
     },
     scripting: { executeScript: async () => [] },
     tabGroups: { query: async () => [{ id: 5 }] },
@@ -391,4 +397,74 @@ test("applAI stopped, or an error it does not name: nothing opens, « Postuler �
     await fake.click("offers:12:3", POSTULER);
     assert.deepEqual([fake.urls(), fake.shown.size], [[[FORM(42), true, 3]], 0]);
   }
+});
+
+// Before the tests in English: this worker has read no other language yet.
+test("Chrome's storage fails when the language is read: the notification shows in French, its offers marked shown", async () => {
+  const fake = await env({ offers: [OFFER(12)], language: "en", unreadable: true });
+  await fake.minute();
+  assert.deepEqual(fake.texts(), ["Data engineer 12 | Pivoine Analytics · 82/100"]);
+  assert.deepEqual(fake.shown.get("offers:12:3").buttons, [{ title: "Postuler" }, { title: "Voir l'offre" }]);
+  assert.deepEqual(fake.posts, [["/api/browser/notifications/shown", { offer_ids: [12] }]]);
+});
+
+test("in English, chosen since the worker started: one offer, one applied to or started already, and several", async () => {
+  const earlier_application = { company: "Brightlake", title: "Data analyst", status: "sent", count: 1 };
+  const started_application = "Data engineer (Lyon)";
+  const fake = await env({ offers: [OFFER(12), OFFER(13, { earlier_application }), OFFER(14, { started_application })] });
+  fake.state.language = "en";
+  await fake.minute();
+  assert.deepEqual([...fake.shown.values()].map(({ title, message, buttons }) => [title, message, buttons.map((b) => b.title)]), [
+    ["Data engineer 12", "Pivoine Analytics · 82/100", ["Apply", "See the offer"]],
+    ["Data engineer 13", "Pivoine Analytics · 82/100\nAlready applied at Brightlake: Data analyst", ["Apply", "See the offer"]],
+    ["Data engineer 14", `Pivoine Analytics · 82/100\nAlready started in applAI: ${started_application}`, ["Apply", "See the offer"]],
+  ]);
+
+  fake.state.offers = [1, 2, 3, 4].map((id) => OFFER(id));
+  fake.shown.clear();
+  await fake.minute();
+  assert.deepEqual(fake.texts(), ["4 good offers found | Click to see them in applAI."]);
+});
+
+test("in English: each refusal of « Apply », applAI's error and applAI stopped", async () => {
+  const refused = (detail, status = 409) => ({ accept: () => Response.json({ detail }, { status }) });
+  const cases = [
+    [refused("offer_unknown", 404), "Offer not found | applAI does not know this offer. No application created."],
+    [refused("offer_declined"), "Offer already declined | You declined this offer in applAI. No application created."],
+    [refused("offer_closed"), "Offer closed | The site closed this offer. No application created."],
+    [refused("company_full"), "No room left at this company | Your limit of applications there is reached. No application created."],
+    [refused("demo", 403), "applAI is in demo | The demo accepts no offer. No application created."],
+    [refused("company_limits.yaml: max must be 1 or more", 500), "applAI answered 500 | “Apply” did not go through: open applAI, or try again."],
+    [{ fails: /accept/ }, "applAI is not answering | Restart it, then click “Apply” again."],
+  ];
+  for (const [broken, text] of cases) {
+    const fake = await postuler({ language: "en", ...broken });
+    assert.deepEqual(fake.texts(), [text]);
+    for (const { title } of fake.shown.get("offers:12:3").buttons ?? []) assert.ok(["Apply", "See the offer"].includes(title), title);
+  }
+});
+
+test("in English: each reason why no tab opened", async () => {
+  mock.timers.enable({ apis: ["Date"] });
+  try {
+    const at = "Data engineer, Pivoine Analytics";
+    const follow = `${at}: open applAI to follow the application.`, never = `${at}: no tab will open.`;
+    const cases = [
+      [{}, `Form not found yet | ${follow}`],
+      [{ asked: [ASKED(42)], tabStatus: 503 }, `Form not open yet | ${at}: its tab does not open, the extension tries again every minute.`],
+      [{ review: { ...REVIEW, state: "drafted" } }, `No tab open | ${follow}`],
+      [{ review: 500 }, "applAI answered 500 | The offer is accepted, but no tab opened."],
+      [{ fails: /code-fills|review/ }, "applAI is not answering | The offer is accepted, but no tab opened: restart applAI."],
+      [{ review: { ...REVIEW, state: "sent" } }, `Application already sent | ${never}`],
+      [{ review: { ...REVIEW, state: "refused" } }, `Application already refused by the company | ${never}`],
+      [{ review: { ...REVIEW, state: "dropped" } }, `Application already dropped | ${never}`],
+      [{ review: { ...REVIEW, offer_closed: true } }, `Offer closed by the site | ${never}`],
+    ];
+    for (const [state, text] of cases) {
+      const fake = await postuler({ language: "en", ...state });
+      mock.timers.tick(120_000);
+      await fake.minute();
+      assert.deepEqual(fake.texts(), [text]);
+    }
+  } finally { mock.timers.reset(); }
 });
