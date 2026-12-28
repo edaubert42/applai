@@ -1,6 +1,6 @@
-"""What the side panel shows on an accepted offer's page before copilot takes its application (#1450):
-the offer as Triage's card has it and where its form stands, and the page « Postuler » opens. In the
-real app on a real database."""
+"""What the side panel shows on an accepted offer's page before copilot takes its application
+(#1450): the offer as Triage's card has it and where its form stands, and the page « Postuler »
+opens. In the real app on a real database."""
 
 from datetime import datetime
 from typing import Any

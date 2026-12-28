@@ -2,7 +2,7 @@
 // it opens the offer's page in front at once, and code_fill.js takes that tab to the form while it still
 // shows the offer; it opens every other tab behind, then this brings theirs to the front, with its window.
 // Each is kept in chrome.storage.session, so a worker Chrome stopped loses none, until its tab shows. With
-// no tab after LATE_MS, checked at the minute's alarm, a notification says why, once; one that ended, or
+// no form after LATE_MS, checked at the minute's alarm, a notification says why, once; one that ended, or
 // whose offer the site closed, is said at once and forgotten. It only shows tabs: it sends nothing (ADR 0003).
 import { applaiFetch } from "./connection.js";
 import { lockedTabs, lockEntry } from "./send_lock.js";
@@ -44,14 +44,14 @@ async function bring(tabId, browser) {
 }
 
 // The tab « Postuler » opened on the offer's page, while it still shows it: applAI knows the offer by the
-// tab's URL. Null once it was closed or shows another page; throws when applAI does not say.
+// tab's URL. Null once it was closed or shows another page; throws, with the tab, when applAI does not say.
 export async function offerTab(applicationId, fetch, browser) {
   const { tabId } = (await frontsAsked(browser)).get(applicationId) ?? {};
   const tab = tabId === undefined ? null : await browser.tabs.get(tabId).catch(() => null);
   const page = tab?.pendingUrl || tab?.url;
   if (!page) return null;
-  const answer = await applaiFetch(fetch, browser, `/api/browser/copilot?${new URLSearchParams({ url: page })}`);
-  if (!answer.ok && answer.status !== 404) throw new Error("not_answered");
+  const answer = await applaiFetch(fetch, browser, `/api/browser/copilot?${new URLSearchParams({ url: page })}`).catch(() => null);
+  if (!answer?.ok && answer?.status !== 404) throw Object.assign(new Error("not_answered"), { tab });
   const { application_id: shown, offer } = await answer.json();
   return shown === applicationId ? { ...tab, page, title: offer?.title, company: offer?.company } : null;
 }
@@ -60,7 +60,7 @@ export async function offerTab(applicationId, fetch, browser) {
 // the tab an earlier click opened or in a new one, kept for its form.
 export async function askFront(applicationId, offerUrl, windowId, fetch, browser, known) {
   if (await showTab(applicationId, browser, known)) return true;
-  let tab = await offerTab(applicationId, fetch, browser).catch(() => null);
+  let tab = await offerTab(applicationId, fetch, browser).catch((unsaid) => unsaid.tab); // unsure: no second one opens
   if (/^https?:/.test(offerUrl ?? "")) tab ??= await openIn(windowId, { url: offerUrl }, browser).catch(() => null);
   const front = { at: Date.now(), windowId, ...(tab ? { tabId: tab.id } : {}) };
   await browser.storage.session.set({ [FRONT + applicationId]: front }).catch(() => {}); // not kept: the form's tab opens behind

@@ -247,14 +247,17 @@ test("the offer's tab on its way to another page, not shown yet, is left alone; 
   }
 });
 
-test("applAI does not say whether the tab still shows the offer: nothing opens nor moves, and the next round takes it to the form", async () => {
-  const fake = await postuler();
-  Object.assign(fake.state, { asked: [ASKED(42)], copilot: 500 });
-  await fake.minute();
-  assert.deepEqual([fake.urls(), fake.tabsPosted()], [[[PAGE(42), true, 3]], []]);
-  fake.state.copilot = null;
-  await fake.minute();
-  assert.deepEqual([fake.urls(), fake.fronts()], [[[FORM(42), true, 3]], []]);
+test("applAI does not say whether the tab still shows the offer: nothing opens nor moves, even clicked again, and the next round takes it to the form", async () => {
+  for (const [broken, mended] of [[{ copilot: 500 }, { copilot: null }], [{ fails: /copilot\?/ }, { fails: null }]]) {
+    const fake = await postuler();
+    Object.assign(fake.state, { asked: [ASKED(42)], ...broken });
+    await fake.minute();
+    await fake.click("offers:12:3", POSTULER);
+    assert.deepEqual([fake.urls(), fake.tabsPosted()], [[[PAGE(42), true, 3]], []]);
+    Object.assign(fake.state, mended);
+    await fake.minute();
+    assert.deepEqual([fake.urls(), fake.fronts()], [[[FORM(42), true, 3]], []]);
+  }
 });
 
 test("the offer's tab closed as it goes to the form: applAI is told its tab is gone, and no second tab opens", async () => {
