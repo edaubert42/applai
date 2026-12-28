@@ -12,6 +12,7 @@ Read before working:
 
 - **Fictional candidate only.** Code, tests, fixtures, commits, PR text and screenshots use invented people and companies. The real candidate's data lives in a private repository, is reached only through `APPLAI_DATA_DIR`, and is never copied here.
 - **Sending is never an agent tool.** No agent gets a tool that submits an application (ADR 0003).
+- **One English name per thing.** Issues, PRs, commits, branches, docs and identifiers name applAI's own buttons, screens and states by their English term (`GLOSSARY.md`, else `en.json`), never by their French label: `Take over`, not « Reprendre la main ». The French label stands only in the glossary, in the texts shown on screen and their tests, and once in the issue's `## Labels` when it adds or rewords one. Words read in an ad, a mail or a site's form are data: quote them as written.
 - **One issue, one branch, one PR**, at most 200 lines of code and 400 lines of tests (`tools/pr_size.py`; a line moved unchanged from one file to another is not counted; a new `# fmt: skip` line fails it), tests first. PR title: `Area: outcome sentence`. Fill in `.github/pull_request_template.md`: at most 150 words, CI checks it. To change a description, rewrite it; never append to it. Push only to your branch; the owner merges, except what merges itself (ADR 0015).
 - **Smallest complete change.** Reuse existing helpers and patterns; skip speculative abstractions, wrappers, or unrequested options. Never cut validation, error handling, tests, or security.
 
