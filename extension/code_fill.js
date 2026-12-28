@@ -282,7 +282,7 @@ async function openTabs(fetch, browser, wait, known) {
 // The offer's tab is posted once its form loaded, where the form's draw wait starts; not posted, it goes
 // back to the offer for the next round.
 async function openTab(applicationId, url, fetch, browser, wait, known) {
-  let tab = null, offer = null, landed = url;
+  let tab = null, offer = null;
   try {
     const front = (await frontsAsked(browser)).get(applicationId); // read now: « Postuler » may come during the round
     tab = offer = await offerTab(applicationId, fetch, browser);
@@ -290,7 +290,7 @@ async function openTab(applicationId, url, fetch, browser, wait, known) {
     await groupTab(tab, browser);
     if (offer) await toForm(offer, url, browser);
     await loaded(tab, browser, wait); // a read of a page still loading would find no form
-    if (offer) landed = formShown(offer, url, (await browser.tabs.get(tab.id)).url);
+    if (offer && !(await showsForm(applicationId, offer, url, fetch, browser))) throw new Error("left");
     const posted = await send(fetch, browser, `/api/browser/code-fills/${applicationId}/tab`, { tab_id: tab.id });
     if (posted?.ok) {
       opened.set(applicationId, tab.id);
@@ -299,7 +299,7 @@ async function openTab(applicationId, url, fetch, browser, wait, known) {
       return;
     }
   } catch { /* not opened, closed or left meanwhile, or not loaded */ }
-  if (offer) await backToOffer(offer, landed, browser).catch(() => {});
+  if (offer) await backToOffer(applicationId, offer, url, fetch, browser).catch(() => {});
   else if (tab) await browser.tabs.remove(tab.id).catch(() => {}); // the candidate closed it already
 }
 
@@ -312,17 +312,22 @@ async function toForm({ id, page, title, company }, url, browser) {
   await browser.tabs.update(id, { url });
 }
 
-// The URL the form loaded at; throws for another page of the offer's site, opened by the candidate meanwhile.
-function formShown({ page }, url, landed) {
-  const site = [new URL(page).hostname];
-  if (landed !== url && onLockHosts(landed, site) && !onLockHosts(url, site)) throw new Error("left");
-  return landed;
+// Whether the tab shows the form it was taken to: its URL, or a redirect's on the form's host. With the form
+// on the offer's own site (Easy Apply), applAI says whether another URL is still the offer's. Any other page
+// may be one the candidate opened: not the form.
+async function showsForm(applicationId, { id, page }, url, fetch, browser) {
+  const now = async () => shows(await browser.tabs.get(id)), shown = await now();
+  const { hostname } = new URL(url), site = (host) => host.split(".").slice(-2).join(".");
+  if (shown === url) return true;
+  if (site(hostname) !== site(new URL(page).hostname)) return onLockHosts(shown, [hostname]);
+  const still = await offerTab(applicationId, fetch, browser);
+  return still !== null && still.page === await now(); // left while applAI answered
 }
 
 // Only while it still shows the form it was taken to: a page the candidate opened stays.
-async function backToOffer({ id, page }, form, browser) {
-  await browser.storage.session.remove(`copilot-tab:${id}`);
-  if (shows(await browser.tabs.get(id)) === form) await browser.tabs.update(id, { url: page });
+async function backToOffer(applicationId, offer, url, fetch, browser) {
+  await browser.storage.session.remove(`copilot-tab:${offer.id}`);
+  if (await showsForm(applicationId, offer, url, fetch, browser)) await browser.tabs.update(offer.id, { url: offer.page });
 }
 
 // One round of openings at a time: an alarm and a wake together open one tab per application, and

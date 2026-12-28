@@ -78,7 +78,7 @@ async function env(state = {}) {
         return (tabs.set(tab.id, tab), { ...tab });
       },
       get: async (id) => (tabs.get(id)?.url.endsWith("/apply") && await state.loading, tabs.has(id) ?{ ...tabs.get(id) } : Promise.reject(new Error(`No tab with id: ${id}.`))),
-      update: async (id, changes) => { Object.assign(tabs.get(id), changes); if (changes.url) state.moved?.(); },
+      update: async (id, changes) => { Object.assign(tabs.get(id), changes.url ? { pendingUrl: undefined } : {}, changes); if (changes.url) state.moved?.(); },
       remove: async (id) => { tabs.delete(id); },
       group: async () => 5,
     },
@@ -299,12 +299,46 @@ test("the offer's tab is posted only once its form loaded: a slow form keeps its
   assert.deepEqual(fake.tabsPosted(), [["42", id]]);
 });
 
-test("a page the candidate opens while applAI answers, the form loads or the tab is refused is not replaced", async () => {
+test("a page the candidate opens while applAI answers, the form loads or the tab is refused is not replaced nor posted: another offer or another site's, for a form on the offer's own site (Easy Apply) too", async () => {
+  const OPENED = [PAGE(77), "https://fr.linkedin.com/jobs/view/77", "https://www.example.org/"];
+  const forms = [FORM(42), PAGE(42)].flatMap((url) => OPENED.map((page) => [url, page]));
   for (const [when, more] of [["answering", {}], ["moved", {}], ["posting", { tabStatus: 409 }]]) {
+    for (const [url, page] of forms) {
+      const fake = await postuler(), [[id, tab]] = fake.tabs;
+      tab.url = "https://fr.linkedin.com/jobs/view/42"; // where LinkedIn may take the offer's page
+      Object.assign(fake.state, { asked: [{ application_id: 42, url }], ...more, [when]: () => { fake.state[when] = null; tab.url = page; } });
+      await fake.minute();
+      assert.deepEqual([tab.url, fake.tabsPosted().length, fake.session[`copilot-tab:${id}`]], [page, when === "posting" ? 1 : 0, undefined], `${when}: ${url}`);
+    }
+  }
+});
+
+test("a form that redirects is posted in the offer's tab; not loaded in time, that tab goes back to the offer, and the next round opens no second one", async () => {
+  for (const [url, landed] of [[FORM(42), `${FORM(42)}?step=1`], [PAGE(42), `${PAGE(42)}/?trk=apply`]]) {
+    for (const slow of [false, true]) {
+      const fake = await postuler(), [[id, tab]] = fake.tabs;
+      const moved = () => { fake.state.moved = null; Object.assign(tab, { url: landed, status: slow ? "loading" : "complete" }); };
+      Object.assign(fake.state, { asked: [{ application_id: 42, url }], moved });
+      await openAskedTabs(fetch, chrome, async () => {}); // the 30 s a form has to load pass at once
+      assert.deepEqual([tab.url, fake.tabsPosted().length], slow ? [PAGE(42), 0] : [landed, 1]);
+      tab.status = "complete";
+      await fake.minute();
+      assert.deepEqual([fake.tabs.size, fake.tabsPosted()], [1, [["42", id]]]);
+    }
+  }
+});
+
+test("Easy Apply, redirected: applAI does not say whether the page is still the offer's, or the candidate leaves as it answers: not posted, and the next round takes the tab only if it is", async () => {
+  for (const left of [false, true]) {
     const fake = await postuler(), [[id, tab]] = fake.tabs;
-    Object.assign(fake.state, { asked: [ASKED(42)], ...more, [when]: () => { fake.state[when] = null; tab.url = PAGE(77); } });
+    const answering = () => { if (left) tab.url = PAGE(77); else fake.state.copilot = 500; };
+    const moved = () => { tab.url = `${PAGE(42)}/?trk=apply`; Object.assign(fake.state, { moved: null, answering }); };
+    Object.assign(fake.state, { asked: [{ application_id: 42, url: PAGE(42) }], moved });
     await fake.minute();
-    assert.deepEqual([tab.url, fake.tabsPosted().length, fake.session[`copilot-tab:${id}`]], [PAGE(77), when === "posting" ? 1 : 0, undefined]);
+    assert.deepEqual([fake.tabs.size, fake.tabsPosted()], [1, []]);
+    Object.assign(fake.state, { answering: null, copilot: null });
+    await fake.minute();
+    assert.deepEqual([fake.tabs.size, fake.tabsPosted().map(([, tabId]) => tabId === id)], left ? [2, [false]] : [1, [true]]);
   }
 });
 
