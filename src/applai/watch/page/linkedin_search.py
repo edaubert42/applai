@@ -25,6 +25,7 @@ from applai.watch.wttj import Match
 SOURCE = "search_linkedin"
 EVERY, REREAD_AFTER = timedelta(minutes=20), timedelta(hours=1)
 SHORTEST, LONGEST = timedelta(hours=2), timedelta(hours=24)  # the period asked
+CATCH_UP = timedelta(hours=4)  # a longer period is a pause's: a page it fills is not a wide search
 MAX_CARDS = 60  # LinkedIn's, for one page: at that many it may miss the newest offers
 # Codes the page words. The first three end with the time, and make the next search wait.
 REFUSED = "linkedin_search_refused"  # with the HTTP status
@@ -87,9 +88,10 @@ def without_gone(session: Session, errors: list[str], profile: Profile, user_id:
 
 def take_next(
     session: Session, profile: Profile, now: datetime, user_id: int
-) -> tuple[str, str] | None:
-    """The search to read now and its URL, kept as asked now, or none. Does not commit; the
-    caller holds the write lock, so two runs never ask at once."""
+) -> tuple[str, str, bool] | None:
+    """The search to read now, its URL and whether its period catches up a long pause (the first
+    read, a night), kept as asked now, or none. Does not commit; the caller holds the write lock,
+    so two runs never ask at once."""
     mine = select(LinkedInSearch).where(LinkedInSearch.user_id == user_id)
     rows = {row.query: row for row in session.scalars(mine)}
     for row in rows.values():
@@ -111,7 +113,7 @@ def take_next(
         "distance": 25,
         "f_TPR": f"r{int(period.total_seconds())}",
     }
-    return query, f"{_PAGE}?{urlencode(asks)}"
+    return query, f"{_PAGE}?{urlencode(asks)}", period > CATCH_UP
 
 
 def get_signed_out(http: httpx2.Client, url: str) -> httpx2.Response:

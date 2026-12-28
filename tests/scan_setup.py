@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 from applai.agents import AgentResult, AgentRunner, FakeBackend, Usage
 from applai.app import create_app
 from applai.database import open_database
-from applai.models import Application, LinkedInRead, LinkedInStop, Offer, Scan
+from applai.models import Application, LinkedInRead, LinkedInSearch, LinkedInStop, Offer, Scan
 from applai.offers.triage import TRIAGE_MODEL
 from applai.watch.scan import Watch
 
@@ -75,7 +75,7 @@ class Network:
 
 
 def seed_rows(
-    data_dir: Path, *rows: Scan | Offer | LinkedInRead | LinkedInStop | Application
+    data_dir: Path, *rows: Scan | Offer | LinkedInRead | LinkedInSearch | LinkedInStop | Application
 ) -> list[int]:
     engine = open_database(data_dir)
     with Session(engine) as session:
