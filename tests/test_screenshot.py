@@ -310,7 +310,7 @@ def test_a_side_panel_that_raises_a_page_error_fails_naming_the_screen_and_write
         ("panel", "locales/fr.json", '"Pour toi"'),
         ("panel-cv", "locales/fr.json", '"Ce qui a changé pour cette offre"'),
         ("panel-infos", "panel/infos.js", '"Contact"'),
-        ("panel-answer", "panel/answers.js", '"Identique à la page"'),
+        ("panel-answer", "locales/fr.json", '"Identique à la page"'),
     ],
 )
 def test_a_side_panel_whose_screen_does_not_show_fails_naming_it_and_writes_no_png(
