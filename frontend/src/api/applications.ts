@@ -49,8 +49,10 @@ export interface Row {
   waiting_on: { cap: "filling_agents_max" | "final_validation_max"; count: number; max: number } | null;
   /** The one thing that blocks it, in the table's order; count: the questions or sentences, else null. */
   cause: { code: Cause; count: number | null } | null;
-  /** Why the candidate dropped it; empty for any other application. */
-  reasons: DropReason[];
+  /** Why the candidate dropped it, or duplicate when applAI did; empty for any other application. */
+  reasons: (DropReason | "duplicate")[];
+  /** The application kept, whose form a duplicate applAI dropped has. */
+  duplicate_of: { id: number; title: string; company: string } | null;
   /** Whether the filled form's tab is open; null: unknown, or no tab to wait for. */
   tab_open: boolean | null;
   /** The offer's contract type, as on its review card. */

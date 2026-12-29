@@ -23,6 +23,7 @@ from applai.form.review import screen
 from applai.form.sent import sent_file
 from applai.models import FILL_AGAIN, LOCAL_USER_ID, Application, Offer, forget_fill, stop
 from applai.models.base import utc
+from applai.offers import duplicates
 from applai.orchestrator import FILL_AGAIN_STATES, Actor, ApplicationState, TransitionError, move
 from applai.pipeline.drafting import draft_in_background
 from applai.pipeline.review import review_in_background
@@ -444,9 +445,32 @@ def drop_application(
 
 
 @router.post("/applications/{application_id}/rescue", status_code=204)
-def rescue_application(application_id: int, session: _Session) -> None:
+def rescue_application(
+    application_id: int, session: _Session, request: Request, later: BackgroundTasks
+) -> None:
     """« Repêcher »: back to the stage before the drop, as the candidate; it sends nothing, and
-    the application passes its gates again (ADR 0003). 409 unless dropped."""
-    _run_gate(
-        session, lambda: validation.rescue_application(session, LOCAL_USER_ID, application_id)
-    )
+    the application passes its gates again (ADR 0003). 409 unless dropped, and while another
+    application, in progress or sent, has its form (applai.offers.duplicates), naming it. One
+    back to created goes on by itself: its form is read as after the accept, or its tab opened."""
+
+    def rescue() -> None:
+        validation.rescue_application(session, LOCAL_USER_ID, application_id)
+        duplicates.rescued(session, session.get_one(Application, application_id))
+
+    try:
+        _run_gate(session, rescue)
+    except duplicates.DuplicateKept as kept:
+        raise HTTPException(409, kept.detail) from None
+    _read_in_chrome(request, later, application_id)
+
+
+def _read_in_chrome(request: Request, later: BackgroundTasks, application_id: int) -> None:
+    """Once a route ended the form's URL step, start the form_reader agent in the background;
+    not in the demo, nor without the watch or applAI's address, nor on copilot (code_fill's)."""
+    state = request.app.state
+    with Session(state.engine) as session:
+        a = session.get_one(Application, application_id)
+    if state.watch is None or state.address is None or not form_reader.to_read(a) or a.copilot_at:
+        return
+    later.add_task(form_reader.read_in_chrome, state.engine, state.data_dir, state.watch.runner,
+                   application_id, state.address, state.clock, state.draft)  # fmt: skip

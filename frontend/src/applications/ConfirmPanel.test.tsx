@@ -11,6 +11,9 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+const fill = (template: string, values: Record<string, string | number>) =>
+  template.replace(/\{(\w+)\}/g, (_, name: string) => String(values[name]));
+
 /** Choose a toggle once it holds its one application. */
 const choose = async (name: "to_finalize" | "sent" | "ended", words = fr) =>
   fireEvent.click(await screen.findByRole("button", { name: `${words[`applications.toggle.${name}`]} 1` }));
@@ -203,6 +206,34 @@ describe("rescuing a dropped application", () => {
     await choose("to_finalize");
     expect(screen.getByText(fr["applications.state.drafted"])).toBeTruthy();
     expect(posts(calls)).toEqual(["/api/applications/21/rescue", "/api/applications/21/rescue"]);
+  });
+
+  it.each([
+    ["fr", fr, false],
+    ["fr", fr, true],
+    ["en", en, false],
+    ["en", en, true],
+  ] as const)("names the application a duplicate was dropped for, and why its rescue is refused, in %s", async (language, words, sent) => {
+    const kept = { title: "Agent de quai", company: "Brindille Logistique" };
+    const duplicate = aRow({ ...dropped, reasons: ["duplicate"], duplicate_of: { id: 4, ...kept } });
+    const calls = await openBoard(
+      {
+        ...applicationsRoutes({ dropped: [duplicate] }),
+        "POST /api/applications/21/rescue": () => Response.json({ detail: { duplicate: { application_id: 4, sent, ...kept } } }, { status: 409 }),
+      },
+      language,
+    );
+    await choose("ended", words);
+    expect(rowOf(dropped.title).getByText(words["reason.duplicate"])).toBeTruthy();
+    expect(rowOf(dropped.title).getByText(fill(words["applications.duplicate_of"], kept))).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: words["applications.rescue.open"] }));
+    fireEvent.click(screen.getByRole("button", { name: words["applications.rescue.confirm"] }));
+
+    const why = words[sent ? "applications.rescue.duplicate_sent" : "applications.rescue.duplicate_open"];
+    expect((await screen.findByRole("alert")).textContent).toBe(fill(why, kept));
+    expect(rowOf(dropped.title).getByText(words["applications.state.dropped"])).toBeTruthy();
+    expect(posts(calls)).toEqual(["/api/applications/21/rescue"]);
   });
 
   it("loads the board again when another tab rescued it first", async () => {
