@@ -1,7 +1,7 @@
 // What the candidate types in a copilot tab (ADR 0014), kept by applAI for « Réessayer »: the fields
 // lock.js reads and the saves, posted again each minute when applAI did not take them.
 import { send } from "./connection.js";
-import { lastLocks, lockedTabs, lockEntry, readingEntry } from "./send_lock.js";
+import { candidateEntry, lastLocks, lockedTabs, lockEntry, readingEntry } from "./send_lock.js";
 import { shownFields } from "./sends.js";
 import { sleep } from "./tabs.js";
 
@@ -9,7 +9,7 @@ import { sleep } from "./tabs.js";
 export const COPILOT_FIELDS = "applai-copilot-fields";
 export const COPILOT_SAVED = "applai-copilot-saved"; // lock.js: the page is left
 export async function copilotFields(tabId, fields, fetch = globalThis.fetch, browser = globalThis.chrome, known = lastLocks) {
-  const entry = Array.isArray(fields) ? await readingEntry(tabId, browser, known) : null;
+  const entry = Array.isArray(fields) ? await candidateEntry(tabId, browser, known) : null;
   if (entry) await send(fetch, browser, `/api/browser/copilot/${entry.applicationId}/fields`, { fields });
 }
 

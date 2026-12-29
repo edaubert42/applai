@@ -477,11 +477,13 @@ def lock_group(application_id: int, body: LockedTab, request: Request) -> None:
 
 
 @router.post("/locks/{application_id}/set", status_code=204)
-def lock_set(application_id: int, body: LockedTab, request: Request) -> None:
+def lock_set(application_id: int, body: send_lock.LockSet, request: Request) -> None:
     """The extension guards the tab, in its page and after each navigation."""
     now, readers = utc(request.app.state.clock()), request.app.state.reader_tabs
+    working = _agents_working(request)
     with _refused(), Session(request.app.state.engine) as session, session.begin():
-        send_lock.lock_set(session, application_id, body.tab_id, now, readers)
+        if not send_lock.set_too_early(session, application_id, body, working):
+            send_lock.lock_set(session, application_id, body.tab_id, now, readers)
 
 
 @router.post("/locks/{application_id}/failure", status_code=204)

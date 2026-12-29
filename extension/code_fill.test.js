@@ -110,6 +110,7 @@ function env({ answers, locks = [LOCK], outcomes = {}, known = { tabs: null }, a
         if (func === googleSignIn) return calls.push(["google", args[1]]) && [{ result: googleSignIn(signIn, args[1]) }];
         if (func === applyHref) return [{ result: applyHref({ querySelectorAll: () => links }) }];
         if (func !== fillFields) return [{}];
+        if (state.left) return [{ result: null }]; // the candidate turned the page: fill.js stops
         const [, actions, given] = args;
         calls.push(["fill", actions.map(({ field }) => field), given, await lockAnswer(target.tabId, chrome, known)]);
         state.onFill();
@@ -380,6 +381,17 @@ test("applAI unreachable mid-loop: it stops, posts nothing as filled; the next a
   assert.deepEqual(fake.of("fill").map(([, fields]) => fields), [[0, 1], [0, 1]]);
   assert.deepEqual(fake.typed, [0, 1]); // the fields already held their values
   assert.deepEqual(fake.filled(), [{ tab_id: 7, actions: [{ field: 0, label: "Prénom", outcome: "held" }, { field: 1, label: "E-mail", outcome: "held" }] }]);
+});
+
+test("the candidate turns the page while the tab fills: nothing is posted as filled, and the next page load reads again", async () => {
+  const fake = env({ answers: [FILL(FIRST, EMAIL)] });
+  fake.state.left = true;
+  await fake.run();
+  assert.deepEqual([fake.filled(), fake.of("read").length], [[], 1]);
+  fake.state.left = false;
+  fake.answers.push(DONE);
+  await resumeCodeFills(7, fake.fetch, fake.chrome, fake.wait, fake.known);
+  assert.deepEqual([fake.filled(), fake.of("read").length], [[], 2]);
 });
 
 test("a tab closed mid-loop is reported as a lock failure, one gone off the hosts, still open, is not; nothing is posted as filled", async () => {
