@@ -122,3 +122,8 @@ def test_a_locked_page_asked_again_in_silence_follows_the_stored_locks(worker: s
     filled = {"7": {"applicationId": 3, "reads": True, "copilot": True}}
     assert _sends(worker, _stored(filled), run_again=True) == 1
     assert _sends(worker, _stored(AGENT), run_again=True) == 0
+
+
+def test_a_page_the_stored_locks_freed_stays_free_when_the_extension_reloads_right_after():
+    once = "globalThis.read ? Promise.reject(new Error('reloaded')) : ((globalThis.read = 1), "
+    assert _sends(GONE, f"{once}{_stored({})})") == 1

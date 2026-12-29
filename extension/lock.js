@@ -43,7 +43,7 @@
     let answered = false;
     const silent = async () => {
       const free = await noneStored();
-      if (answered || lock.asks !== asked) return;
+      if (answered || lock.asks !== asked || lock.state === "free") return; // freed: a second read changes nothing
       lock.state = free ? "free" : "locked";
       if (free && lock.late) window.dispatchEvent(new Event(LIFTED));
     };
