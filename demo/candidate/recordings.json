@@ -131,32 +131,35 @@
       "output_tokens": 847
     }
   },
-  "drafting:2abb5c2fb03123e3ec782d7f9a6b594d7a72037da78b65380ecc11de147bfc66": {
+  "drafting:02dd85211dca9ccf3b0d178a154c9df7d62e5b609d520ea1b16764d74bf982a8": {
     "output": {
-      "answers": {
-        "0": {
-          "missing": "Les faits ne disent pas ce que la candidate attend de son prochain poste."
-        }
-      },
+      "answers": {},
       "cover_letter": [
         [
           {
             "facts": [
-              "F1"
+              "F2"
             ],
-            "text": "Après six ans de data engineering dans la logistique puis l'énergie, ce qui m'attire chez Sureau Mobilité, c'est de mettre les données au service des équipes d'exploitation d'une flotte de vélos électriques."
+            "text": "Un pipeline qui ne reprend que les données nouvelles ou modifiées, au lieu de tout recharger, peut faire gagner plusieurs heures chaque nuit."
           },
           {
             "facts": [
-              "F3"
+              "F2"
             ],
-            "text": "J'aime les métiers où une prévision juste change concrètement l'organisation d'une journée, pour les équipes sur le terrain comme pour celles qui planifient."
+            "text": "Je l'ai constaté chez Ventolune Énergie, et c'est ce chantier que je souhaite mener avec vous chez Myrtille Commerce."
           },
           {
             "facts": [
-              "F1"
+              "F2"
             ],
-            "text": "Vos données de flotte, dans dix villes, seraient nouvelles pour moi, et c'est ce qui me donne envie de vous écrire."
+            "text": "J'y aime surtout le résultat, qui se vérifie en comparant la durée d'un traitement avant et après."
+          },
+          {
+            "facts": [
+              "F1",
+              "F2"
+            ],
+            "text": "Je veux vous rejoindre pour appliquer ce savoir-faire aux données d'une enseigne bio qui vend à la fois en ligne et dans vingt magasins."
           }
         ],
         [
@@ -168,54 +171,231 @@
           },
           {
             "facts": [
-              "F3"
+              "F1",
+              "F2"
             ],
-            "text": "Chez Brindille Logistique, j'ai construit la prévision des délais de livraison qu'utilisent aujourd'hui 120 entrepôts."
+            "text": "L'expérience la plus proche de votre besoin est la seconde : le pipeline de nuit y tournait en six heures."
           },
           {
             "facts": [
               "F2"
             ],
-            "text": "Chez Ventolune Énergie, j'ai repris le pipeline de nuit, qui tournait en six heures, et je l'ai ramené à 40 minutes grâce à des chargements incrémentaux."
+            "text": "Je l'ai ramené à 40 minutes grâce à des chargements incrémentaux, soit une exécution neuf fois plus rapide."
+          },
+          {
+            "facts": [
+              "F1",
+              "F3"
+            ],
+            "text": "Auparavant, chez Brindille Logistique, j'avais construit la prévision des délais de livraison utilisée par 120 entrepôts."
+          },
+          {
+            "facts": [
+              "F3"
+            ],
+            "text": "Cet outil servait un grand nombre de sites à la fois, une situation que je retrouve, à une autre échelle, dans votre réseau de magasins."
           },
           {
             "facts": [
               "F2",
               "F3"
             ],
-            "text": "Dans les deux cas, j'ai mesuré le résultat : l'usage dans les entrepôts, puis la durée du traitement."
+            "text": "Ces deux réalisations résument ce qui compte pour moi : un travail utile à ceux qui s'en servent, et un gain que l'on peut chiffrer."
           }
         ],
         [
           {
             "facts": [
-              "F2",
+              "F2"
+            ],
+            "text": "Pour votre migration, j'apporterais la pratique d'un passage à l'incrémental mené jusqu'à un résultat mesuré."
+          },
+          {
+            "facts": [
+              "F2"
+            ],
+            "text": "Je commencerais par relever la durée de vos chargements actuels, afin de traiter d'abord ceux où il y a le plus de temps à gagner."
+          },
+          {
+            "facts": [
+              "F1",
               "F3"
             ],
-            "text": "J'apporterais à Sureau Mobilité cette habitude : partir d'un besoin précis, livrer un pipeline que l'on peut maintenir, et mesurer ce qu'il change."
+            "text": "Pour les données de vos ventes en ligne et de vos magasins, je m'appuierais aussi sur mes années en logistique, où ma prévision était utilisée sur de nombreux sites."
           },
           {
             "facts": [
-              "F1"
+              "F2"
             ],
-            "text": "Modéliser vos données de flotte et construire les tableaux de bord de vos équipes d'exploitation me permettrait de l'appliquer à la mobilité, et c'est ce qui me motive."
-          },
-          {
-            "facts": [
-              "F1"
-            ],
-            "text": "Je souhaite vous rencontrer pour en parler lors d'un échange, à votre convenance."
+            "text": "Je souhaite échanger avec vous sur vos traitements et sur ceux à migrer en premier."
           }
         ]
       ],
       "formal": false
     },
     "usage": {
-      "cost_usd": 0.175936,
-      "duration_ms": 43708,
-      "input_tokens": 8948,
-      "model": "claude-opus-5-5",
-      "output_tokens": 5218
+      "cost_usd": 0.226088,
+      "duration_ms": 34348,
+      "input_tokens": 18552,
+      "model": "claude-opus-5-6",
+      "output_tokens": 3884
+    }
+  },
+  "drafting:2abb5c2fb03123e3ec782d7f9a6b594d7a72037da78b65380ecc11de147bfc66": {
+    "output": {
+      "answers": {
+        "0": [
+          {
+            "facts": [
+              "F1",
+              "F3"
+            ],
+            "text": "J'attends de mon prochain poste qu'il me rapproche de l'usage des données : les modéliser, puis les mettre entre les mains des équipes qui décident."
+          },
+          {
+            "facts": [
+              "F1",
+              "F3"
+            ],
+            "text": "Sureau Mobilité réunit ces deux aspects, avec une flotte de vélos à suivre et des équipes d'exploitation à outiller, un contexte qui me rappelle mon expérience en logistique."
+          },
+          {
+            "facts": [
+              "F1"
+            ],
+            "text": "J'y apporterais six ans de data engineering, chez Brindille Logistique puis chez Ventolune Énergie."
+          },
+          {
+            "facts": [
+              "F3"
+            ],
+            "text": "Je souhaite d'abord travailler pour des utilisateurs bien identifiés, comme lorsque j'ai construit la prévision des délais de livraison utilisée par 120 entrepôts."
+          },
+          {
+            "facts": [
+              "F2"
+            ],
+            "text": "J'attends aussi de pouvoir améliorer l'existant et en mesurer l'effet."
+          },
+          {
+            "facts": [
+              "F2"
+            ],
+            "text": "Chez Ventolune Énergie, j'ai ainsi ramené le pipeline de nuit de six heures à 40 minutes grâce à des chargements incrémentaux."
+          },
+          {
+            "facts": [
+              "F1"
+            ],
+            "text": "Enfin, après ces six années, je souhaite consacrer une plus grande part de mon travail à la modélisation et aux tableaux de bord."
+          }
+        ]
+      },
+      "cover_letter": [
+        [
+          {
+            "facts": [
+              "F3"
+            ],
+            "text": "Donner aux équipes qui exploitent des vélos électriques dans dix villes des chiffres sur lesquels s'appuyer : cette mission de votre offre prolonge ce que j'ai aimé faire pour des entrepôts."
+          },
+          {
+            "facts": [
+              "F1",
+              "F3"
+            ],
+            "text": "Ce qui me plaît dans ce travail, c'est qu'une donnée bien préparée sert directement à ceux qui organisent l'activité, comme la prévision de livraison que 120 sites ont utilisée chez Brindille Logistique."
+          },
+          {
+            "facts": [
+              "F1",
+              "F3"
+            ],
+            "text": "Je souhaite rejoindre Sureau Mobilité pour m'y investir sur une flotte de vélos, de la modélisation jusqu'aux tableaux de bord."
+          }
+        ],
+        [
+          {
+            "facts": [
+              "F1"
+            ],
+            "text": "Je suis data engineer depuis six ans, d'abord chez Brindille Logistique, puis chez Ventolune Énergie."
+          },
+          {
+            "facts": [
+              "F1",
+              "F3"
+            ],
+            "text": "L'expérience la plus proche de votre poste est la prévision des délais de livraison que j'ai construite dans la première entreprise."
+          },
+          {
+            "facts": [
+              "F3"
+            ],
+            "text": "Elle s'adressait aux entrepôts, et 120 d'entre eux s'en sont servis."
+          },
+          {
+            "facts": [
+              "F3"
+            ],
+            "text": "À cette échelle, un résultat doit se lire de la même façon d'un site à l'autre."
+          },
+          {
+            "facts": [
+              "F2"
+            ],
+            "text": "Chez Ventolune Énergie, l'enjeu était le temps de traitement : le pipeline de nuit durait six heures."
+          },
+          {
+            "facts": [
+              "F2"
+            ],
+            "text": "Je l'ai ramené à 40 minutes en passant à des chargements incrémentaux, qui ne traitent que les données nouvelles ou modifiées."
+          },
+          {
+            "facts": [
+              "F2",
+              "F3"
+            ],
+            "text": "De ces deux réalisations, je retiens qu'un travail sur la donnée se juge à son usage et à un effet mesuré."
+          }
+        ],
+        [
+          {
+            "facts": [
+              "F2"
+            ],
+            "text": "Pour modéliser vos données de flotte, j'apporterais ma pratique des chargements incrémentaux, qui aide à garder des temps de calcul courts quand les volumes augmentent."
+          },
+          {
+            "facts": [
+              "F3"
+            ],
+            "text": "Pour les tableaux de bord, je partirais des décisions que vos équipes d'exploitation ont à prendre, avec l'expérience d'une prévision utilisée par 120 entrepôts."
+          },
+          {
+            "facts": [
+              "F1"
+            ],
+            "text": "Mes six années de data engineering m'aideront à suivre la donnée depuis son chargement jusqu'à son utilisation."
+          },
+          {
+            "facts": [
+              "F2",
+              "F3"
+            ],
+            "text": "Je souhaite vous présenter ces réalisations et échanger avec vous sur vos premières priorités."
+          }
+        ]
+      ],
+      "formal": false
+    },
+    "usage": {
+      "cost_usd": 0.247552,
+      "duration_ms": 40182,
+      "input_tokens": 18720,
+      "model": "claude-opus-5-6",
+      "output_tokens": 4890
     }
   },
   "drafting:4236b8ce5843d28436378e352f01fa89bbfad69cff041f05677624b2d00767ef": {
@@ -499,87 +679,73 @@
       "output_tokens": 707
     }
   },
-  "drafting:fccef4314f6f32d765a17a988e8aff9d36abbb5308e104a9f1842e927b85a4e8": {
+  "drafting_judge:196860d803c1067b4edd27312effc76529de7de72a28c8eb3bd4bdd09917f41c": {
     "output": {
-      "answers": {},
-      "cover_letter": [
-        [
-          {
-            "facts": [
-              "F1"
-            ],
-            "text": "Ce qui m'attire chez Myrtille Commerce, c'est une activité où les données servent chaque jour, en ligne comme dans vos magasins, un terrain proche de la logistique où j'ai commencé."
-          },
-          {
-            "facts": [
-              "F3"
-            ],
-            "text": "J'aime les métiers où des données fiables changent concrètement l'organisation d'une journée, pour les équipes sur le terrain comme pour celles qui planifient."
-          },
-          {
-            "facts": [
-              "F2"
-            ],
-            "text": "Votre projet de passer aux traitements incrémentaux rejoint un chantier que j'ai déjà mené, et c'est pourquoi j'ai voulu vous écrire."
-          }
-        ],
-        [
-          {
-            "facts": [
-              "F1"
-            ],
-            "text": "Je suis data engineer depuis six ans, d'abord chez Brindille Logistique, puis chez Ventolune Énergie."
-          },
-          {
-            "facts": [
-              "F3"
-            ],
-            "text": "Chez Brindille Logistique, j'ai construit la prévision des délais de livraison qu'utilisent aujourd'hui 120 entrepôts."
-          },
-          {
-            "facts": [
-              "F2"
-            ],
-            "text": "Chez Ventolune Énergie, j'ai repris le pipeline de nuit, qui tournait en six heures, et je l'ai ramené à 40 minutes grâce à des chargements incrémentaux."
-          },
-          {
-            "facts": [
-              "F2",
-              "F3"
-            ],
-            "text": "Dans les deux cas, j'ai mesuré le résultat avant de passer à la suite."
-          }
-        ],
-        [
-          {
-            "facts": [
-              "F2",
-              "F3"
-            ],
-            "text": "J'apporterais à Myrtille Commerce cette habitude : partir d'un besoin précis, livrer un pipeline que l'on peut maintenir, et mesurer ce qu'il change."
-          },
-          {
-            "facts": [
-              "F1"
-            ],
-            "text": "Cette mission me donnerait l'occasion de le faire sur des données de commerce, nouvelles pour moi après la logistique et l'énergie."
-          },
-          {
-            "facts": [
-              "F2"
-            ],
-            "text": "Je souhaite en parler avec vous lors d'un échange, à votre convenance, pour voir comment mon expérience des chargements incrémentaux peut servir votre migration."
-          }
-        ]
-      ],
-      "formal": false
+      "verdicts": [
+        {
+          "reason": null,
+          "supported": true
+        },
+        {
+          "reason": null,
+          "supported": true
+        },
+        {
+          "reason": null,
+          "supported": true
+        },
+        {
+          "reason": null,
+          "supported": true
+        },
+        {
+          "reason": null,
+          "supported": true
+        },
+        {
+          "reason": null,
+          "supported": true
+        },
+        {
+          "reason": null,
+          "supported": true
+        },
+        {
+          "reason": null,
+          "supported": true
+        },
+        {
+          "reason": null,
+          "supported": true
+        },
+        {
+          "reason": null,
+          "supported": true
+        },
+        {
+          "reason": null,
+          "supported": true
+        },
+        {
+          "reason": null,
+          "supported": true
+        },
+        {
+          "reason": null,
+          "supported": true
+        },
+        {
+          "reason": null,
+          "supported": true
+        }
+      ]
     },
     "usage": {
-      "cost_usd": 0.16176,
-      "duration_ms": 38321,
-      "input_tokens": 8686,
-      "model": "claude-opus-5-5",
-      "output_tokens": 4614
+      "cost_usd": 0.079252,
+      "duration_ms": 7868,
+      "input_tokens": 17579,
+      "model": "claude-sonnet-5-6",
+      "output_tokens": 894
     }
   },
   "drafting_judge:21654de3d5343a082f83913fcc6a0075440e5cce46f0fbf6074361a442af38f1": {
@@ -707,6 +873,103 @@
       "input_tokens": 9132,
       "model": "claude-sonnet-5-5",
       "output_tokens": 918
+    }
+  },
+  "drafting_judge:8f71d0d4032fd33b721e6d56e39faadce0130b099ccba670137b0bc139d6a56e": {
+    "output": {
+      "verdicts": [
+        {
+          "reason": null,
+          "supported": true
+        },
+        {
+          "reason": null,
+          "supported": true
+        },
+        {
+          "reason": null,
+          "supported": true
+        },
+        {
+          "reason": null,
+          "supported": true
+        },
+        {
+          "reason": null,
+          "supported": true
+        },
+        {
+          "reason": null,
+          "supported": true
+        },
+        {
+          "reason": null,
+          "supported": true
+        },
+        {
+          "reason": null,
+          "supported": true
+        },
+        {
+          "reason": null,
+          "supported": true
+        },
+        {
+          "reason": null,
+          "supported": true
+        },
+        {
+          "reason": null,
+          "supported": true
+        },
+        {
+          "reason": null,
+          "supported": true
+        },
+        {
+          "reason": null,
+          "supported": true
+        },
+        {
+          "reason": null,
+          "supported": true
+        },
+        {
+          "reason": null,
+          "supported": true
+        },
+        {
+          "reason": null,
+          "supported": true
+        },
+        {
+          "reason": null,
+          "supported": true
+        },
+        {
+          "reason": null,
+          "supported": true
+        },
+        {
+          "reason": null,
+          "supported": true
+        },
+        {
+          "reason": null,
+          "supported": true
+        },
+        {
+          "reason": null,
+          "supported": true
+        }
+      ]
+    },
+    "usage": {
+      "cost_usd": 0.088946,
+      "duration_ms": 11788,
+      "input_tokens": 18580,
+      "model": "claude-sonnet-5-6",
+      "output_tokens": 1463
     }
   },
   "drafting_judge:a7f8d6a556d1f434dcd9b26d3376cf1fe89f6551221ac7cbb0df4cc1626d64a9": {
@@ -955,6 +1218,18 @@
       "input_tokens": 11047,
       "model": "claude-sonnet-5-5",
       "output_tokens": 525
+    }
+  },
+  "review:a8210e7fb3ceddd9b8405ae4e5a4340d7ee887b6d5e31d993db82734f80add37": {
+    "output": {
+      "problems": []
+    },
+    "usage": {
+      "cost_usd": 0.080558,
+      "duration_ms": 6059,
+      "input_tokens": 20089,
+      "model": "claude-sonnet-5-6",
+      "output_tokens": 682
     }
   },
   "triage:04043a62096492aa0684b1868268a28e45ef66f59eb996b69f0789f1b9c3c647": {
