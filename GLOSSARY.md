@@ -136,8 +136,8 @@ _Avoid_: Express apply, one-click apply, quick apply
 The path where the candidate, on an offer open in Chrome, asks applAI to fill it there, edits it in the page and sends it themselves; what they changed is recorded as corrections.
 _Avoid_: Assistant mode, manual mode, autopilot
 
-**Take over** (« Débloquer l'envoi »):
-The candidate takes an application's form back from the agents, in the tab it is in: the application becomes copilot's there, and the candidate sends it themselves. Distinct from resume, which puts applAI back to work.
+**Take over** (« Reprendre la main »):
+The candidate takes an application back from the agents, at any moment, in the tab they work in: their run ends, the application becomes copilot's there, and the candidate sends it themselves. Distinct from resume, which puts applAI back to work.
 _Avoid_: Take back, reclaim
 
 **Resume** (« Reprendre », « Reprendre la candidature »):

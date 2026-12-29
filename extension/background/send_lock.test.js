@@ -5,7 +5,7 @@ import { test } from "node:test";
 
 import { APPLAI } from "./connection.js";
 import { AGENT_TAB, ENDED, EVERY_FRAME, LEVER, LIFTED, LOCKED, locksWith, validatedThen } from "./fakes.test.js";
-import { lockAnswer, syncLocks, tabLeft, unlockPage } from "./send_lock.js";
+import { lastLocks, lockAnswer, sayCancelled, syncLocks, tabLeft, unlockPage } from "./send_lock.js";
 
 test("a filling agent's tab on a web page gets the send lock in every frame, reported set once", async () => {
   const listed = [{ application_id: 3, tab_id: 7, set: false }, { application_id: 4, tab_id: 8, set: true }];
@@ -327,6 +327,39 @@ test("lock.js is told copilot only in a copilot tab no agent works in, its lock 
   assert.deepEqual(await Promise.all(shut.map(told)), [false, false, false]);
   const broken = { storage: { local: { get: async () => { throw new Error("storage"); } } } };
   assert.deepEqual(await lockAnswer(7, broken, { tabs: null }), { locked: true });
+});
+
+test("a click cancelled is said in the tab's page, in the language kept, naming the panel's Take over; nothing in a tab not locked, or gone", async () => {
+  const locks = locksWith([], []), entry = { ...LOCKED(3), copilot: true, working: true };
+  const said = async (raw) => {
+    locks.ran.length = 0;
+    await sayCancelled(7, locks.browser, { tabs: raw ? { 7: raw } : {} });
+    return locks.ran;
+  };
+  const [[target, script, [french]]] = await said(entry);
+  assert.deepEqual([target, script, french.includes("« Reprendre la main »")], [{ tabId: 7 }, "showNotice", true]);
+  locks.stored.language = "en";
+  assert.match((await said(LOCKED(3)))[0][2][0], /“Take over”/);
+  assert.deepEqual([await said(null), await said(LIFTED(3))], [[], []]);
+  const gone = locksWith([], [], { scriptable: false });
+  await sayCancelled(7, gone.browser, { tabs: { 7: entry } });
+});
+
+test("the worker says a cancelled click when this extension's own lock.js tells it, no other sender", async () => {
+  const locks = locksWith([], []), heard = [], real = globalThis.chrome, none = { addListener() {} };
+  locks.stored["send-locks"] = { 7: LOCKED(3) };
+  const runtime = { ...locks.browser.runtime, id: "applai", onMessage: { addListener: (listen) => heard.push(listen) }, onInstalled: none };
+  const tabs = { ...locks.browser.tabs, onUpdated: none, onRemoved: none }, alarms = { get: async () => ({}), onAlarm: none };
+  globalThis.chrome = { ...locks.browser, runtime, tabs, alarms, contextMenus: { onClicked: none } };
+  lastLocks.tabs = null;
+  try {
+    await import("../background.js?cancelled");
+    for (const sender of [{ id: "applai", tab: { id: 7 } }, { id: "other", tab: { id: 7 } }, { id: "applai" }]) {
+      heard.forEach((listen) => listen({ type: "applai-lock-cancelled" }, sender, () => {}));
+    }
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.deepEqual(locks.ran.map(([target, script]) => [target, script]), [[{ tabId: 7 }, "showNotice"]]);
+  } finally { globalThis.chrome = real; }
 });
 
 test("an agent that comes to a copilot tab: the page is locked against every click before the lock is said set for it", async () => {

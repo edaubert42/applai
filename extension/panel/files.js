@@ -75,7 +75,7 @@ export function filesSection({ applicationId: id, tabId, redraw, current, page, 
     const status = current(), all = slots();
     return [
       h("h2", {}, t("files.title")),
-      status.files.length ? h("ul", { class: "files" }, status.files.map(rowOf)) : !status.cv_error && h("p", { class: "note" }, t("files.not_ready")),
+      status.files.length ? h("ul", { class: "files" }, status.files.map(rowOf)) : !status.cv_error && h("p", { class: "note" }, t(status.taken_over ? "files.taken_over" : "files.not_ready")),
       status.cv_error && h("p", { class: "note" }, t("files.cv_error", { error: status.cv_error })),
       all.length > 1 && !status.files.every(joined) && h("div", { class: "slots" }, h("p", { class: "note" }, t("files.slot")),
         all.map((s) => button(s.label, () => useSlot(s), s === slotOf(all) ? "answer picked" : "answer"))),

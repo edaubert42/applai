@@ -1,14 +1,14 @@
 """Applications: the facts found about the company, and when they were read (#1494).
 
-Revision ID: 0082
-Revises: 0081
+Revision ID: 0083
+Revises: 0082
 """
 
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0082"
-down_revision: str | None = "0081"
+revision = "0083"
+down_revision: str | None = "0082"
 branch_labels: str | None = None
 depends_on: str | None = None
 

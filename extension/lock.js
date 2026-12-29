@@ -15,7 +15,9 @@
 // no file field, a sign-in, submits; it sends no application (ADR 0020). An agent's tab is unchanged.
 // No agent works there, so a trusted event is the candidate's (ADR 0024): never cancelled, nor the
 // submit or click it causes (byCandidate), and it is reported as on a tab ready for them. A script's
-// own stays cancelled. While an agent works, the answer has no copilot: every send is cancelled.
+// own stays cancelled. While an agent works, the answer has no copilot: every send is cancelled. Once a
+// page, a trusted click or Enter cancelled, or the submit it caused, is told to the worker, which says
+// why in the page (send_lock.js's sayCancelled, ADR 0026); a script's never is.
 // On a copilot tab ready for the candidate (ADR 0014, {locked: true, reads: true}), it never
 // cancels events, preloads forms.js, and reads fields on next-page controls, sends and pagehide.
 // Classic script, no import: Chrome runs it in the extension's own world, out of the page's reach.
@@ -193,9 +195,14 @@
       () => notify({ type: "applai-copilot-send", fields: null, readError: true, url, beforeText }),
     );
   };
+  let pressed = false, told = false; // a trusted event is being handled; the worker was told of a click cancelled
   const guard = (event) => {
     if (lock.state === "free" || (event.type.startsWith("key") && event.key !== "Enter")) return;
     const submits = event.type === "submit", control = submits ? event.submitter : controlOf(event);
+    if (event.isTrusted && !submits && !pressed) {
+      pressed = true;
+      setTimeout(() => { pressed = false; });
+    }
     if (lock.copilot) event.composedPath().forEach((node) => node.host && guardTrees(node.host));
     const passes = (lock.copilot || lock.state === "reads") && byCandidate(event, control);
     if (passes) lock.passed = event; // a fill under way lets it through too (fill.js)
@@ -204,6 +211,10 @@
       if (!passes && !signs && (submits || (controlSends(control) && !opensForm(control)))) {
         event.preventDefault();
         event.stopImmediatePropagation();
+        if (pressed && !told && lock.state === "locked" && ["submit", "click", "keydown"].includes(event.type)) {
+          told = true;
+          notify({ type: "applai-lock-cancelled" });
+        }
       }
       if (!passes || signs || opensForm(control)) return;
     }

@@ -17,13 +17,18 @@ live in this process, the only one applAI runs.
 
 AgentRunner.running() says, without locking anything, which agent runs now on which
 application: the Applications dashboard reads it.
+
+AgentRunner.ended() ends every run on an application and starts none meanwhile: the candidate
+takes it over (applai.apply.copilot_take_over). A run it ended fails, whatever it answers late.
+A stage that runs agents after code of its own declares itself with stage(), to be waited for.
 """
 
 import threading
 import time
 from collections import deque
 from collections.abc import Callable, Generator, Iterable
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager
+from dataclasses import dataclass
 from enum import StrEnum
 from functools import partial
 from pathlib import Path
@@ -50,6 +55,7 @@ class FailureKind(StrEnum):
     SCHEMA_MISMATCH = "schema_mismatch"
     NO_RECORDING = "no_recording"
     NO_CHROME = "no_chrome"  # the backend runs no agent in Chrome
+    STOPPED = "stopped"  # the candidate took the application over (AgentRunner.ended)
 
 
 class AgentError(Exception):
@@ -66,6 +72,10 @@ class AlreadyRunning(Exception):
 
     def __init__(self, agent: str, on: str) -> None:
         super().__init__(f"agent {agent} is already running on {on}")
+
+
+class StillRunning(Exception):
+    """A run told to end, or a stage that holds its lock, still goes on after the wait."""
 
 
 class RunLock:
@@ -157,6 +167,22 @@ class WebBackend(Protocol):
     def run_on_web(self, spec: AgentSpec) -> AgentResult: ...
 
 
+@runtime_checkable
+class StoppableBackend(Protocol):
+    def stop(self, spec: AgentSpec) -> None:
+        """End the run of that very spec, if it goes on: asked again until it is over."""
+        ...
+
+
+@dataclass(eq=False)
+class _Run:
+    """One run on an application, from its call to run_agent on: ended says it was told to end."""
+
+    spec: AgentSpec
+    application_id: int
+    ended: bool = False
+
+
 class AgentRunner:
     """Runs agents on one backend, at most max_parallel_agents at once across threads."""
 
@@ -169,6 +195,9 @@ class AgentRunner:
         self._locked: set[tuple[str, str]] = set()
         # How many runs of each agent are on each application right now (see running()).
         self._running: dict[tuple[str, int], int] = {}
+        self._runs: list[_Run] = []  # those of applications, to end them
+        self._ending: list[int] = []  # the applications ended() holds, once per block
+        self._staged: list[int] = []  # the applications a stage() goes on for, once each
         self._guard = threading.Lock()
 
     def running(self) -> dict[int, str]:
@@ -201,10 +230,11 @@ class AgentRunner:
     def lock(
         self, agent: str, *, offer_id: int | None = None, application_id: int | None = None
     ) -> RunLock:
-        """Mark the agent running on the offer or the application, or raise AlreadyRunning."""
+        """Mark the agent running on the offer or the application, or raise AlreadyRunning: its
+        runs are being ended too."""
         on = locked_subject(offer_id=offer_id, application_id=application_id)
         with self._guard:
-            if (agent, on) in self._locked:
+            if (agent, on) in self._locked or application_id in self._ending:
                 raise AlreadyRunning(agent, on)
             self._locked.add((agent, on))
         return RunLock(agent, on, self._locked, self._guard)
@@ -213,6 +243,63 @@ class AgentRunner:
         """How many locks of the agent are held now, on any subject or on `on` (locked_subject)."""
         with self._guard:
             return sum(1 for name, at in self._locked if name == agent and on in (None, at))
+
+    def stage(
+        self, name: str, application_id: int, refused: Callable[[str], None]
+    ) -> AbstractContextManager[None]:
+        """Declare a stage on the application from this call to the end of its block: ended()
+        waits for it. While ended() holds the application, none begins: refused is handed why,
+        to keep it, and AgentError (STOPPED) is raised."""
+        with self._guard:
+            begins = application_id not in self._ending
+            if begins:
+                self._staged.append(application_id)
+        if not begins:
+            error = AgentError(name, FailureKind.STOPPED)
+            refused(str(error))
+            raise error
+        return self._declared(application_id)
+
+    @contextmanager
+    def _declared(self, application_id: int) -> Generator[None]:
+        try:
+            yield
+        finally:
+            with self._guard:
+                self._staged.remove(application_id)
+
+    @contextmanager
+    def ended(self, application_id: int, within_s: float) -> Generator[None]:
+        """End every run on the application, then the block, once no run, lock nor stage() on it
+        goes on; none starts until the block ends. Raises StillRunning after
+        within_s: a run told to end still fails (STOPPED) when it is over."""
+        with self._guard:
+            self._ending.append(application_id)
+        try:
+            deadline = time.monotonic() + within_s
+            while self._busy(application_id):
+                if time.monotonic() >= deadline:
+                    raise StillRunning(f"an agent still runs on application {application_id}")
+                time.sleep(0.05)
+            yield
+        finally:
+            with self._guard:
+                self._ending.remove(application_id)
+
+    def _busy(self, application_id: int) -> bool:
+        """Tell the application's runs to end, and say whether a run or a lock on it is left."""
+        on = locked_subject(application_id=application_id)
+        with self._guard:
+            runs = [run for run in self._runs if run.application_id == application_id]
+            for run in runs:
+                run.ended = True
+            busy = any(at == application_id for _, at in self._running)
+            busy = busy or any(at == on for _, at in self._locked)
+            busy = busy or application_id in self._staged
+        if isinstance(self.backend, StoppableBackend):
+            for run in runs:
+                self.backend.stop(run.spec)
+        return busy
 
     def run_agent(
         self,
@@ -349,13 +436,45 @@ class AgentRunner:
     def _run(
         self, spec: AgentSpec, application_id: int | None, call: Callable[[], AgentResult]
     ) -> AgentResult:
-        with self._observed(spec.name, application_id), self._slots:
-            result = call()
+        if application_id is None:
+            with self._slots:
+                result = call()
+        else:
+            result = self._endable(_Run(spec, application_id), call)
         # Checked here, not in each backend, so no backend can return what the schema refuses.
         validator = Draft202012Validator(spec.json_schema)
         # The stubs keep an untyped, deprecated overload of is_valid.
         if not validator.is_valid(result.output):  # pyright: ignore[reportUnknownMemberType]
             raise AgentError(spec.name, FailureKind.SCHEMA_MISMATCH)
+        return result
+
+    def _endable(self, run: _Run, call: Callable[[], AgentResult]) -> AgentResult:
+        """The call's result, once a slot is free, or STOPPED when ended() told the run to end
+        before it was over: what it answered then is dropped."""
+        stopped = AgentError(run.spec.name, FailureKind.STOPPED)
+        with self._observed(run.spec.name, run.application_id):
+            with self._guard:
+                run.ended = run.application_id in self._ending
+                self._runs.append(run)
+            try:
+                while not self._slots.acquire(timeout=0.1):
+                    if run.ended:
+                        raise stopped
+                try:
+                    if run.ended:
+                        raise stopped
+                    result = call()
+                finally:
+                    self._slots.release()
+            except Exception:
+                if run.ended:
+                    raise stopped from None
+                raise
+            finally:
+                with self._guard:
+                    self._runs.remove(run)  # past this, ended() no longer tells it to end
+        if run.ended:
+            raise stopped
         return result
 
 

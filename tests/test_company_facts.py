@@ -24,6 +24,7 @@ from applai.agents import (
     AgentError,
     AgentResult,
     AgentRunner,
+    AgentSpec,
     AlreadyRunning,
     FailureKind,
     FakeBackend,
@@ -484,6 +485,35 @@ def test_two_drafts_at_once_read_the_web_once_and_neither_is_lost(engine: Engine
     assert len(backend.reader.specs) == 1
     facts, _, state = _stored(engine, application_id)
     assert (facts, state) == ([fact(QUOTE)], "drafted")
+
+
+def test_a_takeover_ends_the_read_with_no_letter_and_a_draft_asked_again_reads_the_web(
+    engine: Engine, web: Web
+):
+    """The candidate takes over while the company_reader is on the web (ADR 0026)."""
+    application_id = _application(engine, LETTER_FIELD)
+    hold = threading.Event()
+
+    class Endable(OnTheWeb):
+        def stop(self, spec: AgentSpec) -> None:
+            hold.set()
+
+    backend = Endable([FOUND, FOUND], DRAFT, hold)
+    runner = AgentRunner(backend)
+    with ThreadPoolExecutor() as pool:
+        drafting = pool.submit(draft_application, runner, engine, application_id, PROFILE)
+        try:
+            assert backend.reader.started.wait(10)
+            with runner.ended(application_id, 10), pytest.raises(AgentError):
+                drafting.result(10)
+        finally:
+            hold.set()
+
+    assert _stored(engine, application_id) == (None, None, "form_captured")
+    assert {outcome for _, outcome in _runs(engine)} == {"stopped"}
+
+    draft_application(runner, engine, application_id, PROFILE)
+    assert _stored(engine, application_id)[::2] == ([fact(QUOTE)], "drafted")
 
 
 def test_the_demo_drafts_a_letter_and_requests_nothing_on_the_web(engine: Engine, web: Web):

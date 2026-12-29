@@ -13,7 +13,7 @@ from applai.form.choice_answers import asked
 from applai.form.fill_files import SCREENSHOT, Slot
 from applai.form.review.problems import ReviewedField, ReviewProblem, merged_fields, street_asked
 from applai.form.sent import SentAnswers, sent_answers, sent_slots
-from applai.models import Application, Offer, SendCorrection
+from applai.models import REVIEW_STOPPED, Application, Offer, SendCorrection
 from applai.texts.draft.fields import drafted_fields
 
 
@@ -102,7 +102,8 @@ def read_review(session: Session, user_id: int, application_id: int, data_dir: P
         choices=None if app.fill_choices is None else [
             FillChoice.model_validate({**choice, "asked": asked(app, choice)})
             for choice in app.fill_choices],
-        problems=problems, review_error=app.review_error,
+        problems=problems,
+        review_error=None if app.review_error == REVIEW_STOPPED else app.review_error,
         has_screenshot=screenshot_path(data_dir, app.id) is not None,
         send_authorized=app.send_authorized_at is not None, send_error=app.send_error,
         send_corrections=[SentCorrection(label=c.label, filled=c.filled, sent=c.sent) for c in

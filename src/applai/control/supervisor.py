@@ -21,8 +21,7 @@ no tool (ADR 0002), picks drop_closed, a drop code makes, or hand_over, a mark w
 reason; code refuses any other choice. A fix, a refusal or a failed call is a try, a row with
 its reason; after MAX_TRIES at a stage, code hands over unasked. No fix adds a word (ADR 0008).
 An application the candidate rescued from a drop is theirs: never dropped again, it is marked
-blocked at once, step check_offer. One whose filled form they took over in its tab (ADR 0023) is
-left alone.
+blocked at once, step check_offer. One they took over in its tab (ADR 0023, 0026) is left alone.
 
 A drafted application blocks stage answers (answers_flagged) while it has a pending answer
 with a sentence the judge flagged (an issue on the whole answer is left to the candidate).
@@ -120,7 +119,8 @@ _TRIES = (FIXED, REFUSED)  # a failed call is recorded but never counts
 _MARKS = (BLOCKED, HANDED_OVER)
 _WITH_CLOSED = select(Application, Offer.closed_at).join(Offer, Offer.id == Application.offer_id)
 _RESCUED = select(StateChange.application_id).where(StateChange.from_state == _S.DROPPED)
-_AGENT_ERROR = re.compile(r"agent \S+ failed: ")  # applai.agents.AgentError's message
+# applai.agents.AgentError's message, but of a run the candidate stopped: none starts by itself.
+_AGENT_ERROR = re.compile(r"agent \S+ failed: (?!stopped)")
 _FILL_RETRIED = ("fill_no_screenshot", "fill_not_loaded", "fill_not_filled")
 _FORM_STOPPED = ("form_sign_in_needed", "form_not_allowed", "form_not_read", "form_no_field")
 _RETRIED_ERRORS = {DRAFTING_STAGE: Application.draft_error, FILLING: Application.fill_error,

@@ -87,6 +87,14 @@ describe("the trace of an application", () => {
     expect(text(running)).not.toContain(fr["trace.failed"].replace("{outcome}", "running"));
   });
 
+  it.each(["fr", "en"] as const)("shows a run the candidate's takeover ended as stopped, not failed, in %s", async (language) => {
+    const { w } = await openTrace({ ...TRACE, steps: [{ ...drafted, cost_usd: null, outcome: "stopped" }] }, language);
+
+    const [step] = (await screen.findAllByRole("listitem")).map(text);
+    expect(step).toContain(w["trace.stopped"]);
+    expect(step).not.toContain(w["trace.failed"].replace("{outcome}", "stopped"));
+  });
+
   it("ends with the time and the estimated cost of the whole application", async () => {
     await openTrace(TRACE);
 

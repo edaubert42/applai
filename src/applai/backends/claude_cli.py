@@ -10,6 +10,9 @@ may read, and with --tools "" it may read none: given a working directory, the r
 built-in Read tool alone (--tools "Read", never in --allowedTools) and works there, so it may
 read the files under it, those it attaches, and no other.
 
+A run told to end (stop) gets a SIGTERM, for the CLI to end what it started, then, still there
+KILL_AFTER_S later, a SIGKILL.
+
 An agent's input may hold the candidate's data. It reaches the CLI on stdin, not on the
 command line, and an AgentError names the agent and the kind of failure, never the input
 nor what the CLI printed, which may quote it.
@@ -18,7 +21,9 @@ nor what the CLI printed, which may quote it.
 import json
 import os
 import subprocess
+import time
 from contextlib import suppress
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
@@ -28,6 +33,7 @@ from applai.agents import AgentError, AgentResult, AgentSpec, FailureKind, Usage
 
 CLI_TIMEOUT_S = 600.0
 CHROME_TIMEOUT_S = 900.0  # applai.chrome.hook: each call in the tab may wait 30 s for its lock
+KILL_AFTER_S = 3.0
 CHROME_TOOLS = "mcp__claude-in-chrome__*"
 WEB_TIMEOUT_S = 180.0  # the first cover letter waits for it; a run took 47 s
 WEB_TOOLS = "WebSearch,WebFetch"
@@ -65,6 +71,13 @@ class _CLIReply(BaseModel):
     structured_output: dict[str, Any] | None = None
 
 
+@dataclass(eq=False)
+class _Call:
+    spec: AgentSpec
+    process: subprocess.Popen[str]
+    told_at: float | None = None  # when it was told to end
+
+
 class ClaudeCLI:
     """Runs an agent with `claude -p` on the candidate's Claude subscription (ADR 0002)."""
 
@@ -78,6 +91,7 @@ class ClaudeCLI:
         self.executable = executable
         self.timeout_s, self.chrome_timeout_s = timeout_s, chrome_timeout_s
         self.web_timeout_s = web_timeout_s
+        self._calls: list[_Call] = []  # those going on
 
     def command(
         self, spec: AgentSpec, tools: Literal["", "Read", "WebSearch,WebFetch"] = ""
@@ -119,6 +133,15 @@ class ClaudeCLI:
         command = [*self.command(spec, WEB_TOOLS), "--allowedTools", WEB_TOOLS]
         return self._call(spec, command, self.web_timeout_s)
 
+    def stop(self, spec: AgentSpec) -> None:
+        """End the run of that very spec, if it goes on: asked again until it is over."""
+        for call in [call for call in self._calls if call.spec is spec]:
+            if call.told_at is None:
+                call.told_at = time.monotonic()
+                call.process.terminate()
+            elif time.monotonic() - call.told_at >= KILL_AFTER_S:
+                call.process.kill()
+
     def _call(
         self,
         spec: AgentSpec,
@@ -127,30 +150,40 @@ class ClaudeCLI:
         env: dict[str, str] | None = None,  # None: the whole environment
         cwd: Path | None = None,  # None: applAI's
     ) -> AgentResult:
+        stdout, code = "", 0
+        done: FailureKind | None = None
         try:
-            done = subprocess.run(
+            with subprocess.Popen(
                 command,
                 env=env,
                 cwd=cwd,
-                input=spec.input,
-                capture_output=True,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
                 text=True,
                 encoding="utf-8",
-                timeout=timeout_s,
-                check=False,
-            )
+            ) as process:
+                self._calls.append(going := _Call(spec, process))
+                try:
+                    stdout, _ = process.communicate(spec.input, timeout=timeout_s)
+                except BaseException:  # as subprocess.run: no run outlives its call
+                    process.kill()
+                    raise
+                finally:
+                    self._calls.remove(going)
+                code = process.returncode
         except FileNotFoundError:
             done = FailureKind.CLI_MISSING
         except subprocess.TimeoutExpired:
             done = FailureKind.TIMEOUT
         # Raised outside the except blocks, so the error chains to nothing that holds what
         # the CLI printed.
-        if isinstance(done, FailureKind):
+        if done is not None:
             detail = f"after {timeout_s:g} s" if done is FailureKind.TIMEOUT else ""
             raise AgentError(spec.name, done, detail)
-        if done.returncode != 0:
-            raise AgentError(spec.name, _error_kind(done.stdout), f"code {done.returncode}")
-        return _read(spec, done.stdout)
+        if code != 0:
+            raise AgentError(spec.name, _error_kind(stdout), f"code {code}")
+        return _read(spec, stdout)
 
 
 def _error_kind(stdout: str) -> FailureKind:

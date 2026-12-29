@@ -220,15 +220,17 @@ function refusal(card, detail) {
 
 // A fill plan with no action: from filled on, nothing was typed.
 const typedNothing = ({ state, filled }) => !ORDER.includes(state) && filled === 0;
+// Taken over before the form was filled: no agent goes on (ADR 0026).
+const handsOff = ({ state, taken_over: taken }) => taken === true && ORDER.includes(state);
 
 function stepStates(status) {
   const { state, failed, filling_again: again } = status;
   const rank = ORDER.includes(state) ? ORDER.indexOf(state) : 4; // filled and later
-  const nothing = typedNothing(status);
+  const nothing = typedNothing(status), running = handsOff(status) ? "waiting" : "running";
   return [
-    failed === "read" ? "error" : rank >= 1 ? "done" : "running",
-    failed === "draft" ? "error" : rank >= 2 ? "done" : rank === 1 ? "running" : "waiting",
-    failed === "fill" || nothing ? "error" : rank >= 4 && !again ? "done" : rank >= 2 ? "running" : "waiting",
+    failed === "read" ? "error" : rank >= 1 ? "done" : running,
+    failed === "draft" ? "error" : rank >= 2 ? "done" : rank === 1 ? running : "waiting",
+    failed === "fill" || nothing ? "error" : rank >= 4 && !again ? "done" : rank >= 2 ? running : "waiting",
     rank >= 4 && !nothing && !again && failed !== "fill" ? "done" : "waiting",
   ];
 }
@@ -263,13 +265,14 @@ function progress(tab, card, first) {
     const reviewed = review && !sent && !status.filling_again && h("div", { class: review === "failed" || count ? "block warn review" : "block review" },
       h("strong", {}, lookup(`window.review.${review}`) ?? (count ? t(isOne(count) ? "window.review.problems.one" : "window.review.problems", { n: count }) : t("window.review.none"))),
       review === "done" && count > 0 && problemList(problems),
-      review === "failed" && h("div", { class: "actions" }, button(t("window.review.retry"), () => act(`/api/browser/copilot/${id()}/review`, undefined, "POST"))));
+      ["failed", "stopped"].includes(review) && h("div", { class: "actions" }, button(t("window.review.retry"), () => act(`/api/browser/copilot/${id()}/review`, undefined, "POST"))));
     show(
       offerCard({ ...card, tags: t("window.chosen", { language: languageName(status.language), photo: photoName(status.photo).toLowerCase() }) }),
       h("ol", { class: "steps" }, STEPS.map((step, index) => h("li", { "data-state": sent ? "done" : states[index] }, h("span", { class: "icon" }), lookup(`window.step.${step}`)))),
       !sent && !ORDER.slice(0, 2).includes(status.state) && h("div", { class: "actions" }, button(t("window.adjust_answers"), () => openPanelOn(tab.id))), // once drafted
       // A sign-in page (ADR 0020): the candidate signs in there, and the fill goes on at its next page.
       status.sign_in && !sent && h("div", { class: "block warn" }, h("strong", {}, t("window.sign_in")), h("p", {}, t("window.sign_in.message"))),
+      handsOff(status) && !status.failed && h("div", { class: "block" }, h("strong", {}, t("window.taken_over")), h("p", {}, t("window.taken_over.message"))),
       status.failed && h("div", { class: "block" }, h("strong", {}, closed ? t("window.tab_closed") : lookup(`window.failed.${status.failed}`)), status.failed === "fill" && status.by_hand && h("p", {}, t("window.by_hand.message")), h("div", { class: "actions" }, actions)),
       reviewed,
       // The rows code filled that no option of the site holds (option_missing), with the labels tried.
