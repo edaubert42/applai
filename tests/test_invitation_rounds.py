@@ -600,7 +600,7 @@ def test_a_round_written_before_the_migration_holds_only_the_candidates_values(
 ):
     app_id = sent_application(engine, "Brindille", "Data Engineer")
     with engine.begin() as connection:
-        command.downgrade(alembic_config(connection), "0083")
+        command.downgrade(alembic_config(connection), "0084")
     with closing(sqlite3.connect(data_dir / "applai.db")) as old, old:
         old.execute(
             "INSERT INTO interview_rounds"

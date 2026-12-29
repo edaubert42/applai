@@ -1,15 +1,15 @@
 """Applications: which values of an interview round a mail wrote, and the day it gave with no time
 (#1507). The candidate typed every value of the rounds already there.
 
-Revision ID: 0084
-Revises: 0083
+Revision ID: 0085
+Revises: 0084
 """
 
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0084"
-down_revision: str | None = "0083"
+revision = "0085"
+down_revision: str | None = "0084"
 branch_labels: str | None = None
 depends_on: str | None = None
 

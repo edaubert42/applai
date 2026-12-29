@@ -1,7 +1,8 @@
 """The ClaudeCLI backend runs an agent with `claude -p` on the candidate's subscription (ADR 0002).
 
 Every run passes --tools "" and --strict-mcp-config with no --mcp-config (ADR 0003): the agent
-gets no tool. The one exception, under ADR 0011: run_in_chrome adds Claude in Chrome's tools
+gets no tool. Two exceptions. Under ADR 0027, run_on_web gives WebSearch and WebFetch alone, for
+WEB_TIMEOUT_S at most. Under ADR 0011, run_in_chrome adds Claude in Chrome's tools
 alone (`--chrome --allowedTools "mcp__claude-in-chrome__*"`, --tools "" kept), held to its one
 tab by the hook its settings file runs (applai.chrome.settings). It may wait CHROME_TIMEOUT_S:
 each call can wait for the send lock. Claude in Chrome's file upload sends only files the session
@@ -34,6 +35,8 @@ CLI_TIMEOUT_S = 600.0
 CHROME_TIMEOUT_S = 900.0  # applai.chrome.hook: each call in the tab may wait 30 s for its lock
 KILL_AFTER_S = 3.0
 CHROME_TOOLS = "mcp__claude-in-chrome__*"
+WEB_TIMEOUT_S = 180.0  # the first cover letter waits for it; a run took 47 s
+WEB_TOOLS = "WebSearch,WebFetch"
 # Started with either, `claude -p --chrome` gets no Claude in Chrome tool: a run in Chrome
 # drops them, so the CLI uses the sign-in it keeps (`claude /login`); nothing else changes.
 CHROME_DROPPED_ENV = ("CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_BASE_URL")
@@ -83,12 +86,16 @@ class ClaudeCLI:
         executable: str = "claude",
         timeout_s: float = CLI_TIMEOUT_S,
         chrome_timeout_s: float = CHROME_TIMEOUT_S,
+        web_timeout_s: float = WEB_TIMEOUT_S,
     ) -> None:
         self.executable = executable
         self.timeout_s, self.chrome_timeout_s = timeout_s, chrome_timeout_s
+        self.web_timeout_s = web_timeout_s
         self._calls: list[_Call] = []  # those going on
 
-    def command(self, spec: AgentSpec, tools: Literal["", "Read"] = "") -> list[str]:
+    def command(
+        self, spec: AgentSpec, tools: Literal["", "Read", "WebSearch,WebFetch"] = ""
+    ) -> list[str]:
         return [
             self.executable,
             "-p",
@@ -120,6 +127,11 @@ class ClaudeCLI:
         chrome = ["--chrome", "--settings", str(settings), "--allowedTools", CHROME_TOOLS]
         env = {name: v for name, v in os.environ.items() if name not in CHROME_DROPPED_ENV}
         return self._call(spec, [*command, *chrome], self.chrome_timeout_s, env, cwd)
+
+    def run_on_web(self, spec: AgentSpec) -> AgentResult:
+        """The built-in WebSearch and WebFetch alone, allowed without asking (ADR 0027)."""
+        command = [*self.command(spec, WEB_TOOLS), "--allowedTools", WEB_TOOLS]
+        return self._call(spec, command, self.web_timeout_s)
 
     def stop(self, spec: AgentSpec) -> None:
         """End the run of that very spec, if it goes on: asked again until it is over."""

@@ -46,6 +46,8 @@ from applai.watch import notion
 from applai.watch.scan import Watch
 
 router = APIRouter(prefix="/api")
+DEMO, WATCH_OFF = "refused_demo", "refused_watch_off"  # codes the extension words
+ADDED_MEANWHILE, FILLING = "refused_added_meanwhile", "refused_filling"
 
 
 class ByHandRequest(NewOffer):
@@ -154,10 +156,10 @@ def _copilot_start(body: CopilotStart, session: Session, min_score: int,
     decides."""
     s = request.app.state
     if s.demo:
-        raise HTTPException(403, "Refused: copilot fills nothing in the demo.")
+        raise HTTPException(403, DEMO)
     watch: Watch | None = s.watch
     if watch is None:
-        raise HTTPException(503, "The watch is off: applAI was started without it.")
+        raise HTTPException(503, WATCH_OFF)
     statuses, now = notion.applied_statuses(s.data_dir), utc(s.clock())
     try:
         application, created = copilot.start(
@@ -174,7 +176,7 @@ def _copilot_start(body: CopilotStart, session: Session, min_score: int,
     except TransitionError as error:  # another click or decision meanwhile
         raise HTTPException(409, str(error)) from None
     except IntegrityError:  # the same URL created by another click meanwhile: its values unsaid
-        raise HTTPException(409, "The offer was added meanwhile: click again.") from None
+        raise HTTPException(409, ADDED_MEANWHILE) from None
     started = copilot.Started(offer_id=application.offer_id, application_id=application.id)
     replan = False
     if application.form_agent_error is not None and form_reader.to_read(application):
@@ -193,7 +195,7 @@ def _copilot_start(body: CopilotStart, session: Session, min_score: int,
                 replan = copilot.clear_failed_fill(application, now)
                 session.commit()
         except AlreadyRunning:
-            raise HTTPException(409, f"Application {application.id} is being filled.") from None
+            raise HTTPException(409, FILLING) from None
     passed = application.state == ApplicationState.DRAFTED and copilot.pass_answers_gate(
         session, application
     )  # taken over at its answers gate: the click passes it
@@ -248,10 +250,10 @@ def copilot_read_offer(body: copilot.PageRequest, request: Request) -> OfferRead
     offer, 502 when its run fails. Creates and records nothing; refused in the demo."""
     s = request.app.state
     if s.demo:
-        raise HTTPException(403, "Refused: copilot reads nothing in the demo.")
+        raise HTTPException(403, DEMO)
     watch: Watch | None = s.watch
     if watch is None:
-        raise HTTPException(503, "The watch is off: applAI was started without it.")
+        raise HTTPException(503, WATCH_OFF)
     try:
         found = offer_reader.read_offer(watch.runner, body.html)
     except AgentError as error:  # its message holds no page data

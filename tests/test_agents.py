@@ -27,7 +27,7 @@ from applai.agents import (
 from applai.backends.claude_cli import CHROME_TIMEOUT_S, ClaudeCLI
 from applai.backends.replay import ReplayBackend
 from applai.database import open_database
-from applai.models import Offer
+from applai.models import Application, Offer
 from applai.trace import trace
 
 # Stands for the real candidate's data in an agent's input: no error may repeat it.
@@ -170,6 +170,7 @@ def test_every_agent_pins_its_effort():
     from applai.offers import triage
     from applai.texts import cv_tailoring, form_reader
     from applai.texts.draft import agent as drafting
+    from applai.texts.draft import company
     from applai.texts.draft import judge as drafting_judge
 
     assert (drafting.DRAFTING_MODEL, drafting.DRAFTING_EFFORT) == ("claude-opus-5-6", "high")
@@ -178,6 +179,8 @@ def test_every_agent_pins_its_effort():
         "high",
     )
     assert triage.TRIAGE_EFFORT == "high"
+    reader = (company.COMPANY_READER_MODEL, company.COMPANY_READER_EFFORT)
+    assert reader == ("claude-sonnet-5-6", "low")
     assert form_reader.FORM_READER_EFFORT == "medium"
     assert (sections.FILLING_MODEL, sections.FILLING_EFFORT) == ("claude-sonnet-5-6", "medium")
     assert (agent.REVIEW_MODEL, agent.REVIEW_EFFORT) == ("claude-sonnet-5-6", "medium")
@@ -396,6 +399,68 @@ def test_the_fake_backend_runs_in_chrome_and_a_replay_or_another_backend_cannot(
         with pytest.raises(AgentError) as caught:
             AgentRunner(other).run_in_chrome(SPEC, settings)
         assert caught.value.kind == kind
+
+
+def test_an_agent_on_the_web_gets_web_search_and_web_fetch_alone_and_is_traced(
+    cli: FakeCLI, tmp_path: Path
+):
+    engine = open_database(tmp_path)
+    ids = {"offer_id": _offer(engine), "application_id": _application(engine)}
+
+    result = _runner(cli).run_on_web(
+        SPEC, database=engine, offer_id=ids["offer_id"], application_id=ids["application_id"]
+    )
+
+    [call] = cli.calls()
+    argv: list[str] = call["argv"]
+    plain = ClaudeCLI(str(cli.executable)).command(SPEC)[1:]
+    at = plain.index("--tools") + 1
+    assert plain[at] == ""  # every other run's
+    web = "WebSearch,WebFetch"
+    assert argv == [*plain[:at], web, *plain[at + 1 :], "--allowedTools", web]
+    assert "--strict-mcp-config" in argv and "--mcp-config" not in argv
+    assert (call["stdin"], result.output) == (SPEC.input, OUTPUT)
+    [run] = trace(engine, ids["offer_id"]).runs
+    engine.dispose()
+    assert (run.agent, run.outcome, run.cost_usd) == ("triage", "ok", 0.0123)
+
+
+def test_an_agent_on_the_web_waits_up_to_180_s_and_a_longer_run_is_a_traced_timeout(
+    cli: FakeCLI, tmp_path: Path
+):
+    cli.will(stdout=cli_reply(), sleep=30)
+    engine = open_database(tmp_path)
+    ids = {"offer_id": _offer(engine), "application_id": _application(engine)}
+    runner = AgentRunner(ClaudeCLI(str(cli.executable), web_timeout_s=0.5))
+
+    with pytest.raises(AgentError) as caught:
+        runner.run_on_web(
+            SPEC, database=engine, offer_id=ids["offer_id"], application_id=ids["application_id"]
+        )
+
+    [run] = trace(engine, ids["offer_id"]).runs
+    engine.dispose()
+    assert ClaudeCLI().web_timeout_s == 180
+    assert (caught.value.kind, run.outcome) == (FailureKind.TIMEOUT, "timeout")
+
+
+def _application(engine: Engine) -> int:
+    with Session(engine) as session, session.begin():
+        application = Application(user_id=1, offer_id=1, state="form_captured")
+        session.add(application)
+        session.flush()
+        return application.id
+
+
+def test_a_replay_runs_no_agent_on_the_web(tmp_path: Path):
+    engine = open_database(tmp_path)
+    offer_id = _offer(engine)
+    runner = AgentRunner(ReplayBackend({}))
+
+    assert (runner.reaches_web, AgentRunner(ClaudeCLI()).reaches_web) == (False, True)
+    with pytest.raises(TypeError, match="web"):
+        runner.run_on_web(SPEC, database=engine, offer_id=offer_id, application_id=1)
+    engine.dispose()
 
 
 class _NoChrome:

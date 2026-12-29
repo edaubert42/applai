@@ -477,9 +477,15 @@ def test_a_filled_form_whose_tab_is_closed_is_filled_again_from_the_window(
     assert application.fill_again_at is not None
 
 
-@pytest.mark.parametrize("action", ["Réessayer", "Je finis à la main"])
+@pytest.mark.parametrize(
+    ("action", "said"),
+    [
+        ("Réessayer", "applAI remplit cette candidature : réessaie quand il a fini."),
+        ("Je finis à la main", "Réessaie dans un instant"),
+    ],
+)
 def test_an_action_refused_while_the_filler_runs_is_said_and_nothing_moves_nor_is_duplicated(
-    engine: Engine, data_dir: Path, action: str
+    engine: Engine, data_dir: Path, action: str, said: str
 ):
     application_id = copilot_application(engine, FIELDS, "fr", "auto", state="answers_checked")
     _set(engine, application_id, fill_error="timeout")
@@ -488,7 +494,7 @@ def test_an_action_refused_while_the_filler_runs_is_said_and_nothing_moves_nor_i
     def act(page: Page, seen: Seen) -> dict[str, Any]:
         _steps(page)
         page.get_by_role("button", name=action).click()
-        page.get_by_text("Réessaie dans un instant").wait_for()
+        page.get_by_text(said).wait_for()
         return {"steps": _steps(page), "seen": seen}
 
     with (

@@ -13,6 +13,7 @@ import { Logo, RowCompany } from "../shared/ReviewCard";
 import RefusalButton from "../shared/RefusalButton";
 import RefusalNote from "./RefusalNote";
 import { useSettings } from "../shared/lib/settings";
+import { serverMessage } from "../shared/lib/server-message";
 import Steps from "./Steps";
 import { button } from "../shared/lib/styles";
 
@@ -407,7 +408,7 @@ export default function ApplicationRow({
       )}
       {(retryFailed || refusal !== null) && (
         <p role="alert" className="basis-full text-sm text-minus">
-          {refusal ?? t("applications.retry_failed")}
+          {refusal === null ? t("applications.retry_failed") : serverMessage(refusal, lookup)}
         </p>
       )}
       {id !== null && <FormUrlPaste id={id} open={canPaste} onSaved={setSavedFormUrl} onStale={onStale} />}

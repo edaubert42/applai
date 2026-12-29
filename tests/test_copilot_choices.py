@@ -207,9 +207,9 @@ def test_the_status_of_an_application_copilot_never_took_has_no_choices(
     ("earlier", "url", "html", "status", "detail"),
     [
         ("sent", URL, PAGE, 409, "duplicate"),
-        ("dropped", URL, PAGE, 409, "Candidature abandonnée le"),
+        ("dropped", URL, PAGE, 409, "refused_dropped_on:"),
         ("validated", f"{URL}-analyst", PAGE, 409, "used"),  # Brightlake's one place is taken
-        (None, None, NO_COMPANY, 404, "ni offre ni entreprise"),
+        (None, None, NO_COMPANY, 404, "refused_no_offer"),
     ],
 )  # fmt: skip
 def test_the_preview_answers_each_refusal_of_the_click_and_creates_nothing(
@@ -233,7 +233,7 @@ def test_the_preview_answers_each_refusal_of_the_click_and_creates_nothing(
     assert [_count(engine, model) for model in (Offer, Application, Label)] == before
 
 
-def test_a_language_with_no_cv_source_is_refused_by_the_click_in_french(
+def test_a_language_with_no_cv_source_is_refused_by_the_click_with_its_code(
     engine: Engine, data_dir: Path
 ):
     (data_dir / "profile.yaml").write_text(profile_without_cv_sources())
@@ -241,11 +241,11 @@ def test_a_language_with_no_cv_source_is_refused_by_the_click_in_french(
 
     with filling_client(data_dir) as client:
         preview = client.post("/api/browser/copilot/preview", json={"url": URL, "html": PAGE})
-        refused = copilot(client, url=URL, language="en")
+        refused, again = (copilot(client, url=URL, language="en") for _ in range(2))
 
     assert preview.json()["cv_languages"] == ["fr"]
-    assert (refused.status_code, refused.json()["detail"]) == (
-        422, "Pas de CV en anglais dans le profil.")  # fmt: skip
+    assert [(r.status_code, r.json()["detail"]) for r in (refused, again)] == [
+        (422, "refused_no_cv:en")] * 2  # fmt: skip
     assert [_count(engine, model) for model in (Offer, Application, Label)] == [0, 0, 0]
 
 
@@ -265,7 +265,7 @@ def test_a_click_keeps_the_letters_language_on_a_taken_over_application_with_one
         english = copilot(client, url=URL, html=PAGE, language="en")
 
     assert (french.status_code, english.status_code) == (409, 422)
-    assert "en anglais" in french.json()["detail"]
+    assert french.json()["detail"] == "refused_language_chosen:en"
     assert application_of(engine, application_id).copilot_language is None
 
 
