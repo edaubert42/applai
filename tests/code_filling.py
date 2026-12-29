@@ -4,6 +4,7 @@ drafted answers of its plan."""
 
 import json
 import threading
+from collections import Counter
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import suppress
@@ -107,14 +108,16 @@ def agent_names(backend: FakeBackend) -> list[str]:
     return [spec.name for spec in backend.specs]
 
 
-def overlapping_calls(client: TestClient, *calls: Callable[[], Any]) -> list[Any]:
-    """Run calls at once, each pausing at its first read of an application until the others
+def overlapping_calls(client: TestClient, *calls: Callable[[], Any], nth: int = 1) -> list[Any]:
+    """Run calls at once, each pausing at its nth read of an application until the others
     have read theirs: a call that reads only after another's commit goes on after 1 s."""
-    met, seen = threading.Barrier(len(calls), timeout=1), set[int]()
+    met, reads = threading.Barrier(len(calls), timeout=1), Counter[int]()
 
     def reading(_: Any, __: Any, statement: str, *___: Any) -> None:
-        if statement.startswith("SELECT applications.") and threading.get_ident() not in seen:
-            seen.add(threading.get_ident())
+        if not statement.startswith("SELECT applications."):
+            return
+        reads[threading.get_ident()] += 1
+        if reads[threading.get_ident()] == nth:
             with suppress(threading.BrokenBarrierError):  # it read after another's commit
                 met.wait()
 

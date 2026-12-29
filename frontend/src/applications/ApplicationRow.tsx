@@ -266,6 +266,11 @@ export default function ApplicationRow({
         <p className="basis-full text-sm text-muted">{t("applications.interviewed", { day: day(row.interview_at) })}</p>
       )}
       <RefusalNote row={row} onDone={onStale} />
+      {row.duplicate_of && (
+        <p className="basis-full text-sm text-muted">
+          {t("applications.duplicate_of", { title: row.duplicate_of.title, company: row.duplicate_of.company })}
+        </p>
+      )}
       {causeLine && (
         <p role={cause === "cap" ? "status" : "alert"} className={`basis-full text-sm ${cause === "cap" ? "text-muted" : "text-minus"}`}>
           {causeLine}

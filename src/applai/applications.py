@@ -77,6 +77,14 @@ class Cause(BaseModel):
     count: int | None = None
 
 
+class DuplicateOf(BaseModel):
+    """The application kept when applAI dropped a row as its duplicate (offers.duplicates)."""
+
+    id: int
+    title: str
+    company: str
+
+
 class Row(BaseModel):
     """One application, or one offer of the old workflow, which has no application: no id.
 
@@ -114,7 +122,9 @@ class Row(BaseModel):
     )
     blocked: Blocked | None = None  # marked blocked by the supervisor, its error still there
     cause: Cause | None = None  # what blocks it, the first of the Applications table's causes
-    reasons: list[str] = []  # why the candidate dropped it (applai.form.validation)
+    # why the candidate dropped it (applai.form.validation), or duplicate, when applAI did
+    reasons: list[str] = []
+    duplicate_of: DuplicateOf | None = None
     # Whether the filled form's tab is open; none: not asked, or the extension has not said lately.
     tab_open: bool | None = None
     # permanent, fixed_term, internship or apprenticeship, as the review cards have it
@@ -183,6 +193,19 @@ def _group(application: Application) -> str:
     if application.state == _S.SENT and application.exchange_at is not None:
         return "exchanges"
     return application.state
+
+
+def _dropped(
+    application: Application, reasons: list[str], offers: Mapping[int, Offer]
+) -> dict[str, Any]:
+    """Why a dropped application was, and the one kept for a duplicate; none for any other."""
+    if application.state != _S.DROPPED:
+        return {}
+    if application.duplicate_of_id is None:
+        return {"reasons": reasons}
+    kept = offers[application.duplicate_of_id]
+    of = DuplicateOf(id=application.duplicate_of_id, title=kept.title, company=kept.company)
+    return {"reasons": ["duplicate"], "duplicate_of": of}
 
 
 def _cause(
@@ -279,7 +302,8 @@ def board(
         .outerjoin(last_change, last_change.c.application_id == Application.id)
         .outerjoin(sent, sent.c.application_id == Application.id)
         .where(Application.user_id == user_id)
-    )
+    ).all()
+    offers = {application.id: offer for application, offer, _, _ in applications}
     # A send is terminal: one label at most. A rescued drop is followed by any later one: the
     # latest gives the reasons a dropped row shows.
     terminal_labels = session.execute(
@@ -340,9 +364,7 @@ def board(
                     (waiting_on or {}).get(application.id),
                     (running or {}).get(application.id) == "form_reader",
                 ),
-                reasons=drop_reasons.get(application.id, [])
-                if application.state == _S.DROPPED
-                else [],
+                **_dropped(application, drop_reasons.get(application.id, []), offers),
                 tab_open=_tab_open(application, open_tabs),
                 contract_type=offer_contract_type(offer.title, offer.contract, offer.description),
                 logo=offer.logo,

@@ -13,8 +13,10 @@ from applai.agents import AgentError, AlreadyRunning, locked_subject
 from applai.api.deps import _for_agents, _Profile, _Session, _watch
 from applai.apply import copilot
 from applai.apply.code_refill import PageRefill
+from applai.database import hold_write_lock
 from applai.form import cv_headline
 from applai.models import LOCAL_USER_ID, Application, DraftAnswer
+from applai.offers.duplicates import go_on
 from applai.orchestrator import ApplicationState, TransitionError
 from applai.pipeline.drafting import draft_in_background
 from applai.texts import correct, form_reader, variants
@@ -58,23 +60,33 @@ class FormUrlRecorded(BaseModel):
     form_url_error: None = None
 
 
+def _still_created(session: Session, application_id: int) -> Application:
+    application = _for_agents(session, application_id)
+    if application.state != ApplicationState.CREATED:
+        raise HTTPException(409, f"Application {application_id} is past form capture.")
+    return application
+
+
 @router.put("/applications/{application_id}/form-url")
 def paste_form_url(
     application_id: int, body: FormUrl, session: _Session, request: Request, later: BackgroundTasks
 ) -> FormUrlRecorded:
     """Record the form's URL the candidate pasted on an application still created, the failures
     of the form before forgotten; the form_reader agent reads it at once, in the background
-    (texts.form_reader). Refused while the agent reads the application's form, and by hand."""
-    application = _for_agents(session, application_id)
-    if application.state != ApplicationState.CREATED:
-        raise HTTPException(409, f"Application {application_id} is past form capture.")
+    (texts.form_reader). Refused while the agent reads the application's form, and by hand. A form
+    that is another application's drops one of the two (applai.offers.duplicates)."""
+    _still_created(session, application_id)
     s = request.app.state
     watch: Watch | None = s.watch
     url = landed(body.url, watch and watch.http)  # the site it lands on is the form's
+    session.rollback()  # read again, under the lock: it may have moved while the URL was followed
+    hold_write_lock(session)
+    application = _still_created(session, application_id)
     application.form_url, application.form_url_error = url, None
     application.form_failures, application.form_failed_at = 0, None
     application.form_agent_error = application.form_agent_reason = None
-    if watch is None or s.address is None:  # as in the demo: nothing reads it
+    goes_on = go_on(session, application, url)
+    if not goes_on or watch is None or s.address is None:  # as in the demo: nothing reads it
         session.commit()
     else:
         _start_reader(application_id, session, request, later, in_kept_tab=False)

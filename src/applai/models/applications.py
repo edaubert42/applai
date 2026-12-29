@@ -114,6 +114,9 @@ class Application(Base):
     copilot_taken_over_at: Mapped[datetime | None]
     # By hand (apply.by_hand): when the candidate added it to apply themselves; no agent runs.
     by_hand_at: Mapped[datetime | None]
+    # The application kept when applAI dropped this one as its duplicate, their form being one
+    # (applai.offers.duplicates): its id; none for any other drop, and once rescued.
+    duplicate_of_id: Mapped[int | None]
     # A refusal read in a mail (applai.watch.replies): its sentence and when the mail came; on a
     # sent application, a probable one the candidate confirms. The candidate's undo clears both.
     refusal_quote: Mapped[str | None]

@@ -113,9 +113,9 @@ def get_application(engine: Engine, application_id: int) -> Application:
         return session.get_one(Application, application_id)
 
 
-def read_now(client: TestClient, application_id: int) -> None:
+def read_now(client: TestClient, application_id: int, url: str = FORM) -> None:
     """The candidate pastes the form's URL: the form_reader agent reads it at once."""
-    pasted = client.put(f"/api/applications/{application_id}/form-url", json={"url": FORM})
+    pasted = client.put(f"/api/applications/{application_id}/form-url", json={"url": url})
     assert pasted.status_code == 200
 
 

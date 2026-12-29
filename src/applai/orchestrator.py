@@ -9,8 +9,9 @@ answers gate and below validated, the candidate alone moves an application back 
 from drafted to reviewed back to form_captured, its form read again at their ask, and from
 reviewed or form_checked back to filled, taken over in its tab (ADR 0023). The
 supervisor's only move drops an application below validated whose offer the site closed
-(control.supervisor). dropped moves only back to a stage, the candidate's rescue to the one it
-left (applai.form.validation.rescue_application), and sent only to refused, the company's no the
+(control.supervisor). Form capture's only drop is of a created one whose form is another
+application's (applai.offers.duplicates). dropped moves only back to a stage, the rescue to the one
+it left, the candidate's (applai.form.validation), and sent only to refused, the company's no the
 candidate records or the watch reads in a mail (applai.watch.replies), and back, the candidate's
 undo; a declined offer is accepted again only by the candidate (copilot, ADR 0014).
 
@@ -150,6 +151,7 @@ APPLICATION_TRANSITIONS: Mapping[tuple[str, str], frozenset[Actor]] = MappingPro
         if state not in ENDED_STATES
         for end in _TERMINAL_APPLICATION
     }
+    | {(_A.CREATED, _A.DROPPED): frozenset({Actor.CANDIDATE, Actor.SUPERVISOR, Actor.FORM_CAPTURE})}
 )
 # The candidate alone rescues a dropped application, back to a stage it can be dropped from.
 # Apart from the table: a gate's move to its own state never takes a dropped application.

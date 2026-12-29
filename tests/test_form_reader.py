@@ -321,7 +321,8 @@ def test_a_failed_run_keeps_the_state_shows_its_error_and_is_never_retried_by_th
 def test_a_read_that_finds_chrome_not_connected_shows_it_broken_until_the_next_read_works(
     tmp_path: Path, engine: Engine
 ):
-    first, second = add_application(engine), add_application(engine)
+    another = FORM.replace("data", "ml")  # two jobs: one form would make one application of two
+    first, second = add_application(engine), add_application(engine, form_url=another)
     backend = Chrome(form_read(error="chrome_not_connected"), form_read(NAME))
 
     def chrome(client: TestClient) -> dict[str, Any]:
@@ -331,7 +332,7 @@ def test_a_read_that_finds_chrome_not_connected_shows_it_broken_until_the_next_r
     with TestClient(chrome_app(tmp_path, backend), base_url="http://127.0.0.1") as client:
         read_now(client, first)
         broken = chrome(client)
-        read_now(client, second)
+        read_now(client, second, another)
         cleared = chrome(client)
 
     assert (broken["state"], broken["hint"]) == ("red", "reconnect_chrome")

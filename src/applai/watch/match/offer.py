@@ -9,13 +9,14 @@ Acme)") is a name of the company too.
 
 import re
 import unicodedata
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, unquote, urlsplit
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from applai.headline import CONTRACT_WORD
 from applai.models import Offer
-from applai.watch.ats import workday_offer
+from applai.watch.ats import ats_offer, workday_offer
 from applai.watch.details import on_jobteaser, on_linkedin
 
 _LINKEDIN_JOB = re.compile(r"^/(?:comm/)?jobs/view/(?:[^/]+-)?(\d+)/?$")
@@ -124,3 +125,83 @@ def same_company_and_role(
         return False
     ra, rb = _role_words(row_title), _role_words(title)
     return bool(ra and rb) and (ra <= rb or rb <= ra)
+
+
+# The query parameters that only say where the visitor comes from, beside utm_*, lower case.
+_SOURCE_PARAMS = frozenset({"src", "source", "idorigine", "trk", "gh_src", "lever-source"})
+# The names a job's query parameter goes by, letters only; a ref may be the visitor's site.
+_REFS = frozenset({"ref", "reference"})
+_JOB_NOUNS = ("job", "offre", "offer", "req", "requisition", "vacancy", "poste", "annonce")
+_JOB_PARAMS = {name for noun in _JOB_NOUNS for name in (noun, f"{noun}id", f"id{noun}")} | {
+    "id",
+    "jid",
+    "ghjid",
+    *_REFS,
+}
+_JOB_UUID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+# A number that is neither a year nor short (a step, a department), or an ATS's code: R0012345.
+_JOB_NUMBER = re.compile(r"(?!(?:19|20)\d\d$)\d{3,}|[a-z]{1,4}\d{5,}")
+_COMPANY_PART = re.compile(  # what follows names the company, whatever number it holds
+    r"/(?:compan(?:y|ies)|entreprises?|societes?|clients?|agenc(?:y|ies|es?)|groupes?)/[^/]+"
+)
+
+
+def _words(*texts: str | None) -> set[str]:
+    return {word for text in texts for word in re.findall(r"[a-z0-9]+", _plain(text or ""))}
+
+
+_COMMON_WORDS = _words(
+    "les des une pour avec dans sur aux par the and for with all tous toutes offre offres offer"
+    " emploi emplois poste postes job jobs apply career careers recrutement candidature"
+    " application spontanee spontaneous mois months temps time"
+)
+
+
+def _job_page(url: str) -> tuple[object, ...] | None:
+    """What tells a form's page: its host, path and query, the parameters naming the visitor's
+    source left out, an ATS offer's /apply too, and the route a fragment holds; None for a URL that
+    is not a web page's."""
+    try:
+        parts = urlsplit(url)
+        address = ats_offer(url.replace("/apply/applyManually", "/apply"))
+        page = urlsplit(address[0]) if address else parts._replace(scheme="https")
+        key = _form_key(page.geturl())
+    except ValueError:
+        return None
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        return None
+    query = parse_qsl(parts.query, keep_blank_values=True)
+    kept = [(n, v) for n, v in query if n.lower() not in _SOURCE_PARAMS and n[:4].lower() != "utm_"]
+    route = parts.fragment if re.search(r"[/=]", parts.fragment) else ""  # #/job/12, not #postuler
+    return (*key[1:4], *sorted(kept), route)
+
+
+def _names_a_job(url: str, offers: tuple[Offer, Offer]) -> bool:
+    """Whether url names one job, not a page a site shares between several (/apply): an ATS offer's
+    address, an identifier in its path, a job's parameter, or one part of its path with two words
+    of both offers' titles. Company, contract and place words name none; unsure, it does not."""
+    if ats_offer(url.replace("/apply/applyManually", "/apply")):
+        return True
+    parts = urlsplit(url)
+    path = _COMPANY_PART.sub("", _plain(unquote(parts.path)))
+    others = _COMMON_WORDS | _words(*(t for o in offers for t in (o.company, o.location)))
+    if _JOB_UUID.search(path) or any(map(_JOB_NUMBER.fullmatch, _words(path) - others)):
+        return True
+    a, b = (_words(CONTRACT_WORD.sub(" ", _plain(offer.title))) - others for offer in offers)
+    title = {word for word in a & b if len(word) > 2}  # not de, en, h, f
+    if any(len(title & _words(part)) > 1 for part in path.split("/")):
+        return True
+    for name, value in parse_qsl(parts.query):
+        name, words = re.sub(r"[^a-z]", "", name.lower()), _words(value) - others
+        if name in _JOB_PARAMS and (
+            any(map(_JOB_NUMBER.fullmatch, words)) if name in _REFS else words
+        ):
+            return True
+    return False
+
+
+def same_job_form(a: str, b: str, offers: tuple[Offer, Offer]) -> bool:
+    """Whether two URLs are the form of one job, that of both offers: the same page but for the
+    parameters naming the visitor's source, and a page that names a job."""
+    page = _job_page(a)
+    return page is not None and page == _job_page(b) and _names_a_job(a, offers)
