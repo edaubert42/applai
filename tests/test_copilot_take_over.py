@@ -182,7 +182,7 @@ def test_a_refusal_names_its_cause_and_writes_nothing(
     _, engine, _, client, _ = env
     app_id, _ = _filled(engine, state, **columns)
     before = _row(engine, app_id)
-    assert _take(client, app_id, tab) == (409, why)
+    assert [_take(client, app_id, tab) for _ in range(2)] == [(409, why)] * 2
     assert (_row(engine, app_id), moves(engine, app_id)) == (before, [])
 
 

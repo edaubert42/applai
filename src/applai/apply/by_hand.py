@@ -65,7 +65,7 @@ from applai.watch.match.offer import offer_at
 from applai.watch.page.ats_api import ats_api
 from applai.watch.page.logos import LOGOS_DIR, cached_logo, download_logo, site_logos
 
-BY_HAND = "Candidature à la main : aucun agent d'applAI ne la prépare."
+BY_HAND = "refused_by_hand"  # a code: the extension and the web app word it
 NOT_BY_HAND = "Seule une candidature à la main, pas encore envoyée, a des textes à générer."
 LETTER_LABEL = "Lettre de motivation"  # its field's, a file, as Drafting reads a letter asked so
 DEFAULT_CHARS = 600  # a question's max_chars when the candidate gives none

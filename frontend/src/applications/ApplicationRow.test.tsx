@@ -550,6 +550,25 @@ describe("the form read in Chrome that failed or stopped", () => {
     expect((row.getByRole("button", { name: fr["applications.resume"] }) as HTMLButtonElement).disabled).toBe(false);
   });
 
+  it.each([
+    ["fr", fr],
+    ["en", en],
+  ] as const)("says in %s why a closed tab refuses the resume, never the code", async (language, words) => {
+    if (language === "en") localStorage.setItem("applai.language", "en");
+    fakeApi({
+      ...reviewRoutes(),
+      ...applicationsRoutes({ in_progress: [stopped("form_agent_captcha")] }),
+      "POST /api/applications/4/resume-capture": () => Response.json({ detail: "refused_tab_closed" }, { status: 409 }),
+    });
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: words["nav.applications"] }));
+    await screen.findAllByRole("region");
+    fireEvent.click(rowOf("Agent de quai").getByRole("button", { name: words["applications.resume"] }));
+
+    expect(await rowOf("Agent de quai").findByText(words["message.refused_tab_closed"])).toBeTruthy();
+    expect(rowOf("Agent de quai").queryByText("refused_tab_closed")).toBeNull();
+  });
+
   it("shows that the resume did not start when the call fails, and lets the candidate try again", async () => {
     const calls = await openBoard({
       ...applicationsRoutes({ in_progress: [stopped("form_agent_captcha")] }),

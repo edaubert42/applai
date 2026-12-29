@@ -16,11 +16,14 @@ const photoName = (id) => lookup(`photo.${id}`) ?? id;
 const STEPS = ["read", "draft", "fill", "ready"]; // status.failed names one of the first three
 const TAB_CLOSED = "fill_lock_failed"; // the fill's error once the form's tab is gone
 const ORDER = ["created", "form_captured", "drafted", "answers_checked"]; // then filled and what follows
-// A code applAI recorded, as the app words it (frontend/src/locales, message.*), what follows its ":" being
+// A day in a code (refused_dropped_on), its month in letters in English; any other value as it is.
+const dayed = (value) => (/^\d{4}-\d{2}-\d{2}$/.test(value)
+  ? new Date(`${value}T00:00:00`).toLocaleDateString(t("lang"), t("lang") === "en" ? { day: "numeric", month: "long", year: "numeric" } : {}) : value);
+// A code applAI recorded or answered, worded (message.*), what follows its ":" being
 // a sentence of its own (judge_answer:opening_reused) or its {detail}; else its own words.
 export const worded = (message) => {
   const [code, ...rest] = message.split(":"), own = lookup(`message.${message.replace(":", ".")}`);
-  return own ?? (rest.length ? lookup(`message.${code}`)?.replace("{detail}", () => rest.join(":")) : undefined) ?? message;
+  return own ?? (rest.length ? lookup(`message.${code}`)?.replace("{detail}", () => dayed(rest.join(":"))) : undefined) ?? message;
 };
 
 const view = document.getElementById("view");
@@ -129,7 +132,7 @@ function noOffer(tab, key, detail, failure = "") {
     try {
       const read = await call("/api/browser/copilot/read-offer", { url: tab.url, html: tab.html });
       if (read.status === 404) return show(h("div", { class: "block refusal" }, h("strong", {}, t("window.no_offer_here")), h("p", {}, t("refused.nothing_created"))));
-      if (!read.ok) return noOffer(tab, key, detail, t("window.scan_failed", { why: read.data?.detail ?? read.status }));
+      if (!read.ok) return noOffer(tab, key, detail, t("window.scan_failed", { why: typeof read.data?.detail === "string" ? worded(read.data.detail) : read.status }));
       const scanned = { ...tab, title: read.data.title, company: read.data.company };
       const preview = await previewOf(scanned);
       if (!preview.ok) return answered(preview.status);
@@ -139,7 +142,7 @@ function noOffer(tab, key, detail, failure = "") {
       lamp(false);
     }
   });
-  show(h("div", { class: "block refusal" }, h("strong", {}, t("window.no_offer")), h("p", {}, detail), h("div", { class: "actions" }, scan)), failure && h("p", { class: "note" }, failure));
+  show(h("div", { class: "block refusal" }, h("strong", {}, t("window.no_offer")), h("p", {}, worded(detail)), h("div", { class: "actions" }, scan)), failure && h("p", { class: "note" }, failure));
 }
 
 async function pageOf(tabId) {
@@ -202,10 +205,10 @@ function form(tab, card, preview, key) {
 }
 
 // What applAI refuses, in one block that names the cause (and the earlier application); the detail is
-// a sentence applAI wrote, the quota's figures or the earlier application.
+// applAI's code or sentence, the quota's figures or the earlier application.
 function refusal(card, detail) {
   const link = h("a", { href: APPLAI, target: "_blank", rel: "noopener" }, t("window.see_applications"));
-  let title = t("window.cannot_fill"), body = [typeof detail === "string" ? detail : t("window.refused")];
+  let title = t("window.cannot_fill"), body = [typeof detail === "string" ? worded(detail) : t("window.refused")];
   if (detail?.duplicate) {
     title = t("window.already_sent");
     body = [t("window.duplicate", detail.duplicate), " ", link];

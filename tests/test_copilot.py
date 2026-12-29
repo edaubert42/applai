@@ -112,7 +112,7 @@ def test_a_page_with_no_company_answers_404_no_offer_in_french_and_creates_nothi
         again = copilot(client, html=html)
 
     assert (refused.status_code, again.status_code) == (404, 404)
-    assert "ni offre ni entreprise" in refused.json()["detail"]
+    assert [r.json()["detail"] for r in (refused, again)] == ["refused_no_offer"] * 2
     assert [_count(engine, model) for model in (Offer, Application, Label)] == [0, 0, 0]
 
 
@@ -219,7 +219,7 @@ def test_a_page_with_no_text_refuses_the_click_on_an_old_workflow_offer_and_acce
         retried = copilot(client)  # a retry on a readable page still works
 
     assert (refused.status_code, again.status_code) == (422, 422)
-    assert "n'a pas pu lire" in refused.json()["detail"]
+    assert [r.json()["detail"] for r in (refused, again)] == ["refused_unreadable"] * 2
     assert retried.status_code == 202
     assert (_count(engine, Application), _count(engine, Label)) == (1, 1)
     with Session(engine) as session:
@@ -249,10 +249,10 @@ def test_a_dropped_application_answers_409_with_its_date_and_nothing_moves(
         session.scalars(select(StateChange)).one().changed_at = datetime(2026, 11, 3, 9, 0)
 
     with _client(tmp_path, Chrome()) as client:
-        refused = copilot(client)
+        refused, again = copilot(client), copilot(client)
 
-    assert (refused.status_code, refused.json()["detail"]) == (
-        409, "Candidature abandonnée le 03/11/2026.")  # fmt: skip
+    assert [(r.status_code, r.json()["detail"]) for r in (refused, again)] == [
+        (409, "refused_dropped_on:2026-11-03")] * 2  # fmt: skip
     application = _application(engine, offer_id)
     assert (application.state, application.copilot_at) == ("dropped", None)
     assert [_count(engine, model) for model in (Offer, Application, Label)] == [1, 1, 0]
@@ -324,7 +324,7 @@ def test_a_click_keeps_the_language_an_application_taken_over_was_drafted_in(
         chosen = copilot(client, url=f"{URL}-2", language="en")
 
     assert (other.status_code, same.status_code, chosen.status_code) == (409, 202, 202)
-    assert "en français" in other.json()["detail"]
+    assert other.json()["detail"] == "refused_language_chosen:fr"
     application = _application(engine, drafted)
     assert (application.copilot_language, application.copilot_photo) == ("fr", "without")
     assert _application(engine, created).copilot_language == "en"

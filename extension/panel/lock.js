@@ -5,7 +5,7 @@
 // On copilot's panel, what stands above the overview: Take over while an agent works in the tab, then
 // that the send is the candidate's. It clicks nothing in the page and sends nothing (ADR 0003).
 import { lockedTabs, lockEntry } from "../background/send_lock.js";
-import { APPLAI, button, call, h, offerCard, problemList, statusPath, tags, unconfirmed } from "../popup.js";
+import { APPLAI, button, call, h, offerCard, problemList, statusPath, tags, unconfirmed, worded } from "../popup.js";
 import { lookup, t } from "../texts.js";
 
 const WAKE = "applai-wake"; // background.js's: the worker asks applAI for the locks at once
@@ -18,7 +18,7 @@ const STOPPED = { key: "lock.stopped", link: true };
 const OLD = { key: "lock.old", over: true };
 
 export const entryOf = async (tabId) => lockEntry((await lockedTabs(chrome, {}))[String(tabId)]);
-export const refusalOf = ({ data, status }) => (typeof data?.detail === "string" ? data.detail : t("lock.refused_status", { status }));
+export const refusalOf = ({ data, status }) => (typeof data?.detail === "string" ? worded(data.detail) : t("lock.refused_status", { status }));
 
 // The line for the tab, the first case that holds, null when the tab is copilot's. key: its sentence's
 // in the dictionaries; link: it names applAI; unlock: Take over, wherever applAI may take the tab (it
