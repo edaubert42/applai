@@ -315,6 +315,10 @@ JOBS = "https://jobs.example.org"
         (f"{JOBS}/careers?gh_jid=1", f"{JOBS}/careers?gh_jid=2", False),
         (f"{JOBS}/m%C3%A9tiers?ref=7", f"{JOBS}/m%C3%A9tiers", False),
         (f"{OFFER_URL}?source=mail", f"{JOBS}/pivoine/2?source=mail", False),
+        # One address, percent-encoded or not.
+        (f"{JOBS}/m%C3%A9tiers/1", f"{JOBS}/métiers/1", True),
+        (f"{JOBS}/métiers/1", f"{JOBS}/m%C3%A9tiers/1", True),
+        (f"{JOBS}/m%C3%A9tiers/1", f"{JOBS}/métiers/2", False),
     ],
 )
 def test_the_offers_own_page_is_told_from_its_neighbours_whatever_its_links_parameters(
@@ -323,6 +327,35 @@ def test_the_offers_own_page_is_told_from_its_neighbours_whatever_its_links_para
     web.hosts["jobs.example.org"] = [PUBLIC]
     web.pages[unquote(url.split("?")[0])] = PAGE
     application_id = _application(engine, LETTER_FIELD, offer_url=offer_url)
+
+    _draft(engine, application_id, OnTheWeb([found(fact(QUOTE, url))], DRAFT))
+
+    assert _stored(engine, application_id)[0] == ([] if own else [fact(QUOTE, url)])
+    outcome = f"refused: fact 1: {OWN_PAGE}" if own else "ok"
+    assert _runs(engine)[0] == ("company_reader", outcome)
+
+
+LEVER = "https://jobs.lever.co/pivoine/0a1b2c3d-1111-4222-8333-444455556666"
+
+
+@pytest.mark.parametrize(
+    ("form_url", "url", "own"),
+    [
+        (OFFER_URL, OFFER_URL, True),
+        (f"{OFFER_URL}?gh_src=ab12", f"{OFFER_URL}?utm_source=google", True),
+        (f"{LEVER}/apply", LEVER, True),  # the ATS shows the ad beside its form
+        (OFFER_URL, f"{JOBS}/pivoine/2", False),
+        (OFFER_URL, f"{SITE}/clients", False),
+        (None, OFFER_URL, False),  # not known yet: nothing tells the page is the ad
+    ],
+)
+def test_the_ad_on_the_company_s_site_is_the_offer_s_page_when_the_offer_comes_from_a_board(
+    engine: Engine, web: Web, form_url: str | None, url: str, own: bool
+):
+    web.hosts |= {"jobs.example.org": [PUBLIC], "jobs.lever.co": [PUBLIC]}
+    web.pages[url.split("?")[0]] = PAGE
+    linkedin = "https://www.linkedin.com/jobs/view/4000000001"
+    application_id = _application(engine, LETTER_FIELD, offer_url=linkedin, form_url=form_url)
 
     _draft(engine, application_id, OnTheWeb([found(fact(QUOTE, url))], DRAFT))
 

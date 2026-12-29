@@ -3,20 +3,22 @@ web for up to MAX_FACTS company facts that matter for the job (ADR 0026).
 
 It is sent the company's name and the offer's title and description, nothing of the candidate.
 Code reads each fact's page again and keeps the fact only when its quote is in the page's text
-(folded): the page is public, answers, asks no sign-in and is not the offer's own. The facts kept,
-maybe none, are stored on the application with when they were read; those dropped, with why, are
-the run's outcome. A failed run is in the trace and stores nothing, and Drafting goes on: the next
-first letter tries again. Every caller holds Drafting's lock on the application, so two runs never
-overlap. A backend with no run on the web (the demo's, ADR 0007) reads nothing.
+(folded): the page is public, answers, asks no sign-in and is not the offer's own, on its board or
+where its form is. The facts kept, maybe none, are stored on the application with when they were
+read; those dropped, with why, are the run's outcome. A failed run is in the trace and stores
+nothing, and Drafting goes on: the next first letter tries again. Every caller holds Drafting's
+lock on the application, so two runs never overlap. A backend with no run on the web (the demo's,
+ADR 0007) reads nothing.
 """
 
 import json
 import re
 import socket
 import time
+import urllib.parse
 from ipaddress import ip_address
 from typing import Any
-from urllib.parse import parse_qsl, unquote, urlencode, urlsplit, urlunsplit
+from urllib.parse import SplitResult, parse_qsl, unquote, urlencode, urlsplit, urlunsplit
 
 import httpx2
 from sqlalchemy import Engine, select
@@ -28,6 +30,7 @@ from applai.text import fold, has_words
 from applai.texts.cv_tailoring import REFUSED
 from applai.texts.draft.answer import COVER_LETTER
 from applai.trace import OK, RUNNING, utc_now
+from applai.watch.ats import ats_offer
 from applai.watch.details import USER_AGENT, page_answered
 from applai.watch.mail import without_tracking
 from applai.watch.match.offer import same_offer
@@ -137,7 +140,8 @@ def read_company(runner: AgentRunner, database: Engine, application_id: int) -> 
         if read or not runner.reaches_web or session.scalar(letter.limit(1)) is not None:
             return
         offer = session.get_one(Offer, application.offer_id)
-        offer_id, offer_url, spec = offer.id, offer.url, company_spec(offer)
+        offer_id, spec = offer.id, company_spec(offer)
+        own = [url for url in (offer.url, application.form_url) if url]  # its form shows the ad too
     try:
         result = runner.run_on_web(  # left running: a stop during the page reads interrupts it
             spec,
@@ -150,7 +154,7 @@ def read_company(runner: AgentRunner, database: Engine, application_id: int) -> 
         return
     kept, dropped = list[dict[str, str]](), list[str]()
     for n, fact in enumerate(result.output["facts"], 1):
-        if problem := _problem(fact, offer_url):
+        if problem := _problem(fact, own):
             dropped.append(f"fact {n}: {problem}")
         else:
             kept.append(fact)
@@ -161,11 +165,11 @@ def read_company(runner: AgentRunner, database: Engine, application_id: int) -> 
         run.outcome = f"{REFUSED}: " + "; ".join(dropped) if dropped else OK
 
 
-def _problem(fact: dict[str, str], offer_url: str) -> str | None:
+def _problem(fact: dict[str, str], own: list[str]) -> str | None:
     """Why code drops the fact, or None when its quote is in its page's text."""
     quote = fact["quote"].translate(_PLAIN)
     try:
-        text = html_text(_page(fact["url"], offer_url)).translate(_PLAIN)
+        text = html_text(_page(fact["url"], own)).translate(_PLAIN)
     except _Dropped as error:
         return str(error)
     except Exception as error:  # whatever a page does drops its fact, never fails Drafting
@@ -177,7 +181,7 @@ def _problem(fact: dict[str, str], offer_url: str) -> str | None:
 def _offers_own(url: str, offer_url: str) -> bool:
     """Whether url is the offer's page, whatever parameters either link holds: those that may name
     the offer count alone, and none does when its path ends with a number or an id."""
-    offer, page = urlsplit(without_tracking(offer_url, whole_query=False)), urlsplit(url)
+    offer, page = _parts(without_tracking(offer_url, whole_query=False)), _parts(url)
     asked = parse_qsl(page.query, keep_blank_values=True)
     naming = [
         pair
@@ -191,7 +195,15 @@ def _offers_own(url: str, offer_url: str) -> bool:
     )
 
 
-def _page(url: str, offer_url: str) -> str:
+def _parts(url: str) -> SplitResult:
+    """The parts of url, its path encoded one way, an ATS's form being its offer's page."""
+    parts = urlsplit(url)
+    if address := ats_offer(url):
+        parts = urlsplit(address[0])._replace(query=parts.query)
+    return parts._replace(path=urllib.parse.quote(unquote(parts.path)))
+
+
+def _page(url: str, own: list[str]) -> str:
     """The HTML at url, each redirect checked as url is. Raises _Dropped, or what the read did."""
     until = time.monotonic() + PAGE_TIMEOUT_S
     # No connection is kept: one opened under a site's name never serves another at its address.
@@ -201,7 +213,7 @@ def _page(url: str, offer_url: str) -> str:
         for redirects in range(MAX_ADDRESSES):
             if httpx2.URL(url).scheme not in ("http", "https"):
                 raise _Dropped("its address is not http(s)")
-            if _offers_own(url, offer_url):
+            if any(_offers_own(url, offer_url) for offer_url in own):
                 raise _Dropped("the offer's own page")
             if time.monotonic() > until:
                 raise _Dropped(TOO_LONG)
