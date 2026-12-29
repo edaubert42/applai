@@ -29,6 +29,7 @@ from applai.texts.draft.answer import (
     letter_closing,
     sentence_text,
 )
+from applai.texts.draft.company import company_facts
 from applai.texts.drafting import (
     drafts_open,
     gate_page,
@@ -125,16 +126,32 @@ def judge_warnings(judge_issues: list[dict[str, Any]] | None) -> list[str]:
             for issue in judge_issues]  # fmt: skip
 
 
-def answer_view(answer: DraftAnswer, profile: Profile, field_optional: bool = False) -> Answer:
-    """An answer as the candidate reads it: each sentence with the text of its facts, and the
-    judge's warnings. field_optional says its field is not required: only draft needs it, for a
-    missing answer; a decision's answer is never missing."""
-    facts = {fact.id: fact.text for fact in profile.facts}
-    sentences = [
-        Sentence(text=sentence_text(s["text"]),
-                 facts=[CitedFact(id=i, text=facts.get(i)) for i in s["facts"]])
-        for s in answer.sentences
-    ]  # fmt: skip
+def cited_sentences(
+    sentences: list[dict[str, Any]], profile: Profile, company: dict[str, dict[str, str]]
+) -> list[Sentence]:
+    """A text's sentences, each with the text of the facts it cites, the candidate's or the
+    company's (company: the application's, by id), and a company fact's page. One the profile or
+    the application no longer has keeps its id alone."""
+    known = {fact.id: CitedFact(id=fact.id, text=fact.text) for fact in profile.facts}
+    for i, fact in company.items():
+        known[i] = CitedFact(id=i, text=fact["text"], url=fact["url"])
+    return [
+        Sentence(
+            text=sentence_text(s["text"]),
+            facts=[known.get(i) or CitedFact(id=i, text=None) for i in s["facts"]],
+        )
+        for s in sentences
+    ]
+
+
+def answer_view(
+    session: Session, answer: DraftAnswer, profile: Profile, field_optional: bool = False
+) -> Answer:
+    """An answer as the candidate reads it: its sentences with the facts they cite
+    (cited_sentences), and the judge's warnings. field_optional says its field is not required:
+    only draft needs it, for a missing answer; a decision's answer is never missing."""
+    company = company_facts(session, answer.application_id)
+    sentences = cited_sentences(answer.sentences, profile, company)
     return Answer(id=answer.id, kind=answer.kind, field_index=answer.field_index,
                   label=answer.label, sentences=sentences, text=answer.text,
                   edited_text=answer.edited_text, status=AnswerStatus(answer.status),
@@ -153,7 +170,8 @@ def draft(session: Session, user_id: int, application_id: int, profile: Profile)
     offer = session.get_one(Offer, application.offer_id)
     rows, fields = gate_answers(session, application), application.form_fields or []
     answers = [
-        answer_view(answer, profile, optional(fields, answer.field_index)) for answer in rows
+        answer_view(session, answer, profile, optional(fields, answer.field_index))
+        for answer in rows
     ]
     shown = [(f["label"], f.get("page")) for f in application.fields_to_fill]  # added blocks too
     at = {read: index for index, read in application.read_at.items()}

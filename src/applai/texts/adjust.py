@@ -46,6 +46,7 @@ from applai.texts.draft.checks import (
     _check_structure,
     _run_id,
 )
+from applai.texts.draft.company import prompt_company_facts
 from applai.texts.draft.judge import judge_answers
 from applai.texts.draft.opening import flag_opening, prompt_openings
 
@@ -149,10 +150,11 @@ def redraft_passage(
         fields, index, kind = application.form_fields or [], answer.field_index, answer.kind
         before, old = (answer.text, answer.edited_text, answer.status), answer.sentences
         shown = answer.edited_text or answer.text
-        rules, edits, openings = (
+        rules, edits, openings, company = (
             prompt_writing_rules(session, application.user_id),
             prompt_edits(session, application.user_id),
             prompt_openings(session, application.id, kind == COVER_LETTER),
+            prompt_company_facts(session, application.id, kind == COVER_LETTER),
         )
         lang, ids = application.copilot_language, (offer.id, application.id)
     # each passage's start, text, new sentences and new words
@@ -165,7 +167,19 @@ def redraft_passage(
         if asked.instruction:
             rejected["instruction"] = asked.instruction
         spec = drafting_spec(
-            sent, fields, [index], None, profile, rejected, None, rules, edits, lang, None, openings
+            sent,
+            fields,
+            [index],
+            None,
+            profile,
+            rejected,
+            None,
+            rules,
+            edits,
+            lang,
+            None,
+            openings,
+            company,
         )
         spec = spec.model_copy(update={"system_prompt": spec.system_prompt + PASSAGE_PROMPT})
         try:
@@ -178,7 +192,7 @@ def redraft_passage(
         new, missing = d._sentences_or_missing(result.output["answers"][str(index)])
         if missing is not None:
             raise DraftingError(f"Drafting found no fact to write answer {aid}'s passage {n}.")
-        _check_citations(database, run_id, [new], profile)
+        _check_citations(database, run_id, [(kind, new)], profile)
         lead, tail = (
             passage[: len(passage) - len(passage.lstrip())],
             passage[len(passage.rstrip()) :],

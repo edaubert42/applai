@@ -400,23 +400,53 @@ function AnswerCard({
   );
 }
 
-/** The facts the answer's sentences cite, each once, with its ID and its text. */
+/**
+ * The facts the answer's sentences cite, each once, with its ID and its text: the company's, each
+ * with a link to its page, in view for the candidate to check, then the candidate's own, folded.
+ */
 function Facts({ sentences }: { sentences: Answer["sentences"] }) {
   const { t } = useSettings();
   const facts = new Map<string, CitedFact>();
   for (const sentence of sentences) for (const fact of sentence.facts) facts.set(fact.id, fact);
-  if (facts.size === 0) return null;
+  const company = [...facts.values()].filter((fact) => fact.id.startsWith("C"));
+  const own = [...facts.values()].filter((fact) => !fact.id.startsWith("C"));
   return (
-    <details className="text-sm">
-      <summary className="cursor-pointer text-muted">{t("correct.facts")}</summary>
-      <ul className="mt-2 space-y-1">
-        {[...facts.values()].map((fact) => (
-          <li key={fact.id} className="flex gap-2">
-            <strong>{fact.id}</strong>
-            <span className="[overflow-wrap:anywhere]">{fact.text ?? t("correct.fact_missing")}</span>
-          </li>
-        ))}
-      </ul>
-    </details>
+    <>
+      {company.length > 0 && (
+        <section aria-label={t("correct.company_facts")} className="text-sm">
+          <h4 className="text-muted">{t("correct.company_facts")}</h4>
+          <FactList facts={company} missing={t("correct.company_fact_missing")} />
+        </section>
+      )}
+      {own.length > 0 && (
+        <details className="text-sm">
+          <summary className="cursor-pointer text-muted">{t("correct.facts")}</summary>
+          <FactList facts={own} missing={t("correct.fact_missing")} />
+        </details>
+      )}
+    </>
+  );
+}
+
+function FactList({ facts, missing }: { facts: CitedFact[]; missing: string }) {
+  return (
+    <ul className="mt-2 space-y-1">
+      {facts.map((fact) => (
+        <li key={fact.id} className="flex gap-2">
+          <strong>{fact.id}</strong>
+          <span className="[overflow-wrap:anywhere]">
+            {fact.text ?? missing}
+            {fact.url && (
+              <>
+                {" "}
+                <a href={fact.url} target="_blank" rel="noreferrer" className="text-link underline hover:opacity-80">
+                  {fact.url}
+                </a>
+              </>
+            )}
+          </span>
+        </li>
+      ))}
+    </ul>
   );
 }

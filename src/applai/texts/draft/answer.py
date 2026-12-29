@@ -84,7 +84,8 @@ _NEGATIONS = re.compile(rf"\b(?:{_NEGATION}|\w+n t)\b")
 # A bracket, a colon or the dot of « Min. » can sit between a bound and its number: no cut.
 _CLAUSE_END = re.compile(r"[,;\n]|(?<!\bmin)(?<!\bmax)[.!?](?=\s|$)", re.IGNORECASE)
 _THOUSANDS = re.compile(r"(?<=\d)[,.](?=\d{3}\b)")  # « 1,000 » reads 1000
-_CITED_IDS = re.compile(r"\s*[(\[]?#F\d+(?:[,;\s]+#?F\d+)*[)\]]?")
+# A fact's id, or a company fact's: that one with its #, as « C1 » alone is a level of English.
+_CITED_IDS = re.compile(r"\s*[(\[]?#[FC]\d+(?:[,;\s]+(?:#?F|#C)\d+)*[)\]]?")
 
 
 def letter_problem(

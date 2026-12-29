@@ -23,6 +23,7 @@ from applai.orchestrator import Actor, ApplicationState, move
 from applai.profile import Profile
 from applai.texts.correct import check_answers, judge_warnings
 from applai.texts.draft.answer import AnswerStatus
+from applai.texts.draft.opening import OPENING_FROM_OFFER
 
 _CHECKABLE = (AnswerStatus.PENDING, AnswerStatus.ACCEPTED, AnswerStatus.EDITED)
 
@@ -40,7 +41,8 @@ def _problem(
     answers = list(session.scalars(query))
     if any(answer.status not in _CHECKABLE for answer in answers):  # missing, rejected, cleared
         return "answer_missing"
-    if any(judge_warnings(answer.judge_issues) for answer in answers):
+    warnings = {warning for answer in answers for warning in judge_warnings(answer.judge_issues)}
+    if warnings - {f"judge_answer:{OPENING_FROM_OFFER}"}:  # nothing to correct in that letter
         return "judge_warning"
     if profile.cv_sources is not None and application.cv_photo not in ("with", "without"):
         return "cv_photo"  # a fixed CV, with no CV sources, has no photo to decide

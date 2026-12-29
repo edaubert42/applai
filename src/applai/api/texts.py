@@ -225,7 +225,7 @@ def decide_answer(
     try:
         with session.begin():
             answer = correct.decide(session, LOCAL_USER_ID, application_id, answer_id, body)
-            decided = correct.answer_view(answer, profile)
+            decided = correct.answer_view(session, answer, profile)
     except NotFound:
         raise HTTPException(404, "no such answer") from None
     except GateRefused as error:
@@ -238,7 +238,7 @@ def decide_answer(
         )
     except (AgentError, DraftingError) as error:  # these messages hold no candidate data
         raise HTTPException(502, str(error)) from None
-    return correct.answer_view(answer, profile)
+    return correct.answer_view(session, answer, profile)
 
 
 @router.post("/applications/{application_id}/draft/{answer_id}/short")
@@ -274,7 +274,7 @@ def short_cover_letter(
         updated = redraft_short_letter(watch.runner, request.app.state.engine, answer_id, profile)
     except (AgentError, DraftingError) as error:  # these messages hold no candidate data
         raise HTTPException(502, str(error)) from None
-    return correct.answer_view(updated, profile)
+    return correct.answer_view(session, updated, profile)
 
 
 @router.post("/applications/{application_id}/draft/{answer_id}/formal")
@@ -291,7 +291,7 @@ def set_letter_formal(
         with session.begin():
             answer = correct.set_formal(session, LOCAL_USER_ID, application_id, answer_id,
                                         body.formal)  # fmt: skip
-            return correct.answer_view(answer, profile)
+            return correct.answer_view(session, answer, profile)
     except NotFound:
         raise HTTPException(404, "no such answer") from None
     except GateRefused as error:

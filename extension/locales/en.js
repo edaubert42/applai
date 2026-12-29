@@ -65,6 +65,8 @@ export default {
   "message.judge_answer.short_value": "a short field expects a value, not a sentence.",
   "message.judge_answer.company_not_named": "the letter or message does not name the company.",
   "message.judge_answer.opening_reused": "the letter opens like another of your letters.",
+  "message.judge_answer.opening_without_company_fact": "the opening cites none of the facts found about the company.",
+  "message.judge_answer.opening_from_offer": "nothing solid was found about the company: the opening relies on the offer alone and is weaker.",
   "unconfirmed.title": "Send not confirmed",
   "unconfirmed.message": "applAI did not see the confirmation of the send.",
   "unconfirmed.not_read": "Your corrections were not read.",

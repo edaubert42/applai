@@ -123,10 +123,14 @@ describe("the Correct screen", () => {
   });
 
   it.each([
-    ["fr", "À vérifier : la lettre commence comme une autre de vos lettres."],
-    ["en", "To check: the letter opens like another of your letters."],
-  ] as const)("says in %s that a letter opens like another, and still lets the candidate accept it", async (language, said) => {
-    const letter = { ...second, warnings: ["judge_answer:opening_reused"] };
+    ["fr", "opening_reused", "À vérifier : la lettre commence comme une autre de vos lettres."],
+    ["en", "opening_reused", "To check: the letter opens like another of your letters."],
+    ["fr", "opening_without_company_fact", "À vérifier : l’ouverture ne cite aucun des faits trouvés sur l’entreprise."],
+    ["en", "opening_without_company_fact", "To check: the opening cites none of the facts found about the company."],
+    ["fr", "opening_from_offer", "À vérifier : rien de solide trouvé sur l’entreprise : l’ouverture part de l’offre seule, elle est plus faible."],
+    ["en", "opening_from_offer", "To check: nothing solid was found about the company: the opening relies on the offer alone and is weaker."],
+  ] as const)("says in %s what is wrong with a letter's opening (%s), and still lets the candidate accept it", async (language, code, said) => {
+    const letter = { ...second, warnings: [`judge_answer:${code}`] };
     const { words } = await openCorrect({}, language, aDraft([letter]));
 
     const shown = answerNamed("Lettre de motivation");
@@ -148,6 +152,34 @@ describe("the Correct screen", () => {
     expect(question.queryByText(words["correct.facts"])).toBeNull();
     expect(question.getByRole("button", { name: words["correct.edit"] })).toBeTruthy();
     expect(answerNamed("Lettre de motivation").queryByText(words["correct.base_answer"])).toBeNull();
+  });
+
+  it.each([
+    ["fr", "Faits sur l’entreprise", "Ce fait sur l’entreprise n’est plus enregistré."],
+    ["en", "Company facts", "This company fact is no longer stored."],
+  ] as const)("lists in %s each company fact a letter cites once, with its page in a new tab, and one no longer stored as missing", async (language, title, missing) => {
+    const own = { id: "F9", text: "Quai de Brindille visité en 2025.", url: null };
+    const page = "https://brindille.example.org/quais";
+    const cited = { id: "C1", text: "Brindille a automatisé trois quais.", url: page };
+    const gone = { id: "C2", text: null, url: null };
+    const letter = {
+      ...second,
+      sentences: [{ text: "Vos quais automatisés.", facts: [cited, own] }, { text: "Encore.", facts: [cited, gone] }],
+    };
+    const { words } = await openCorrect({}, language, aDraft([anAnswer(), letter]));
+
+    const card = answerNamed("Lettre de motivation");
+    const company = within(card.getByRole("region", { name: title }));
+    expect(company.getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+      `C1${cited.text} ${page}`,
+      `C2${missing}`,
+    ]);
+    const link = company.getByRole("link", { name: page });
+    expect([link.getAttribute("href"), link.getAttribute("target")]).toEqual([page, "_blank"]);
+    expect(link.closest("details")).toBeNull(); // read without a click
+    const facts = card.getByText(words["correct.facts"]).closest("details") as HTMLElement;
+    expect(within(facts).getAllByRole("listitem").map((item) => item.textContent)).toEqual([`F9${own.text}`]);
+    expect(answerNamed("Pourquoi ce poste ?").queryByRole("region", { name: title })).toBeNull();
   });
 
   it("tells the candidate when the draft could not be loaded", async () => {

@@ -74,7 +74,7 @@ def test_the_draft_shows_each_answer_with_its_sentences_facts_and_status(
     assert (first["id"], first["label"], first["text"], first["status"]) == (
         why, WHY, SIX_YEARS, "pending",
     )  # fmt: skip
-    assert first["sentences"] == [{"text": SIX_YEARS, "facts": [{"id": "F1", "text": F1}]}]
+    assert first["sentences"] == [{"text": SIX_YEARS, "facts": [{"id": "F1", "text": F1, "url": None}]}]
     assert first["edited_text"] is None
     assert client.get("/api/applications/999/draft").status_code == 404
 

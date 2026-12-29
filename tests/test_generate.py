@@ -112,7 +112,8 @@ def test_a_letter_is_stored_citing_validated_facts_with_the_judges_warnings_and_
     assert (letter["kind"], letter["status"]) == ("cover_letter", "pending")
     assert letter["text"].startswith(f"Dear Hiring Team,\n\n{F1}")
     assert [fact["id"] for s in letter["sentences"] for fact in s["facts"]] == ["F1"] * 3
-    assert letter["warnings"] == [f"judge_sentence:3 — {UNSUPPORTED}"]
+    weaker = "judge_answer:opening_from_offer"  # no company fact stored
+    assert letter["warnings"] == [f"judge_sentence:3 — {UNSUPPORTED}", weaker]
     [sent] = _drafting_specs(backend)
     assert (sent["language"], sent["questions"]) == ("en", [])
     assert sent["writing_rules"] == [{"passage": "", "text": "Sois bref."}]

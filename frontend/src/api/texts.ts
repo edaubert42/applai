@@ -11,7 +11,8 @@ export type AnswerStatus = "pending" | "accepted" | "edited" | "rejected" | "mis
 
 export interface CitedFact {
   id: string;
-  text: string | null; // null: no longer in the profile
+  text: string | null; // null: no longer in the profile, or a company fact (C1) no longer stored
+  url?: string | null; // a company fact's page
 }
 
 export interface Answer {
