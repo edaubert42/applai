@@ -5,7 +5,7 @@ import json
 import re
 import shutil
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from copilot_choice_pages import FIELDS, PAGE, URL, application_of, copilot_application
@@ -16,25 +16,33 @@ from pivoine_filling import IDENTITY, filling_client
 from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 
+from applai.agents import AgentRunner
 from applai.app import create_app
 from applai.apply import copilot as copilot_apply
 from applai.form.fill_queue import FORM_FILLER
 from applai.models import Application, Label, Offer
 
 ROOT = Path(__file__).parents[1]
-MODULES = [ROOT / "src" / "applai" / name for name in (
-    "apply/copilot_take_over.py", "apply/copilot.py", "apply/by_hand.py",
-    "apply/copilot_send.py", "api/apply.py")]  # fmt: skip
+MODULES = [
+    ROOT / "src" / "applai" / f"{name}.py"
+    for name in (
+        "apply/copilot_take_over",
+        "apply/copilot",
+        "apply/by_hand",
+        "apply/copilot_send",
+        "api/apply",
+    )
+]
 EXTENSION_LOCALES = ROOT / "extension" / "locales"
 WEB_LOCALES = ROOT / "frontend" / "src" / "locales"
 WEB_CODES = ("refused_tab_closed", "refused_by_hand")  # a resume's refusal, on the board
 CODE = r"[\"'](refused_[a-z_]+(?::[a-z]+)?)"
-CODES = {
-    "sent", "by_company", "dropped", "validated", "elsewhere", "still_working", "tab_lost",
-    "tab_gone", "other_tab", "no_offer", "unreadable", "tab_closed", "language_chosen:fr",
-    "language_chosen:en", "no_cv:fr", "no_cv:en", "dropped_on", "by_hand", "not_copilot",
-    "demo", "watch_off", "added_meanwhile", "filling",
-}  # fmt: skip
+CODES = (
+    {"sent", "by_company", "dropped", "validated", "elsewhere", "still_working"}  # Take over's
+    | {"tab_lost", "tab_gone", "other_tab", "tab_closed", "by_hand", "not_copilot"}
+    | {"no_offer", "unreadable", "dropped_on", "demo", "watch_off", "added_meanwhile", "filling"}
+    | {"language_chosen:fr", "language_chosen:en", "no_cv:fr", "no_cv:en"}
+)
 
 
 def _codes(modules: list[Path]) -> set[str]:
@@ -49,8 +57,8 @@ def _missing(modules: list[Path], extension: Path, web: Path) -> list[str]:
         words = json.loads(script.removeprefix("export default ").rstrip().removesuffix(";"))
         page = json.loads((web / f"{language}.json").read_text(encoding="utf-8"))
         for name, codes, keys in (("extension", _codes(modules), words), ("web", WEB_CODES, page)):
-            missing += [f"{name}/{language}: {code}" for code in sorted(codes)
-                        if f"message.{code.replace(':', '.')}" not in keys]  # fmt: skip
+            unsaid = [c for c in sorted(codes) if f"message.{c.replace(':', '.')}" not in keys]
+            missing += [f"{name}/{language}: {code}" for code in unsaid]
     return missing
 
 
@@ -81,9 +89,9 @@ def test_a_code_removed_from_one_dictionary_is_named(
 
 
 def _nothing_but(engine: Engine) -> tuple[int, ...]:
+    counts = [select(func.count()).select_from(model) for model in (Offer, Application, Label)]
     with Session(engine) as session:
-        return tuple(session.scalar(select(func.count()).select_from(model)) or 0
-                     for model in (Offer, Application, Label))  # fmt: skip
+        return tuple(session.scalar(count) or 0 for count in counts)
 
 
 def _read(client: TestClient) -> Any:
@@ -165,7 +173,7 @@ def test_a_fill_again_click_while_the_application_is_filled_is_refused_with_its_
         session.get_one(Application, application_id).fill_error = "timeout"
 
     with filling_client(data_dir) as client:
-        runner = client.app.state.watch.runner  # type: ignore[attr-defined]
+        runner = cast(AgentRunner, cast(Any, client.app).state.watch.runner)
         with runner.lock(FORM_FILLER, application_id=application_id):
             answers = _answers(copilot(client, url=URL), copilot(client, url=URL))
 

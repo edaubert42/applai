@@ -2,7 +2,6 @@
 // the extension's window and side panel word each in the language shown, on Northwind.
 import { afterEach, expect, test, vi } from "vitest";
 
-// @ts-expect-error panel.js has no .d.ts, as code_fill.js
 import { openPanel } from "../../extension/panel.js";
 import { openWindow, type Reply, settle, setup, STATUS } from "./tests/extension-panel-fakes";
 

@@ -251,7 +251,7 @@ def test_copilot_tab_closed_during_capture_and_fill_stops_refuses_retries_and_re
         3, 409, 409, 409)  # fmt: skip
     assert (reopen_cap.status_code, second_cap.status_code, refill.status_code) == (202, 202, 409)
     assert (r_fill.status_code, busy_fill.status_code, reopen_fill.status_code) == (409, 409, 202)
-    assert all("Remplir" in r.json()["detail"] for r in (r_cap, res_cap, r_fill, refill))
-    assert "Remplir avec applAI" in r_cap.json()["detail"]
+    refused = [r.json()["detail"] for r in (r_cap, res_cap, r_fill, refill)]
+    assert refused == ["refused_tab_closed"] * 4
     assert [json.loads(s.input)["tab_id"] for s in runs_in_tab(backend)] == [TAB, TAB2, TAB2, TAB3]
     assert got().state == "filled"

@@ -46,9 +46,7 @@ from applai.watch import notion
 from applai.watch.scan import Watch
 
 router = APIRouter(prefix="/api")
-
-# The codes the extension words (extension/locales) for the start and the scan of a page.
-DEMO, WATCH_OFF = "refused_demo", "refused_watch_off"
+DEMO, WATCH_OFF = "refused_demo", "refused_watch_off"  # codes the extension words
 ADDED_MEANWHILE, FILLING = "refused_added_meanwhile", "refused_filling"
 
 
