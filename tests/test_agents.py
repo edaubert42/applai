@@ -407,7 +407,9 @@ def test_an_agent_on_the_web_gets_web_search_and_web_fetch_alone_and_is_traced(
     engine = open_database(tmp_path)
     ids = {"offer_id": _offer(engine), "application_id": _application(engine)}
 
-    result = _runner(cli).run_on_web(SPEC, database=engine, **ids)
+    result = _runner(cli).run_on_web(
+        SPEC, database=engine, offer_id=ids["offer_id"], application_id=ids["application_id"]
+    )
 
     [call] = cli.calls()
     argv: list[str] = call["argv"]
@@ -432,7 +434,9 @@ def test_an_agent_on_the_web_waits_up_to_180_s_and_a_longer_run_is_a_traced_time
     runner = AgentRunner(ClaudeCLI(str(cli.executable), web_timeout_s=0.5))
 
     with pytest.raises(AgentError) as caught:
-        runner.run_on_web(SPEC, database=engine, **ids)
+        runner.run_on_web(
+            SPEC, database=engine, offer_id=ids["offer_id"], application_id=ids["application_id"]
+        )
 
     [run] = trace(engine, ids["offer_id"]).runs
     engine.dispose()

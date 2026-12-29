@@ -130,6 +130,7 @@ def _answers(answer: httpx2.Response | Exception) -> Callable[[Web], None]:
 def _redirects(to: str, page: str = PAGE) -> Callable[[Web], None]:
     def script(web: Web) -> None:
         web.hosts |= {"intranet.example.org": ["10.0.0.8"], "jobs.example.org": [PUBLIC]}
+        web.hosts["auth.example.org"] = [PUBLIC]
         web.pages[to if "://" in to else f"{SITE}{to}"] = page
         web.pages[f"{SITE}/clients"] = httpx2.Response(302, headers={"location": to})
 
@@ -187,6 +188,12 @@ OWN_PAGE = "the offer's own page"
         (_redirects("http://intranet.example.org/"), CLIENTS, QUOTE, PRIVATE),
         (_nothing, OFFER_URL, QUOTE, OWN_PAGE),
         (_redirects(OFFER_URL), CLIENTS, QUOTE, OWN_PAGE),
+        (_nothing, f"{OFFER_URL}?utm_source=alerte", QUOTE, OWN_PAGE),
+        (_nothing, f"{OFFER_URL}?src=board#apply", QUOTE, OWN_PAGE),
+        (_redirects(f"{OFFER_URL}?ref=clients"), CLIENTS, QUOTE, OWN_PAGE),
+        (_redirects("/users/sign_in"), CLIENTS, QUOTE, SIGN_IN),
+        (_redirects("/Account/Login.aspx"), CLIENTS, QUOTE, SIGN_IN),
+        (_redirects("https://auth.example.org/"), CLIENTS, QUOTE, SIGN_IN),
     ],
 )
 def test_a_fact_code_cannot_find_on_a_public_page_is_dropped_and_the_trace_says_why(
@@ -271,6 +278,40 @@ def test_a_run_cut_short_by_a_stop_reads_as_not_read_yet_and_the_retry_reads(
         with Session(engine) as session:
             error = session.get_one(Application, application_id).draft_error
         assert (error, _stored(engine, application_id)[1]) == ("interrupted_drafting", None)
+        assert client.post(f"/api/applications/{application_id}/draft").status_code == 202
+
+    facts, _, state = _stored(engine, application_id)
+    assert (facts, state) == ([fact(QUOTE)], "drafted")
+
+
+@pytest.mark.parametrize(
+    "path", ["/blog/la-connexion-des-bibliotheques", "/blog/sso-en-mediatheque", "/auth-forte/cas"]
+)
+def test_an_article_reached_by_a_redirect_is_no_sign_in_page(engine: Engine, web: Web, path: str):
+    _redirects(path)(web)
+    application_id = _application(engine, LETTER_FIELD)
+
+    _draft(engine, application_id, OnTheWeb([FOUND], DRAFT))
+
+    assert _stored(engine, application_id)[0] == [fact(QUOTE)]
+
+
+class Stop(BaseException):
+    """applAI stops: nothing catches it."""
+
+
+def test_a_stop_while_code_reads_the_pages_is_retried(engine: Engine, data_dir: Path, web: Web):
+    web.pages[f"{SITE}/clients"] = Stop()
+    application_id = _application(engine, LETTER_FIELD)
+    with pytest.raises(Stop):
+        _draft(engine, application_id, OnTheWeb([FOUND]))
+
+    web.pages[f"{SITE}/clients"] = PAGE
+    with client_with(data_dir, OnTheWeb([FOUND], DRAFT)) as client:
+        with Session(engine) as session:
+            error = session.get_one(Application, application_id).draft_error
+        assert (error, _stored(engine, application_id)[1]) == ("interrupted_drafting", None)
+        assert _runs(engine) == [("company_reader", "interrupted")]
         assert client.post(f"/api/applications/{application_id}/draft").status_code == 202
 
     facts, _, state = _stored(engine, application_id)

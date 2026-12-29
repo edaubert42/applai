@@ -15,7 +15,7 @@ PUBLIC = "93.184.215.14"
 SITE = "https://www.pivoine.example.org"
 READ = Usage(model="claude-sonnet-5-6", duration_ms=47_000, cost_usd=0.09)
 
-type Answer = httpx2.Response | Exception | str  # a str: the HTML of a page that answers 200
+type Answer = httpx2.Response | BaseException | str  # a str: the HTML of a page that answers 200
 
 
 class Web:
@@ -33,7 +33,7 @@ class Web:
             web.asked.append(url)
             web.reached.append((request.url.host, request.extensions.get("sni_hostname")))
             page = web.pages.get(url, httpx2.Response(404))
-            if isinstance(page, Exception):
+            if isinstance(page, BaseException):
                 raise page
             return httpx2.Response(200, html=page) if isinstance(page, str) else page
 

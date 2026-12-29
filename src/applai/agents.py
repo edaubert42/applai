@@ -261,15 +261,22 @@ class AgentRunner:
         return isinstance(self.backend, WebBackend)
 
     def run_on_web(
-        self, spec: AgentSpec, *, database: Engine, offer_id: int, application_id: int
+        self,
+        spec: AgentSpec,
+        *,
+        database: Engine,
+        offer_id: int,
+        application_id: int,
+        succeeded: str = OK,
     ) -> AgentResult:
         """Run the agent with WebSearch and WebFetch alone (ADR 0026), recorded as run_agent
-        records it, on a backend that reaches the web."""
+        records it, on a backend that reaches the web. succeeded is the outcome of a run that
+        succeeds: RUNNING when the caller gives it its own once it has checked what it found."""
         backend = self.backend
         if not isinstance(backend, WebBackend):
             raise TypeError(f"the backend runs no agent on the web: {spec.name}")
         call = partial(backend.run_on_web, spec)
-        return self._traced(spec, call, database, offer_id, application_id)
+        return self._traced(spec, call, database, offer_id, application_id, succeeded)
 
     def _traced(
         self,
@@ -278,6 +285,7 @@ class AgentRunner:
         database: Engine | None,
         offer_id: int | None,
         application_id: int | None,
+        succeeded: str = OK,
     ) -> AgentResult:
         if (database is None) != (offer_id is None):
             raise ValueError("run_agent takes the database and offer_id together, or neither")
@@ -333,7 +341,7 @@ class AgentRunner:
                 input_tokens=usage.input_tokens,
                 output_tokens=usage.output_tokens,
                 cost_usd=usage.cost_usd,
-                outcome=OK,
+                outcome=succeeded,
             ),
         )
         return result.model_copy(update={"run_id": run_id})

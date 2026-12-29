@@ -261,7 +261,7 @@ def read_alerts(engine: Engine, mailbox: Mailbox, user_id: int = LOCAL_USER_ID) 
                     continue
                 # The path names the offer in an alert's own links; where a redirect leads, the
                 # site is not known, and its query may be what names the offer.
-                url = _without_tracking(link, whole_query=source not in REDIRECTED)
+                url = without_tracking(link, whole_query=source not in REDIRECTED)
                 keys = offer_keys(url, offer.company, offer.title)
                 if not keys & known:
                     known |= keys
@@ -326,7 +326,7 @@ def _out_of_consent(link: str) -> str:
     return link
 
 
-def _without_tracking(link: str, whole_query: bool) -> str:
+def without_tracking(link: str, whole_query: bool) -> str:
     """The link without its fragment and its tracking: the whole query, or only the parameters
     that follow the click."""
     url = urlsplit(link)

@@ -16,6 +16,7 @@ import socket
 import time
 from ipaddress import ip_address
 from typing import Any
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 import httpx2
 from sqlalchemy import Engine, select
@@ -26,8 +27,9 @@ from applai.models import AgentRun, Application, DraftAnswer, Offer
 from applai.text import fold, has_words
 from applai.texts.cv_tailoring import REFUSED
 from applai.texts.draft.answer import COVER_LETTER
-from applai.trace import utc_now
+from applai.trace import OK, RUNNING, utc_now
 from applai.watch.details import USER_AGENT, page_answered
+from applai.watch.mail import without_tracking
 from applai.watch.match.offer import same_offer
 from applai.watch.page.content import html_text, read_page
 
@@ -40,7 +42,10 @@ PAGE_TIMEOUT_S = 20.0  # for each wait on a page, and for its whole text
 MAX_PAGE_BYTES = 5_000_000
 MAX_ADDRESSES = 6  # a page's own and those it redirects to
 TOO_LONG = "its page is too large or too slow"
-_SIGN_IN = re.compile(r"\b(?:log[-_]?in|sign[-_]?in|sso|auth|oauth2?|authwall|connexion)\b", re.I)
+_SIGN_IN = re.compile(  # a whole host label or path segment, never a word of an article's address
+    r"(?://|/)(?:log[-_]?in|sign[-_]?in|sso|auth|oauth2?|authwall|connexion)(?:\.\w+)?(?=[./]|$)",
+    re.I,
+)
 # fold drops these where it makes a space of their ASCII form: a page's and a quote's may differ.
 _PLAIN = str.maketrans(
     {"\N{RIGHT SINGLE QUOTATION MARK}": "'", "\N{EN DASH}": "-", "\N{EM DASH}": "-"}
@@ -131,9 +136,10 @@ def read_company(runner: AgentRunner, database: Engine, application_id: int) -> 
         offer = session.get_one(Offer, application.offer_id)
         offer_id, offer_url, spec = offer.id, offer.url, company_spec(offer)
     try:
-        result = runner.run_on_web(
-            spec, database=database, offer_id=offer_id, application_id=application_id
-        )
+        result = runner.run_on_web(  # left running: a stop during the page reads interrupts it
+            spec, database=database, offer_id=offer_id, application_id=application_id,
+            succeeded=RUNNING,
+        )  # fmt: skip
     except Exception:  # in the trace, whatever it is: it never fails Drafting
         return
     kept, dropped = list[dict[str, str]](), list[str]()
@@ -145,9 +151,8 @@ def read_company(runner: AgentRunner, database: Engine, application_id: int) -> 
     with Session(database) as session, session.begin():
         application = session.get_one(Application, application_id)
         application.company_facts, application.company_facts_at = kept, utc_now()
-        if dropped:
-            run = session.get_one(AgentRun, result.run_id)
-            run.outcome = f"{REFUSED}: " + "; ".join(dropped)
+        run = session.get_one(AgentRun, result.run_id)
+        run.outcome = f"{REFUSED}: " + "; ".join(dropped) if dropped else OK
 
 
 def _problem(fact: dict[str, str], offer_url: str) -> str | None:
@@ -163,6 +168,14 @@ def _problem(fact: dict[str, str], offer_url: str) -> str | None:
     return None if proves else "its quote is not on its page"
 
 
+def _offers_own(url: str, offer_url: str) -> bool:
+    """Whether url is the offer's page, whatever parameters a link added to it."""
+    offer_url = without_tracking(offer_url, whole_query=False)
+    page, named = urlsplit(url), parse_qsl(urlsplit(offer_url).query, keep_blank_values=True)
+    query = [pair for pair in parse_qsl(page.query, keep_blank_values=True) if pair in named]
+    return same_offer(urlunsplit(page._replace(query=urlencode(query))), offer_url)
+
+
 def _page(url: str, offer_url: str) -> str:
     """The HTML at url, each redirect checked as url is. Raises _Dropped, or what the read did."""
     until = time.monotonic() + PAGE_TIMEOUT_S
@@ -173,7 +186,7 @@ def _page(url: str, offer_url: str) -> str:
         for redirects in range(MAX_ADDRESSES):
             if httpx2.URL(url).scheme not in ("http", "https"):
                 raise _Dropped("its address is not http(s)")
-            if same_offer(url, offer_url):
+            if _offers_own(url, offer_url):
                 raise _Dropped("the offer's own page")
             if time.monotonic() > until:
                 raise _Dropped(TOO_LONG)
