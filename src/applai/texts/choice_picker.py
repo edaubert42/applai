@@ -8,8 +8,8 @@ options as read, given what the form_filler's picking gets (choosing): the offer
 (offer_known), the candidate's city, targets, base answers (the profile's, and the answers given
 in Review to the same questions, applai.form.choice_answers) and facts, and their employers, with
 whether the offer's company is one, as code compares names. Each pick names what it rests on, or
-is blank: its schema lists each field's options and what it was sent, and any other fails the
-plan (fill_error), which stores nothing. Each pick is a "choose" action of the plan, and every
+is blank: its schema lists each field's options (picks) and what it was sent, and any other fails
+the plan (fill_error), which stores nothing. Each pick is a "choose" action of the plan, and every
 one, blank included, is stored in fill_choices with the text it rests on, as the form_filler
 stores its own. A required choice left blank is asked in Review (applai.form.choice_answers),
 never picked by the form_filler on code's first fill (applai.form.fill_queue.choices_left);
@@ -192,7 +192,11 @@ def json_object(properties: dict[str, Any]) -> dict[str, Any]:
 
 
 def picks(field: dict[str, Any]) -> dict[str, Any]:
-    """The schema of a field's choice: none, or its own options, one unless a checkbox."""
+    """The schema of a field's choice: none, or its own options, one unless a checkbox. An option
+    the list writes twice is no pick: nothing tells its two rows apart."""
+    once = [option for option in field["options"] if field["options"].count(option) == 1]
+    if not once:
+        return {"enum": [None]}  # the CLI refuses an empty enum, as one with an item twice
     one = {} if field["type"] == "checkbox" else {"maxItems": 1}
-    return {"type": ["array", "null"], "items": {"enum": field["options"]}, "uniqueItems": True,
+    return {"type": ["array", "null"], "items": {"enum": once}, "uniqueItems": True,
             **one}  # fmt: skip
