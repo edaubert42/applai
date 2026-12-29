@@ -1,4 +1,4 @@
-{
+export default {
   "menu.write_answer": "applAI: draft the answer",
   "frame.in_use": "applAI is using this tab",
   "frame.copilot": "applAI is filling this tab · Wait until it is done to edit",
@@ -298,4 +298,4 @@
   "window.own_cv": "applAI's CV",
   "window.cv_kept": "CV not attached: the site keeps its own",
   "window.view": "View"
-}
+};

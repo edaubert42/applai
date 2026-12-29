@@ -3,8 +3,8 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
-import en from "../../extension/locales/en.json";
-import fr from "../../extension/locales/fr.json";
+import en from "../../extension/locales/en.js";
+import fr from "../../extension/locales/fr.js";
 
 const ROOT = resolve(__dirname, "../../extension");
 // Not converted yet: each slice of #1462 removes its own.
@@ -56,13 +56,13 @@ function pageTexts(source: string): string[] {
 
 function problems(french: Dictionary, english: Dictionary, sources: Record<string, string>): string[] {
   const found: string[] = [];
-  const dictionaries = [["fr.json", french, english], ["en.json", english, french]] as const;
+  const dictionaries = [["fr.js", french, english], ["en.js", english, french]] as const;
   for (const [name, mine, other] of dictionaries) {
     for (const key of Object.keys(other)) if (!Object.hasOwn(mine, key)) found.push(`${name}: missing key ${key}`);
   }
   for (const [key, text] of Object.entries(french)) {
     if (Object.hasOwn(english, key) && placeholders(text) !== placeholders(english[key] ?? "")) {
-      found.push(`${key}: its placeholders differ between fr.json and en.json`);
+      found.push(`${key}: its placeholders differ between fr.js and en.js`);
     }
   }
   for (const [name, source] of Object.entries(sources)) {
@@ -86,7 +86,7 @@ function problems(french: Dictionary, english: Dictionary, sources: Record<strin
 
 const sources = Object.fromEntries(
   (readdirSync(ROOT, { recursive: true }) as string[])
-    .filter((name) => /\.(js|html)$/.test(name) && !name.endsWith(".test.js"))
+    .filter((name) => /\.(js|html)$/.test(name) && !name.endsWith(".test.js") && !name.startsWith("locales"))
     .map((name) => [name, readFileSync(resolve(ROOT, name), "utf8")]),
 );
 
@@ -98,13 +98,13 @@ describe("the extension's texts", () => {
   });
 
   it("fail on a key missing from one file, and name it", () => {
-    expect(problems({ "a.one": "Un", "a.two": "Deux" }, { "a.one": "One" }, {})).toEqual(["en.json: missing key a.two"]);
-    expect(problems({}, { "a.one": "One" }, {})).toEqual(["fr.json: missing key a.one"]);
+    expect(problems({ "a.one": "Un", "a.two": "Deux" }, { "a.one": "One" }, {})).toEqual(["en.js: missing key a.two"]);
+    expect(problems({}, { "a.one": "One" }, {})).toEqual(["fr.js: missing key a.one"]);
   });
 
   it("fail on a placeholder missing from one file, and name its key", () => {
     expect(problems({ "a.count": "{n} champs" }, { "a.count": "fields" }, {})).toEqual([
-      "a.count: its placeholders differ between fr.json and en.json",
+      "a.count: its placeholders differ between fr.js and en.js",
     ]);
   });
 

@@ -66,6 +66,6 @@ def test_the_extensions_window_and_panel_are_declared_and_reach_no_site_but_appl
     assert (window, panel) == ("popup.html", "panel.html")
     assert 'src="popup.js"' in sources[0] and 'href="figtree.css"' in sources[0]
     assert 'src="panel.js"' in sources[4] and 'href="panel.css"' in sources[4]
-    assert manifest["minimum_chrome_version"] == "123"  # texts.js imports JSON `with` its type
+    assert manifest["minimum_chrome_version"] == "116"  # chrome.sidePanel.open
     urls = {url for text in sources for url in re.findall(r"https?://[^\s\"'`)<>]+", text)}
     assert urls <= {"http://127.0.0.1:8000"}, urls  # no CDN, no font from the web
