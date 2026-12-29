@@ -176,6 +176,30 @@ class Application(Base):
         return at
 
 
+class InterviewRound(Base):
+    """One meeting or exercise of the hiring process of a sent application, as the candidate wrote
+    it (applai.rounds): a fact, never a stage. position orders an application's rounds, with holes
+    once one is deleted. No id is given twice, so a page still showing a deleted round never changes
+    a later one."""
+
+    __tablename__ = "interview_rounds"
+    __table_args__ = (
+        UniqueConstraint("application_id", "position"),
+        {"sqlite_autoincrement": True},
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int]
+    application_id: Mapped[int] = mapped_column(ForeignKey("applications.id"))
+    position: Mapped[int]
+    kind: Mapped[str]  # applai.rounds.Kind
+    starts_at: Mapped[datetime | None]
+    ends_at: Mapped[datetime | None]  # alone, an exercise's deadline
+    person: Mapped[str | None]
+    link: Mapped[str | None]
+    status: Mapped[str]  # planned until the candidate says done or cancelled
+
+
 class CvChange(Base):
     """One change CV tailoring kept on a copy of the application's CV (applai.texts.cv_tailoring).
 

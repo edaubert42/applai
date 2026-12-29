@@ -135,6 +135,7 @@ type = "layers"
 layers = [
     "applai.app : applai.api : applai.cli : applai.demo",
     "applai.applications : applai.costs",
+    "applai.rounds",
     "applai.control : applai.bench",
     "applai.pipeline",
     "applai.apply",

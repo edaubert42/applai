@@ -34,6 +34,7 @@ from applai.models import (
 from applai.offers.contract import offer_contract_type
 from applai.offers.quota import became_sent
 from applai.orchestrator import ENDED_STATES, ApplicationState
+from applai.rounds import Process
 from applai.texts.capture import WAITING
 from applai.texts.cv import Lang
 from applai.texts.draft.answer import AnswerStatus
@@ -164,6 +165,11 @@ class Row(BaseModel):
     interview_at: datetime | None = None
     # When the candidate recorded an exchange with the company, or its first mail came, in UTC.
     exchange_at: datetime | None = None
+    # Where its interview rounds say the hiring process stands, the current one's rank and how many
+    # there are (applai.rounds.Standing).
+    process: Process | None = None
+    round_position: int | None = None
+    round_count: int = 0
     # When it was sent, in UTC (offers.quota.became_sent); none for the old workflow's rows.
     sent_at: datetime | None = None
 
