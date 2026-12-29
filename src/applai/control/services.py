@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from applai.agents import FailureKind
 from applai.backup import BackupError, last_backup_at
 from applai.chrome.extension import EXTENSION_DIR_VARIABLE, connected, extension_outdated
+from applai.control.silence import silent_sources
 from applai.form.form_filler import AGENT as FORM_FILLER
 from applai.form.form_filler import MOVED_ON
 from applai.models import AgentRun, MailRead, Offer, OfferOrigin, OfferState, Scan, StateChange
@@ -63,6 +64,7 @@ Hint = Literal[
     "backup_dir",
     "notion_token",
     "notion_access",
+    "alert_silent",
 ]
 _SITE_STATES = (OfferState.NEW, OfferState.DESCRIBED, OfferState.SCREENED_OUT, OfferState.TRIAGED)
 
@@ -203,6 +205,7 @@ def _sites(
             by_src[o.source].append(o)
     known = list(dict.fromkeys(SOURCES.values()))
     li_set = bool(os.environ.get(LINKEDIN_VAR, "").strip())
+    silent = silent_sources(s, uid)
     for src in [*known, *sorted(set(by_src) - set(known))]:
         items = by_src.get(src, [])
         is_ext = any(read_by_extension(o.url) for o in items) if items else src == "alert_jobteaser"
@@ -226,6 +229,9 @@ def _sites(
         if src == "alert_linkedin" and (stop := current_stop(s, uid)):
             st, msg, fail_at, hint = "red", stop.code, stop.stopped_at, stop.code
             kw["stop_id"] = stop.id  # the one « Reprendre » ends (applai.api.watch)
+        if st == "green" and (last := silent.get(src)):  # a red row keeps its own hint
+            st, msg, fail_at, hint = "orange", None, None, "alert_silent"
+            kw["last_alert_at"] = _iso(last)  # what the click sends back (applai.api.control)
         rows.append(_row(src, st, read_at, msg, fail_at, hint, **kw, error_count=errs))
     return rows
 

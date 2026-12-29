@@ -155,20 +155,20 @@ describe("the header's services chip", () => {
     expect(chip.textContent).toBe(fill(fr["services.chip.red"], { n: "2" }));
   });
 
-  it("is orange with only an orange service, counts it in the singular", async () => {
+  it("is orange with only an orange service, and counts it", async () => {
     openReview({ sites: [aService()], agents: [orange] });
 
     const name = fill(fr["services.orange"], { names: fr["settings.service.triage"] });
     const chip = await header().findByRole("button", { name });
-    expect(chip.textContent).toBe(fill(fr["services.chip.orange.one"], { n: "1" }));
+    expect(chip.textContent).toBe(fill(fr["services.chip.orange"], { n: "1" }));
     expect(chip.querySelector(".bg-unknown")).not.toBeNull();
   });
 
-  it("counts several orange services in the plural", async () => {
+  it("counts several orange services", async () => {
     openReview({ sites: [aService({ state: "orange" })], agents: [orange] });
 
     const chip = await header().findByRole("button", { name: CHIP });
-    expect(chip.textContent).toBe(fill(fr["services.chip.orange.other"], { n: "2" }));
+    expect(chip.textContent).toBe(fill(fr["services.chip.orange"], { n: "2" }));
   });
 
   it("is a green dot alone, not a button, when no service is red or orange", async () => {

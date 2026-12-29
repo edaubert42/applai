@@ -115,6 +115,19 @@ class LinkedInStop(Base):
     resumed_at: Mapped[datetime | None]
 
 
+class AlertStop(Base):
+    """The candidate's `I stopped this alert`: the source's silence after its alert of
+    last_alert_at is no longer shown (applai.control.silence)."""
+
+    __tablename__ = "alert_stops"
+    __table_args__ = (UniqueConstraint("user_id", "source", "last_alert_at"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int]
+    source: Mapped[str]
+    last_alert_at: Mapped[datetime]
+
+
 class Scan(Base):
     """One run of the watch (applai.pipeline.scan): the new offers it found and each step's error.
 

@@ -55,7 +55,7 @@ export default function ServicesChip({ scanEnds, onOpenSettings }: { scanEnds: n
   const n = at_fault.length;
   const names = at_fault.map((service) => serviceName(service.id, lookup)).join(", ");
   const label = t(`services.${state}`, { names });
-  const text = state === "red" ? t("services.chip.red", { n }) : t(`services.chip.orange.${n === 1 ? "one" : "other"}`, { n });
+  const text = t(`services.chip.${state}`, { n });
   return (
     <div ref={box} className="relative">
       <button

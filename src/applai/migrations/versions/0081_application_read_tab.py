@@ -1,15 +1,15 @@
 """Applications: the tab the form_reader last read the form in, which the extension keeps locked
 once it is read (applai.apply.copilot_take_over, #1455).
 
-Revision ID: 0080
-Revises: 0079
+Revision ID: 0081
+Revises: 0080
 """
 
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0080"
-down_revision: str | None = "0079"
+revision = "0081"
+down_revision: str | None = "0080"
 branch_labels: str | None = None
 depends_on: str | None = None
 

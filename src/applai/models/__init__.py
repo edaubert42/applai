@@ -31,6 +31,7 @@ from applai.models.guards import MOVE_OPTION
 from applai.models.offers import Label, Offer, OfferOrigin, OfferState, Triage
 from applai.models.runs import AgentRun, StateChange
 from applai.models.watch import (
+    AlertStop,
     AtsSearch,
     CompanyRating,
     LinkedInRead,
@@ -49,6 +50,7 @@ __all__ = [
     "REVIEW_STOPPED",
     "TAKEN_OVER",
     "AgentRun",
+    "AlertStop",
     "Application",
     "AtsSearch",
     "Base",
