@@ -325,6 +325,10 @@ test("a form that redirects is posted in the offer's tab; not loaded in time, th
     [FORM(42), `${FORM(42)}?step=1`], [PAGE(42), `${PAGE(42)}/?trk=apply`],
     ["https://boards.greenhouse.io/pivoine/jobs/42", "https://job-boards.greenhouse.io/pivoine/jobs/42?gh_src=a"],
     [`${OWN}/apply/applyManually`, `${ATS}/login?redirect=${encodeURIComponent("/jobs/view/42/apply/applyManually")}`, OWN],
+    // « www. » added or dropped, a locale added first, on a sign-in's way back too
+    ["https://brindille.example.org/jobs/42", "https://www.brindille.example.org/jobs/42"], ["https://www.example.org/jobs/42", "https://example.org/jobs/42"],
+    [`${OWN}/apply`, `${ATS}/fr/jobs/view/42/apply`, OWN],
+    [`${OWN}/apply`, `${ATS}/en-US/login?redirect=${encodeURIComponent("/en-US/jobs/view/42/apply")}`, OWN],
     // an accented path, encoded once more by the site or not, and a sign-in on another host that names the form's
     [`${OWN}/Ing%C3%A9nieur_R42`, `${ATS}/login?redirect=${encodeURIComponent("/jobs/view/42/Ing%C3%A9nieur_R42")}`, OWN],
     [`${OWN}/Ing%C3%A9nieur_R42`, `${ATS}/login?redirect=${encodeURIComponent("/jobs/view/42/Ingénieur_R42")}`, OWN],

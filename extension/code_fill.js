@@ -312,23 +312,25 @@ async function toForm({ id, page, title, company }, url, browser) {
   await browser.tabs.update(id, { url });
 }
 
-// Whether a page of the form's site is the form (its path, on its host or Greenhouse's new one) or a sign-in
-// that comes back to it (/login?redirect=…). Two hosts of one ATS are two companies', and a link back to the
+// Whether a page of the form's site is the form (its path, maybe under a locale, on its host, « www. » or not,
+// or Greenhouse's new one) or a sign-in that comes back to it (/login?redirect=…). Two hosts of one ATS are two companies', and a link back to the
 // form on any other page, another offer's say, does not count.
 const SIGN_IN = /(^|[./])(log[-_]?in|sign[-_]?in|o?auth2?|authorize|sso|connexion|accounts?)(?=[./]|$)/i;
 function namesForm(shown, url) {
   try {
-    const at = new URL(shown), form = new URL(url), path = form.pathname.replace(/\/$/, "");
-    if (!/^https?:$/.test(at.protocol) || siteOf(at.hostname) !== siteOf(form.hostname) || !path) return false;
+    const at = new URL(shown), form = new URL(url), path = bare(form.pathname);
+    if (!/^https?:$/.test(at.protocol) || siteOf(at.hostname) !== siteOf(form.hostname) || path === "/") return false;
     const pages = SIGN_IN.test(at.hostname + at.pathname) ? [...at.searchParams.values()].map((back) => new URL(back, at)) : [at];
     return pages.some(({ hostname, pathname, searchParams }) =>
-      (hostname === form.hostname || [hostname, form.hostname].every((host) => siteOf(host) === "greenhouse.io")) &&
-      `${pathname}/`.startsWith(`${path}/`) && [...form.searchParams].every(([key, value]) => searchParams.get(key) === value));
+      (hostname.replace(/^www\./, "") === form.hostname.replace(/^www\./, "") || [hostname, form.hostname].every((host) => siteOf(host) === "greenhouse.io")) &&
+      bare(pathname).startsWith(path) && [...form.searchParams].every(([key, value]) => searchParams.get(key) === value));
   } catch {
     return false; // not a URL
   }
 }
 
+// A path without the locale a site may add first (/en-US/Careers/…, /fr/o/…), ended by one slash.
+const bare = (path) => `${path.replace(/^\/[a-z]{2}(-[A-Z]{2})?(?=\/)/, "").replace(/\/$/, "")}/`;
 const siteOf = (host) => host.split(".").slice(-2).join(".");
 
 // Whether the tab shows the form it was taken to: its URL, or a redirect's, that names it or is on its host.
