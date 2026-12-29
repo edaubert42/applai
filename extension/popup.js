@@ -245,7 +245,9 @@ function progress(tab, card, first) {
   const act = async (to, body, method) => {
     try {
       const answer = await call(to, body, method);
-      message = answer.ok ? "" : t("window.act_refused", { status: answer.status });
+      // by-hand's and Review's routes answer no code: their refusal stays the status line.
+      const why = to === "/api/browser/copilot" || to.endsWith("/sent-by-hand") ? answer.data?.detail : undefined;
+      message = answer.ok ? "" : typeof why === "string" ? worded(why) : t("window.act_refused", { status: answer.status });
       await refresh(true);
     } catch {
       lamp(false);

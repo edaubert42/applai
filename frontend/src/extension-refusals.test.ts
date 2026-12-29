@@ -110,3 +110,24 @@ test.each(LANGUAGES)("in %s, the panel words each code of a refused Take over an
   const copilot = await panel({ send_unconfirmed: true }, "/api/browser/copilot/42/sent-by-hand", { ...entry, reads: true, copilot: true });
   await each(copilot, language === "fr" ? "Je l'ai envoyée" : "I sent it");
 });
+
+test.each(LANGUAGES)("in %s, the window's Retry and I sent it word each code of their refusal", async (language, at) => {
+  for (const [state, path, label] of [
+    [{ failed: "draft", state: "form_captured" }, "/api/browser/copilot", language === "fr" ? "Réessayer" : "Retry"],
+    [{ send_unconfirmed: true }, "/api/browser/copilot/42/sent-by-hand", language === "fr" ? "Je l'ai envoyée" : "I sent it"],
+  ] as const) {
+    const replies: Reply[] = SAID.map(([code]) => ({ status: 409, body: { detail: code } }));
+    replies.push({ status: 422, body: { detail: [{ msg: "url" }] } });
+    const tab = setup({ lock: null, status: { ...STATUS, problems: [], ...state }, route: (asked) => (asked === path ? replies.shift() : undefined) });
+    tab.session["copilot-tab:7"] = { url: "https://jobs.example.org/northwind", card: { title: PREVIEW.title, company: PREVIEW.company } };
+    await tab.chrome.storage.local.set({ language });
+    await openWindow();
+    const press = async () => { [...document.querySelectorAll("button")].find((b) => b.textContent === label)?.click(); await drawn(); };
+    for (const said of SAID) {
+      await press();
+      expect(text("#view > .note")).toBe(said[at]);
+    }
+    await press();
+    expect(text("#view > .note")).toContain("(422)");
+  }
+});
