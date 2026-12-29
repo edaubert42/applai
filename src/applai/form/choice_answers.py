@@ -42,7 +42,7 @@ def asked(app: Application, choice: dict[str, Any]) -> list[str] | None:
     field = app.fields_to_fill[index]
     blank_or_answered = choice["options"] is None or choice["rests_on"] == CANDIDATE
     if app.state in FILL_AGAIN_STATES and field.get("required") and blank_or_answered:
-        return list(field["options"])
+        return list(dict.fromkeys(field["options"]))  # one written twice, once
     return None
 
 

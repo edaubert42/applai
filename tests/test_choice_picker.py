@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+import pytest
 from chrome_filling import filled_result, opens_its_tab
 from chrome_reading import Chrome, form_read, get_application
 from code_filling import (
@@ -43,6 +44,7 @@ WORK = read_field("Êtes-vous autorisée à travailler en France ?", "radio") | 
 }
 GENDER = read_field("Genre", "select") | {"options": ["Femme", "Homme", "Non précisé"]}
 KEPT_CVS = read_field("Sélectionnez votre CV", "radio") | {"options": ["CV_Camille_Martin.pdf"]}
+COUNTRY = read_field("Pays", "select") | {"options": ["Belgique", "Samoa", "France", "Samoa"]}
 CHOOSING = [*PLANNED, CONSENT, WORK, GENDER]  # choice fields 7, 8 and 9
 BLANK = {"options": None, "rests_on": None}  # nothing the candidate gave settles it
 CHOICES_HELD = ALL_HELD | {7: "held", 8: "held", 9: "held"}
@@ -119,15 +121,20 @@ def test_the_list_of_the_cvs_a_site_keeps_is_no_pick_the_upload_selects_the_new_
     assert [a["kind"] for a in plan if a["value"] == "cv" or a["field"] == 7] == ["attach"]
 
 
+@pytest.mark.parametrize(
+    ("field", "option"),
+    [(WORK, "Peut-être"), (COUNTRY, "Samoa")],  # not in the list; in it twice: which row?
+    ids=["not-an-option", "an-option-written-twice"],
+)
 def test_a_pick_outside_its_options_fails_the_plan_moves_nothing_and_a_retry_plans_once(
-    tmp_path: Path, engine: Engine
+    tmp_path: Path, engine: Engine, field: dict[str, Any], option: str
 ):
-    wrong = {7: BLANK, 8: {"options": ["Peut-être"], "rests_on": "base_answers"}, 9: BLANK}
+    wrong = {7: BLANK, 8: {"options": [option], "rests_on": "base_answers"}, 9: BLANK}
     backend = Chrome(*drafted_answers(), _picked(wrong))
 
     with code_fill_client(tmp_path, backend) as client:
         aid = start_code_fill(client)
-        post_form(client, aid, CHOOSING)
+        post_form(client, aid, [*PLANNED, CONSENT, field, GENDER])
         failed = get_application(engine, aid)
         retried = client.post(f"/api/applications/{aid}/fill")
 
@@ -148,6 +155,23 @@ def test_a_pick_outside_its_options_fails_the_plan_moves_nothing_and_a_retry_pla
     assert application.fill_choices is None
     assert state_moves(engine, aid).count(FILLED) == 0
     assert agent_names(backend).count("choice_picker") == 1  # the retry is no code first fill
+
+
+def test_a_form_whose_country_list_holds_one_country_twice_is_filled(
+    tmp_path: Path, engine: Engine
+):
+    twice = {**GENDER, "options": ["Autre", "Autre"]}  # no option of its own: left blank
+    fields = [*PLANNED, COUNTRY, twice]
+    picks = {7: {"options": ["France"], "rests_on": "city"}, 8: BLANK}
+    backend = Chrome(*drafted_answers(), _picked(picks), REVIEWED)
+
+    with code_fill_client(tmp_path, backend) as client:
+        aid = planned_application(client, engine, fields)
+        report = report_fills(client, aid, ALL_HELD | {7: "held"})
+
+    plan = get_application(engine, aid).fill_plan or []
+    assert [(a["field"], a["value"]) for a in plan if a["kind"] == "choose"] == [(7, ["France"])]
+    assert (report.status_code, state_moves(engine, aid).count(FILLED)) == (204, 1)
 
 
 def test_a_required_choice_the_picker_leaves_blank_is_asked_in_review_and_not_the_form_fillers(

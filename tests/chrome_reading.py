@@ -17,10 +17,21 @@ import pytest
 import uvicorn
 from fastapi.testclient import TestClient
 from helpers import EXTENSION_ID
+from jsonschema import Draft4Validator
+from jsonschema.exceptions import SchemaError
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
-from applai.agents import AgentResult, AgentRunner, AgentSpec, Backend, FakeBackend, Usage
+from applai.agents import (
+    AgentError,
+    AgentResult,
+    AgentRunner,
+    AgentSpec,
+    Backend,
+    FailureKind,
+    FakeBackend,
+    Usage,
+)
 from applai.app import create_app
 from applai.models import Application, Offer
 from applai.watch.scan import Clock, Watch, local_now
@@ -49,13 +60,21 @@ def form_read(
 
 
 class Chrome(FakeBackend):
-    """The models: each run in Chrome keeps the hook's settings and state it was given."""
+    """The models: each run in Chrome keeps the hook's settings and state it was given. A run
+    whose schema has an enum empty or with an item twice fails, as `claude -p` refuses it."""
 
     def __init__(
         self, *results: AgentResult | Exception, during: Callable[[Path], None] | None = None
     ):
         super().__init__(results)
         self.during, self.hooks = during, list[dict[str, Any]]()
+
+    def run(self, spec: AgentSpec) -> AgentResult:
+        try:
+            Draft4Validator.check_schema(spec.json_schema)  # the draft with the CLI's enum rule
+        except SchemaError:
+            raise AgentError(spec.name, FailureKind.UNKNOWN, "code 1") from None
+        return super().run(spec)
 
     def run_in_chrome(
         self, spec: AgentSpec, settings: Path, cwd: Path | None = None
