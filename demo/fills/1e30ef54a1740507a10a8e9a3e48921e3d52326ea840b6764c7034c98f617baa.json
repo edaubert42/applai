@@ -1,0 +1,8 @@
+[
+{"field": 0, "value": "J'attends de mon prochain poste qu'il me rapproche de l'usage des données : les modéliser, puis les mettre entre les mains des équipes qui décident. Sureau Mobilité réunit ces deux aspects, avec une flotte de vélos à suivre et des équipes d'exploitation à outiller, un contexte qui me rappelle mon expérience en logistique. J'y apporterais six ans de data engineering, chez Brindille Logistique puis chez Ventolune Énergie. Je souhaite d'abord travailler pour des utilisateurs bien identifiés, comme lorsque j'ai construit la prévision des délais de livraison utilisée par 120 entrepôts. J'attends aussi de pouvoir améliorer l'existant et en mesurer l'effet. Chez Ventolune Énergie, j'ai ainsi ramené le pipeline de nuit de six heures à 40 minutes grâce à des chargements incrémentaux. Enfin, après ces six années, je souhaite consacrer une plus grande part de mon travail à la modélisation et aux tableaux de bord.", "file": null, "unfilled": null},
+{"field": 1, "value": null, "file": "Lettre_de_motivation_Jeanne_Dupont.pdf", "unfilled": null},
+{"field": 2, "value": "Jeanne", "file": null, "unfilled": null},
+{"field": 3, "value": "Dupont", "file": null, "unfilled": null},
+{"field": 4, "value": "jeanne.dupont@example.org", "file": null, "unfilled": null},
+{"field": 5, "value": "+33 6 00 00 00 00", "file": null, "unfilled": null}
+]

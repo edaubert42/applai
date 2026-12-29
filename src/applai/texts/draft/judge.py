@@ -6,7 +6,8 @@ reads each sentence beside the exact text of the facts it cites, and only those,
 whether the sentence claims nothing more. Its verdicts warn the candidate on the Correct
 screen; they never block the application, and a judge that fails leaves no verdict. Beside the
 model's verdicts, code flags a whole answer: a short field answered with a sentence, a cover
-letter or a message that never names the company.
+letter or a message that never names the company, and, as it stores a letter, one that opens like
+another (applai.texts.draft.opening).
 """
 
 import json
@@ -21,13 +22,14 @@ from applai.text import names_company
 from applai.texts.draft.answer import COVER_LETTER, QUESTION, rendered
 from applai.texts.draft.base import SHORT
 from applai.texts.draft.fields import is_message
+from applai.texts.draft.opening import OPENING_REUSED
 
 JUDGE = "drafting_judge"
 JUDGE_MODEL = "claude-sonnet-5-6"  # pinned, as the bench measures one version
 JUDGE_EFFORT: Effort = "medium"
 # What code finds wrong in a whole answer, stored with sentence None (Correct: judge_answer:<code>).
 SHORT_VALUE, COMPANY_NOT_NAMED = "short_value", "company_not_named"
-ANSWER_ISSUES = (SHORT_VALUE, COMPANY_NOT_NAMED)
+ANSWER_ISSUES = (SHORT_VALUE, COMPANY_NOT_NAMED, OPENING_REUSED)
 SHORT_WORDS = 5  # at most, in a short field's value
 
 JUDGE_PROMPT = """\

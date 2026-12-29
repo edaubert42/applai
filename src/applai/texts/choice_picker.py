@@ -8,8 +8,8 @@ options as read, given what the form_filler's picking gets (choosing): the offer
 (offer_known), the candidate's city, targets, base answers (the profile's, and the answers given
 in Review to the same questions, applai.form.choice_answers) and facts, and their employers, with
 whether the offer's company is one, as code compares names. Each pick names what it rests on, or
-is blank: its schema lists each field's options and what it was sent, and any other fails the
-plan (fill_error), which stores nothing. Each pick is a "choose" action of the plan, and every
+is blank: its schema lists each field's options (picks) and what it was sent, and any other fails
+the plan (fill_error), which stores nothing. Each pick is a "choose" action of the plan, and every
 one, blank included, is stored in fill_choices with the text it rests on, as the form_filler
 stores its own. A required choice left blank is asked in Review (applai.form.choice_answers),
 never picked by the form_filler on code's first fill (applai.form.fill_queue.choices_left);
@@ -149,14 +149,27 @@ def pick_schema(field: dict[str, Any], sources: list[str]) -> dict[str, Any]:
                                    "rests_on": {"type": "null"}})]}  # fmt: skip
 
 
+def kept_answers(session: Session, user_id: int) -> dict[str, list[ChoiceAnswer]]:
+    """The answers kept from Review by their folded label, folded here: the column may hold what
+    an earlier fold wrote, two rows then for one question."""
+    mine = select(ChoiceAnswer).where(ChoiceAnswer.user_id == user_id).order_by(ChoiceAnswer.id)
+    kept: dict[str, list[ChoiceAnswer]] = {}
+    for row in session.scalars(mine):
+        kept.setdefault(fold(row.label), []).append(row)
+    return kept
+
+
 def base_answers(session: Session, user_id: int, labels: list[str]) -> dict[str, list[str]]:
     """The answers given in Review kept for these labels (applai.form.choice_answers), by the
-    label as answered."""
-    folded = {fold(label) for label in labels}
-    kept = session.scalars(
-        select(ChoiceAnswer).where(ChoiceAnswer.user_id == user_id, ChoiceAnswer.folded.in_(folded))
-    )
-    return {answer.label: answer.options for answer in kept}
+    label as answered. None for a question whose rows disagree: which is the latest is not
+    recorded, so Review asks it again."""
+    kept = kept_answers(session, user_id)
+    found: dict[str, list[str]] = {}
+    for label in labels:
+        rows = kept.get(fold(label), [])
+        if rows and all(row.options == rows[0].options for row in rows):
+            found[rows[-1].label] = rows[0].options
+    return found
 
 
 def offer_known(offer: Offer, targets: Targets) -> dict[str, str]:
@@ -179,7 +192,11 @@ def json_object(properties: dict[str, Any]) -> dict[str, Any]:
 
 
 def picks(field: dict[str, Any]) -> dict[str, Any]:
-    """The schema of a field's choice: none, or its own options, one unless a checkbox."""
+    """The schema of a field's choice: none, or its own options, one unless a checkbox. An option
+    the list writes twice is no pick: nothing tells its two rows apart."""
+    once = [option for option in field["options"] if field["options"].count(option) == 1]
+    if not once:
+        return {"enum": [None]}  # the CLI refuses an empty enum, as one with an item twice
     one = {} if field["type"] == "checkbox" else {"maxItems": 1}
-    return {"type": ["array", "null"], "items": {"enum": field["options"]}, "uniqueItems": True,
+    return {"type": ["array", "null"], "items": {"enum": once}, "uniqueItems": True,
             **one}  # fmt: skip

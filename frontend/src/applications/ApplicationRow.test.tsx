@@ -611,7 +611,8 @@ describe("a send that failed", () => {
     fireEvent.click(rowOf().getByRole("button", { name: fr["applications.sent_outside.open"] }));
     fireEvent.click(screen.getByRole("button", { name: fr["applications.sent_outside.confirm"] }));
 
-    expect(await screen.findByText(fr["applications.state.sent"])).toBeTruthy();
+    fireEvent.click(await screen.findByRole("button", { name: `${fr["applications.toggle.sent"]} 1` }));
+    expect(screen.getByText(fr["applications.state.sent"])).toBeTruthy();
     expect(screen.queryByRole("alert")).toBeNull();
     expect(posts(calls)).toEqual(["/api/applications/1/sent-outside"]);
   });

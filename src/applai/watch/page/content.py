@@ -179,7 +179,7 @@ def _closed(text: str, valid_through: Any) -> bool:
             return True
     except ValueError:
         pass  # not a date: the text still tells
-    folded = f" {fold(text.replace(_RIGHT_QUOTE, "'"))} "
+    folded = f" {fold(text)} "
     return any(f" {marker} " in folded for marker in _CLOSED_MARKERS)
 
 

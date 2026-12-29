@@ -88,6 +88,13 @@ describe("the offer page's cover letter and answers", () => {
     expect(block(fr["generate.questions"]).getByText("Parce que vos quais sont bien tenus.")).toBeTruthy();
   });
 
+  it("says that a letter opens like another", async () => {
+    await openPage({}, "fr", aDraft([{ ...letter, warnings: ["judge_answer:opening_reused"] }]));
+
+    const said = block(fr["generate.letter"]).getByRole("note").textContent;
+    expect(said).toBe("À vérifier : la lettre commence comme une autre de vos lettres.");
+  });
+
   it("sends a question with its limit, and shows its answer under it with « Copier »", async () => {
     const calls = await openPage({ [GENERATE]: aDraft([question]) });
     const questions = block(fr["generate.questions"]);

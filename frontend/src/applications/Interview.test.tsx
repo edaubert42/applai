@@ -13,9 +13,16 @@ afterEach(() => {
 const AT = "2026-12-16T09:30:00Z";
 const day = new Date(AT).toLocaleDateString("fr", { day: "numeric", month: "short" });
 const said = fr["applications.interviewed"].replace("{day}", day);
-const groupName = (key: "interviews" | "sent", n: number) => fr[`applications.group.${key}`].replace("{n}", String(n));
-const group = (key: "interviews" | "sent", n: number) => within(screen.getByRole("region", { name: groupName(key, n) }));
-const found = async (key: "interviews" | "sent", n: number) => within(await screen.findByRole("region", { name: groupName(key, n) }));
+const groupName = (key: "interviews", n: number) => fr[`applications.group.${key}`].replace("{n}", String(n));
+const TOGGLE = { interviews: "in_process", sent: "sent" } as const;
+const group = (key: "interviews" | "sent", n: number) =>
+  within(screen.getByRole("region", { name: key === "sent" ? fr["applications.toggle.sent"] : groupName(key, n) }));
+/** The group's rows, once its toggle holds n applications; the toggle is chosen. */
+const found = async (key: "interviews" | "sent", n: number) => {
+  fireEvent.click(await screen.findByRole("button", { name: `${fr[`applications.toggle.${TOGGLE[key]}`]} ${n}` }));
+  return group(key, n);
+};
+const chosen = (name: "sent" | "in_process" | "ended") => localStorage.setItem("applai.toggle", name);
 
 const sentRow = () => aRow({ id: 4, offer_id: 4, title: "Agent de transit", state: "sent" });
 
@@ -52,6 +59,7 @@ const methods = (calls: { method: string; path: string }[]) =>
 
 describe("an interview", () => {
   it("is one click on a sent row, which moves to « Entretiens », and the undo moves it back", async () => {
+    chosen("sent");
     const calls = await openBoard(server());
 
     fireEvent.click(group("sent", 1).getByRole("button", { name: fr["applications.interview"] }));
@@ -62,7 +70,7 @@ describe("an interview", () => {
     expect(interviews.queryByText(fr["applications.state.sent"])).toBeNull();
     expect(interviews.queryByRole("button", { name: fr["applications.interview"] })).toBeNull();
     expect(interviews.getByRole("button", { name: fr["applications.refuse"] })).toBeTruthy();
-    expect(group("sent", 0).queryByRole("listitem")).toBeNull();
+    expect(screen.getByRole("button", { name: `${fr["applications.toggle.sent"]} 0` })).toBeTruthy();
 
     fireEvent.click(interviews.getByRole("button", { name: fr["applications.interview_undo"] }));
 
@@ -73,6 +81,7 @@ describe("an interview", () => {
   });
 
   it("is one click in the panel of a sent application, which then offers the undo", async () => {
+    chosen("sent");
     const calls = await openBoard(server());
     fireEvent.click(screen.getByRole("button", { name: fr["validation.open_sent"] }));
     const side = within(await screen.findByRole("complementary"));
@@ -85,6 +94,7 @@ describe("an interview", () => {
   });
 
   it("stays noted on a refused row, which offers neither the record nor its undo", async () => {
+    chosen("ended");
     await openBoard({
       "GET /api/applications": applicationsRoutes({
         refused: [aRow({ id: 4, offer_id: 4, title: "Agent de transit", state: "refused", interview_at: AT })],
@@ -108,6 +118,7 @@ describe("an interview", () => {
     ["POST", "sent", null, "applications.interview"],
     ["DELETE", "interviews", AT, "applications.interview_undo"],
   ] as const)("says so when the server fails a %s, and the row stays where it is", async (method, key, interview_at, name) => {
+    chosen(TOGGLE[key]);
     const calls = await openBoard({
       "GET /api/applications": applicationsRoutes({ [key]: [{ ...sentRow(), interview_at }] })["GET /api/applications"],
       [`${method} /api/applications/4/interview`]: new Response("boom", { status: 500 }),
@@ -128,6 +139,7 @@ describe("an interview", () => {
     const route = `${method} /api/applications/4/interview` as const;
     if (interview_at) routes["POST /api/applications/4/interview"]();
     let tries = 0;
+    chosen(interview_at ? "in_process" : "sent");
     await openBoard({ ...routes, [route]: () => (tries++ === 0 ? new Response("boom", { status: 500 }) : routes[route]()) });
     const card = () => within(screen.getByRole("heading", { level: 3, name: "Agent de transit" }).closest("li") as HTMLElement);
     fireEvent.click(card().getByRole("button", { name: fr["validation.open_sent"] }));
@@ -151,6 +163,7 @@ describe("an interview", () => {
     let fail = () => {};
     const pending = new Promise<Response>((resolve) => (fail = () => resolve(new Response("boom", { status: 500 }))));
     let tries = 0;
+    chosen(interview_at ? "in_process" : "sent");
     await openBoard({ ...routes, [route]: () => (tries++ === 0 ? pending : routes[route]()) });
     const card = () => within(screen.getByRole("heading", { level: 3, name: "Agent de transit" }).closest("li") as HTMLElement);
     fireEvent.click(card().getByRole("button", { name: fr["validation.open_sent"] }));
@@ -168,6 +181,7 @@ describe("an interview", () => {
 
   it("loads the board again on a 409, with no failure shown", async () => {
     let loads = 0;
+    chosen("sent");
     await openBoard({
       "GET /api/applications": () => // recorded elsewhere after the first load
         applicationsRoutes(loads++ === 0 ? { sent: [sentRow()] } : { interviews: [{ ...sentRow(), interview_at: AT }] })["GET /api/applications"],

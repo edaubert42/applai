@@ -48,6 +48,7 @@ from applai.texts.draft.agent import prompt_edits, prompt_writing_rules, prompt_
 from applai.texts.draft.answer import COVER_LETTER, QUESTION, AnswerStatus
 from applai.texts.draft.checks import DraftingError
 from applai.texts.draft.judge import judge_answers
+from applai.texts.draft.opening import flag_opening
 from applai.texts.drafting import drafts_open
 from applai.texts.gate.decision import NotFound
 from applai.texts.letter import render_letter
@@ -334,6 +335,7 @@ def generate(
                 user_id=user_id, application_id=application_id, field_index=index)  # fmt: skip
             take_draft(answer, row)
             session.add(answer)
+            flag_opening(session, answer, profile)
             application.form_fields, application.copilot_language = fields, item.language
             application.draft_error = None
 

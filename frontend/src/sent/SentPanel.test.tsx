@@ -59,6 +59,7 @@ async function openBoard(
   });
   if (language === "en") localStorage.setItem("applai.language", "en");
   const words = language === "en" ? en : fr;
+  localStorage.setItem("applai.toggle", "sent");
   render(<App />);
   fireEvent.click(screen.getByRole("button", { name: words["nav.applications"] }));
   await screen.findAllByRole("button", { name: words["validation.open_sent"] });
@@ -244,7 +245,7 @@ describe("the side panel of a sent application", () => {
     const alert = await within(await panel()).findByRole("alert");
     expect(alert.textContent).toBe(words["validation.error"]);
     expect(screen.queryByRole("tablist")).toBeNull();
-    expect(screen.getByRole("heading", { name: /Envoyées/ })).toBeTruthy(); // the board still answers
+    expect(screen.getByRole("button", { name: /Envoyées 1/ })).toBeTruthy(); // the board still answers
     expect(viewButtons(words)).toHaveLength(1);
 
     answer = () => Response.json(sentByApplai());

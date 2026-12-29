@@ -1,7 +1,8 @@
 {
   "screenshot": {
     "applications_tab": "Candidatures",
-    "waiting": "^En cours",
+    "to_finalize": "^À finaliser",
+    "sent_toggle": "^Envoyées",
     "back": "Retour",
     "correct": "Corriger",
     "validate_answers": "Valider les réponses",
@@ -28,7 +29,7 @@
     "already_applied": "Déjà postulé",
     "applications_tab": "Candidatures",
     "back": "Retour",
-    "waiting": "^En cours",
+    "to_finalize": "^À finaliser",
     "check": "Vérifier",
     "problems": "Points signalés par la Relecture",
     "resume": "Reprendre la candidature"

@@ -1,4 +1,4 @@
-{
+export default {
   "menu.write_answer": "applAI : rédiger la réponse",
   "frame.in_use": "applAI utilise cet onglet",
   "frame.copilot": "applAI remplit cet onglet · Attends la fin pour modifier",
@@ -59,6 +59,12 @@
   "message.unfilled": "Champ non rempli.",
   "message.site_entry_error": "Une entrée ouverte par le site est en erreur.",
   "message.unread_field": "page {detail} : champ non lu, à remplir dans l'onglet",
+  "message.not_judged": "le contrôle de la rédaction n'a pas relu cette réponse.",
+  "message.judge_sentence": "phrase {detail}",
+  "message.judge_unsupported": "la phrase {detail} n'est pas justifiée par les faits cités.",
+  "message.judge_answer.short_value": "un champ court attend une valeur, pas une phrase.",
+  "message.judge_answer.company_not_named": "la lettre ou le message ne nomme pas l'entreprise.",
+  "message.judge_answer.opening_reused": "la lettre commence comme une autre de vos lettres.",
   "unconfirmed.title": "Envoi non confirmé",
   "unconfirmed.message": "applAI n'a pas vu la confirmation de l'envoi.",
   "unconfirmed.not_read": "Tes corrections n'ont pas été lues.",
@@ -292,4 +298,4 @@
   "window.own_cv": "CV d'applAI",
   "window.cv_kept": "CV non joint : le site garde le sien",
   "window.view": "Voir"
-}
+};

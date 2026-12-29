@@ -66,6 +66,7 @@ from applai.texts.draft.base import SALARY, asks, base_answer, question_of
 from applai.texts.draft.checks import Drafted, DraftingError, check
 from applai.texts.draft.fields import drafted_fields, last_page, page_range
 from applai.texts.draft.judge import judge_answers
+from applai.texts.draft.opening import flag_opening, prompt_openings
 
 # What a salary question on a traineeship leaves the candidate: their salary expected is a job's.
 STIPEND = "Offre de stage ou d'alternance : le salaire souhaité du profil vaut pour un emploi."
@@ -188,6 +189,8 @@ def _draft_application(
             for row in rows:
                 row.user_id = application.user_id
             session.add_all(rows)
+            for row in rows:
+                flag_opening(session, row, profile)
             if tailored:
                 store(session, application, tailored)
             application.draft_error = None
@@ -271,8 +274,11 @@ def _draft_by_agent(
 ) -> list[DraftAnswer]:
     """draft_items' answers the agent drafts, in one run: at least one item."""
     questions, letter = items
+    with Session(database) as session:
+        openings = prompt_openings(session, application_id, letter is not None)
     spec = drafting_spec(offer, fields, questions, letter, profile, writing_rules=writing_rules,
-                         edits=edits, language=language, written=written)  # fmt: skip
+                         edits=edits, language=language, written=written,
+                         openings=openings)  # fmt: skip
     result = runner.run_agent(
         spec, database=database, offer_id=offer_id, application_id=application_id
     )
@@ -366,9 +372,11 @@ def redraft_answer(
         language, formal = application.copilot_language, answer.formal  # the letter keeps its own
         by_hand = application.by_hand_at is not None  # the pipeline's drafts all in one run
         written = prompt_written(session, application_id, index) if by_hand else None
+        openings = prompt_openings(session, application_id, is_letter)
     questions, letter = ([], index) if is_letter else ([index], None)
     spec = drafting_spec(sent, fields, questions, letter, profile, rejected, writing_rules=rules,
-                         edits=edits, language=language, written=written)  # fmt: skip
+                         edits=edits, language=language, written=written,
+                         openings=openings)  # fmt: skip
     result = runner.run_agent(
         spec, database=database, offer_id=offer_id, application_id=application_id
     )
@@ -403,13 +411,14 @@ def redraft_answer(
             _missing(answer, missing, fields)
         if on_replace is not None:
             on_replace(session, application, answer, shown)
+        flag_opening(session, answer, profile)  # it writes: after on_replace, which may lock
     return answer
 
 
 def redraft_short_letter(
     runner: AgentRunner, database: Engine, answer_id: int, profile: Profile
 ) -> DraftAnswer:
-    """Draft a cover letter again in 3 paragraphs of 150 to 200 words, and replace it, pending.
+    """Draft a cover letter again in 150 to 200 words, and replace it, pending.
 
     Refuses a short letter of other than LETTER_PARAGRAPHS paragraphs, or outside
     SHORT_LETTER_WORDS words, or over its field's max_chars, or with invalid citations; on any
@@ -433,8 +442,9 @@ def redraft_short_letter(
         rules = prompt_writing_rules(session, application.user_id)
         edits = prompt_edits(session, application.user_id)
         language = application.copilot_language
+        openings = prompt_openings(session, application_id)
     spec = drafting_spec(sent, fields, [], index, profile, short=short, writing_rules=rules,
-                         edits=edits, language=language)  # fmt: skip
+                         edits=edits, language=language, openings=openings)  # fmt: skip
     result = runner.run_agent(
         spec, database=database, offer_id=offer_id, application_id=application_id
     )
@@ -460,6 +470,7 @@ def redraft_short_letter(
         answer.agent_run_id, answer.sentences, answer.text = run_id, sentences, text
         answer.status, answer.edited_text = AnswerStatus.PENDING, None
         answer.judge_issues = judged.judge_issues
+        flag_opening(session, answer, profile)
     return answer
 
 

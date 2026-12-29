@@ -156,7 +156,7 @@ class CvSources(_Section):
 
 class BaseLetters(_Section):
     """The candidate's own cover letter in each language, read from BASE_LETTER_FILE in the
-    data directory, not from profile.yaml: Drafting follows it (applai.texts.drafting)."""
+    data directory, not from profile.yaml: Drafting takes its tone (applai.texts.draft.agent)."""
 
     fr: str | None = None
     en: str | None = None
