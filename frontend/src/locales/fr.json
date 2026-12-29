@@ -776,7 +776,7 @@
   "message.exit": "L’agent s’est arrêté sur une erreur : vérifiez la connexion à Claude, puis réessayez.",
   "message.unexpected": "Une erreur inattendue d’applAI a arrêté l’agent : réessayez.",
   "message.stopped": "L’agent s’est arrêté à votre demande : vous repreniez la main.",
-  "message.timeout":"L’agent a pris trop de temps : réessayez.",
+  "message.timeout": "L’agent a pris trop de temps : réessayez.",
   "message.interrupted": "applAI s’est arrêté pendant que l’agent travaillait : relancez-le.",
   "message.unreadable_output": "La réponse de l’agent est illisible : réessayez.",
   "message.schema_mismatch": "La réponse de l’agent n’a pas la forme attendue : réessayez.",

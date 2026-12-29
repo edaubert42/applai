@@ -776,7 +776,7 @@
   "message.exit": "The agent stopped on an error: check the Claude connection, then retry.",
   "message.unexpected": "An unexpected applAI error stopped the agent: retry.",
   "message.stopped": "The agent stopped at your request: you were taking over.",
-  "message.timeout":"The agent took too long: retry.",
+  "message.timeout": "The agent took too long: retry.",
   "message.interrupted": "applAI stopped while the agent was working: run it again.",
   "message.unreadable_output": "The agent’s answer is unreadable: retry.",
   "message.schema_mismatch": "The agent’s answer does not have the expected shape: retry.",

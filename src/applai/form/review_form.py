@@ -60,6 +60,25 @@ def review_form(
     draft: Draft | None = None,
     gate: Gate | None = None,
 ) -> list[ReviewProblem]:
+    """_review, as a stage a takeover waits for: none begins while one is under way."""
+
+    def keep(why: str) -> None:
+        record_failure(database, application_id, why)
+
+    with runner.stage(agent.AGENT, application_id, keep):
+        return _review(runner, database, data_dir, application_id, profile, clock, draft, gate)
+
+
+def _review(
+    runner: AgentRunner,
+    database: Engine,
+    data_dir: Path,
+    application_id: int,
+    profile: Profile,
+    clock: Clock,
+    draft: Draft | None,
+    gate: Gate | None,
+) -> list[ReviewProblem]:
     """Review a filled application with fresh-context Sonnet, persist problems, move to reviewed.
     A form filled again (api.browser) is reviewed in reviewed, and stays there. The problems,
     or the error, are written only while the fill reviewed is still the form's (_fill): a fill
@@ -172,6 +191,7 @@ def _record(
 def record_failure(database: Engine, application_id: int, error: str) -> None:
     """Keep why Review failed while the application waits for it: filled, or filled again."""
     with Session(database) as session, session.begin():
+        hold_write_lock(session)
         app = session.get_one(Application, application_id)
         if app.state in (ApplicationState.FILLED, ApplicationState.REVIEWED):
             app.review_error = error

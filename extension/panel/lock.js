@@ -18,7 +18,7 @@ const STOPPED = { key: "lock.stopped", link: true };
 const OLD = { key: "lock.old", over: true };
 
 export const entryOf = async (tabId) => lockEntry((await lockedTabs(chrome, {}))[String(tabId)]);
-export const refusalOf =({ data, status }) => (typeof data?.detail === "string" ? data.detail : t("lock.refused_status", { status }));
+export const refusalOf = ({ data, status }) => (typeof data?.detail === "string" ? data.detail : t("lock.refused_status", { status }));
 
 // The line for the tab, the first case that holds, null when the tab is copilot's. key: its sentence's
 // in the dictionaries; link: it names applAI; unlock: Take over, wherever applAI may take the tab (it
@@ -167,9 +167,12 @@ export function sendSection({ applicationId, tabId, current, redraw, reopen, ent
     redraw();
   };
   const working = () => [h("p", { class: "note lock" }, sentence(asked.has(tabId) ? UNLOCKING : "lock.working")),
-    !asked.has(tabId) && button(t("lock.take_over"), take, "start"), said && h("p", { class: "note" }, said)];
-  const nodes = () => (current().send_unconfirmed ? [unconfirmed(current(), !posting && sent), said && h("p", { class: "note" }, said)]
-    : works() ? working() : [unlocked() && h("p", { class: "note lock" }, t("lock.unlocked"))]);
+    !asked.has(tabId) && button(t("lock.take_over"), take, "start")];
+  const nodes = () => {
+    const check = current().send_unconfirmed && unconfirmed(current(), !posting && sent);
+    const above = works() ? working() : [!check && unlocked() && h("p", { class: "note lock" }, t("lock.unlocked"))];
+    return [...above, check, said && h("p", { class: "note" }, said)];
+  };
   const lock = (now) => {
     const before = [unlocked(), works()].join();
     entry = now;

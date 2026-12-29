@@ -362,7 +362,7 @@ test("the worker says a cancelled click when this extension's own lock.js tells 
   } finally { globalThis.chrome = real; }
 });
 
-test("an agent that comes to a copilot tab:the page is locked against every click before the lock is said set for it", async () => {
+test("an agent that comes to a copilot tab: the page is locked against every click before the lock is said set for it", async () => {
   const known = { tabs: null }, tabs = [{ id: 7, url: LEVER, status: "complete", groupId: -1 }];
   const listed = { application_id: 3, tab_id: 7, set: false, copilot: true };
   const before = locksWith([listed], tabs, { known });
