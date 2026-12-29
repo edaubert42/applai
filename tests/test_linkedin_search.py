@@ -208,9 +208,11 @@ def test_without_words_every_title_is_kept_but_no_offer_already_known(
     assert [url for url, *_ in _offers(engine)] == [_view(4100000004)]
 
 
+@pytest.mark.parametrize("day", [20, 21, 22], ids=["friday", "saturday", "sunday"])
 def test_one_request_in_20_minutes_and_the_same_search_once_an_hour(
-    data_dir: Path, linkedin: LinkedIn, tick: Tick
+    data_dir: Path, linkedin: LinkedIn, clock: Clock, tick: Tick, day: int
 ):
+    clock.now = NOON.replace(day=day)
     _write_profile(data_dir, AI, DATA, AI)
     for minutes in (0, 19, 1, 20, 19, 1, 20):  # at 0, 19, 20, 40, 59, 60 and 80
         tick(minutes)
@@ -219,16 +221,41 @@ def test_one_request_in_20_minutes_and_the_same_search_once_an_hour(
     assert asked == [AI_QUERY, DATA_QUERY, AI_QUERY, DATA_QUERY]  # none at 40: both within the hour
 
 
-@pytest.mark.parametrize(
-    ("at", "requests"),
-    [((20, 7, 59), 0), ((20, 8, 0), 1), ((20, 19, 59), 1), ((20, 20, 0), 0), ((21, 12, 0), 0)],
-)
-def test_it_searches_from_8_to_20_on_weekdays(
-    linkedin: LinkedIn, clock: Clock, tick: Tick, at: tuple[int, int, int], requests: int
+@pytest.mark.parametrize("day", [21, 22], ids=["saturday", "sunday"])
+def test_on_a_weekend_no_search_is_asked_for_an_hour_after_a_refusal(
+    data_dir: Path, linkedin: LinkedIn, clock: Clock, tick: Tick, day: int
 ):
-    clock.now = datetime(2026, 11, *at, tzinfo=PARIS)
+    _write_profile(data_dir, AI, DATA)
+    linkedin.answers = [httpx2.Response(429)]
+    clock.now = NOON.replace(day=day)
+    tick()
+    tick(20)
+    tick(39)
+    assert len(linkedin.requests) == 1
+    tick(1)
+    assert len(linkedin.requests) == 2
+
+
+@pytest.mark.parametrize("day", [20, 21, 22], ids=["friday", "saturday", "sunday"])
+@pytest.mark.parametrize(
+    ("at", "requests"), [((7, 59), 0), ((8, 0), 1), ((19, 59), 1), ((20, 0), 0)]
+)
+def test_it_searches_from_8_to_20_every_day(
+    linkedin: LinkedIn, clock: Clock, tick: Tick, day: int, at: tuple[int, int], requests: int
+):
+    clock.now = datetime(2026, 11, day, *at, tzinfo=PARIS)
     tick()
     assert len(linkedin.requests) == requests
+
+
+def test_a_search_read_on_sunday_evening_asks_on_monday_for_the_time_since(
+    linkedin: LinkedIn, clock: Clock, tick: Tick
+):
+    clock.now = datetime(2026, 11, 22, 19, 55, tzinfo=PARIS)
+    tick()
+    clock.now = datetime(2026, 11, 23, 8, 0, tzinfo=PARIS)
+    tick()
+    assert linkedin.asked()[1:] == [(AI_QUERY, "r43500")]  # 12 hours and 5 minutes
 
 
 def test_two_ticks_at_once_make_one_request(linkedin: LinkedIn, tick: Tick):
@@ -378,7 +405,7 @@ def test_a_page_full_of_a_long_pause_neither_clears_nor_repeats_the_advice_alrea
     assert FULL in _scan_errors(client)
 
 
-@pytest.mark.parametrize("at", [NOON, datetime(2026, 11, 21, 12, 0, tzinfo=PARIS)])
+@pytest.mark.parametrize("at", [NOON, NOON.replace(hour=21)])
 def test_splitting_a_full_search_clears_its_message_before_any_new_search(
     data_dir: Path,
     linkedin: LinkedIn,
@@ -395,7 +422,7 @@ def test_splitting_a_full_search_clears_its_message_before_any_new_search(
     assert _scan_errors(client) == [FULL]  # the search is still the profile's
 
     _write_profile(data_dir, AI[:1], AI[1:])
-    clock.now = at + timedelta(minutes=2)  # too soon to ask again, or on a Saturday
+    clock.now = at + timedelta(minutes=2)  # too soon to ask again, or at night
     tick()
 
     assert len(linkedin.requests) == 1
