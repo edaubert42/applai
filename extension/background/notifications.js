@@ -1,7 +1,7 @@
 // The notifications of the good offers the LinkedIn search just found (applai.offers.notifications). Each
 // minute applAI lists those not notified yet: each gives one, more than MANY give a single one, and
 // they are then marked shown; not marked, the same ones show again under the same id. « Postuler » accepts
-// the offer, as « Intéressé » does, and its tab opens in front (fronts.js) with the side panel, or a
+// the offer, as « Intéressé » does, and its page opens in front (fronts.js) with the side panel, or a
 // notification says why not. « Voir l'offre » and a click on the notification open applAI. The worker may
 // start at the click: the notification's id holds its offers and the window in front as it was shown,
 // where the panel opens. Nothing here sends or authorizes a send (ADR 0003).
@@ -9,7 +9,7 @@ import { READ } from "../background.js";
 import { openAskedTabs } from "../code_fill.js";
 import { lookup, readLanguage, t } from "../texts.js";
 import { APPLAI, applaiFetch, send } from "./connection.js";
-import { askFront, notify, openIn, showTab, TAB } from "./fronts.js";
+import { askFront, inTurn, notify, openIn, TAB } from "./fronts.js";
 import { lastLocks } from "./send_lock.js";
 
 const LISTED = "/api/browser/notifications";
@@ -79,9 +79,8 @@ async function apply(offer, id, windowId, panels, fetch, browser) {
   const answer = await send(fetch, browser, `${LISTED}/${offer}/accept`, {});
   const body = await answer?.json().catch(() => null), applicationId = body?.application_id;
   if (answer?.ok && Number.isInteger(applicationId)) {
-    if (await showTab(applicationId, browser, lastLocks)) return;
-    await askFront(applicationId, windowId, browser).catch(() => {}); // not kept: the tab opens behind
-    await openAskedTabs(fetch, browser);
+    const shown = await inTurn(applicationId, () => askFront(applicationId, body.offer_url, windowId, fetch, browser, lastLocks));
+    if (!shown) await openAskedTabs(fetch, browser);
     return;
   }
   await readLanguage(browser);
