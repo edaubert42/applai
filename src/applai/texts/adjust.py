@@ -33,8 +33,8 @@ from applai.profile import Profile
 from applai.texts import drafting as d
 from applai.texts.draft.agent import drafting_spec, prompt_edits, prompt_writing_rules
 from applai.texts.draft.answer import (
+    ADJUSTED_LETTER_WORDS,
     COVER_LETTER,
-    LETTER_WORDS,
     AnswerStatus,
     rendered,
     sentence_text,
@@ -47,6 +47,7 @@ from applai.texts.draft.checks import (
     _run_id,
 )
 from applai.texts.draft.judge import judge_answers
+from applai.texts.draft.opening import flag_opening, prompt_openings
 
 PASSAGE_PROMPT = """
 passage, with rejected: the candidate asks for that passage of rejected's text alone to be
@@ -148,8 +149,11 @@ def redraft_passage(
         fields, index, kind = application.form_fields or [], answer.field_index, answer.kind
         before, old = (answer.text, answer.edited_text, answer.status), answer.sentences
         shown = answer.edited_text or answer.text
-        rules = prompt_writing_rules(session, application.user_id)
-        edits = prompt_edits(session, application.user_id)
+        rules, edits, openings = (
+            prompt_writing_rules(session, application.user_id),
+            prompt_edits(session, application.user_id),
+            prompt_openings(session, application.id, kind == COVER_LETTER),
+        )
         lang, ids = application.copilot_language, (offer.id, application.id)
     # each passage's start, text, new sentences and new words
     run_id, replaced = 0, list[tuple[int, str, list[dict[str, Any]], str]]()
@@ -161,7 +165,7 @@ def redraft_passage(
         if asked.instruction:
             rejected["instruction"] = asked.instruction
         spec = drafting_spec(
-            sent, fields, [index], None, profile, rejected, None, rules, edits, lang
+            sent, fields, [index], None, profile, rejected, None, rules, edits, lang, None, openings
         )
         spec = spec.model_copy(update={"system_prompt": spec.system_prompt + PASSAGE_PROMPT})
         try:
@@ -183,7 +187,7 @@ def redraft_passage(
     text, sentences = _placed(shown, old, replaced)
     _check_length(database, run_id, kind, fields[index], text)
     if kind == COVER_LETTER and before[1] is None:  # the letter drafted, not the candidate's
-        _check_structure(database, run_id, sentences, LETTER_WORDS)
+        _check_structure(database, run_id, sentences, ADJUSTED_LETTER_WORDS)
     asked.ready(aid, text)
     judged = DraftAnswer(sentences=sentences, kind=kind, field_index=index)
     judge_answers(runner, database, *ids, [judged], profile, fields, sent["company"] or "")
@@ -197,6 +201,7 @@ def redraft_passage(
         answer.status, answer.edited_text, answer.base_answer = AnswerStatus.PENDING, None, None
         answer.judge_issues = judged.judge_issues
         on_replace(session, application, answer, shown)
+        flag_opening(session, answer, profile)  # it writes: after on_replace, which may lock
 
 
 def kept_error(application: Application) -> str | None:

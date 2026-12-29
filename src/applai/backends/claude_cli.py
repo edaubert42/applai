@@ -1,7 +1,7 @@
 """The ClaudeCLI backend runs an agent with `claude -p` on the candidate's subscription (ADR 0002).
 
 Every run passes --tools "" and --strict-mcp-config with no --mcp-config (ADR 0003): the agent
-gets no tool. Two exceptions. Under ADR 0026, run_on_web gives WebSearch and WebFetch alone, for
+gets no tool. Two exceptions. Under ADR 0027, run_on_web gives WebSearch and WebFetch alone, for
 WEB_TIMEOUT_S at most. Under ADR 0011, run_in_chrome adds Claude in Chrome's tools
 alone (`--chrome --allowedTools "mcp__claude-in-chrome__*"`, --tools "" kept), held to its one
 tab by the hook its settings file runs (applai.chrome.settings). It may wait CHROME_TIMEOUT_S:
@@ -115,7 +115,7 @@ class ClaudeCLI:
         return self._call(spec, [*command, *chrome], self.chrome_timeout_s, env, cwd)
 
     def run_on_web(self, spec: AgentSpec) -> AgentResult:
-        """The built-in WebSearch and WebFetch alone, allowed without asking (ADR 0026)."""
+        """The built-in WebSearch and WebFetch alone, allowed without asking (ADR 0027)."""
         command = [*self.command(spec, WEB_TOOLS), "--allowedTools", WEB_TOOLS]
         return self._call(spec, command, self.web_timeout_s)
 

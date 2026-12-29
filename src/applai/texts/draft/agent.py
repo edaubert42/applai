@@ -64,27 +64,37 @@ about the candidate you may rely on.
 - Any other question, not "text" nor a message: about 150 words, 200 at most, fewer when
   its label states a lower limit in words; its first sentences carry the essential (why
   this offer, what the candidate brings), the rest backs it with facts.
-- cover_letter, when asked: the letter's body as exactly 3 paragraphs, each a list of
-  sentences, 200 to 250 words in all, that name the company at least once, with no
-  address, no greeting and no sign-off: they are added for you.
-  1. Vous: what draws the candidate to the company and its mission, in their own words,
-     without copying the offer.
-  2. Moi: one or two concrete projects and what was measured, not a list of tools.
-  3. Nous: what the candidate brings to the role, their interest restated, their
-     availability when a fact states it, and an invitation to talk.
+- cover_letter, when asked: the letter's body as 4 paragraphs, each a list of
+  sentences, 250 to 300 words in all, never over 300, that name the company at least once,
+  with no address, no greeting and no sign-off: they are added for you.
+  1. Vous, 2 to 4 sentences written for this offer: one precise mission of the offer, in the
+     candidate's own words, what they like in it, and that they want to join this company.
+     The reason comes from a fact, never invented; no sentence of the offer is copied.
+  2. Moi: the experience closest to this job, what the candidate built there, for whom, and
+     what was measured, not a list of tools.
+  3. Parcours: one or two of the candidate's own projects, then the earlier work that led to
+     this job. 3 paragraphs when no fact states any: leave this one out.
+  4. Nous, written for this offer: what the candidate brings to the offer's first two needs,
+     then their availability for this contract when a fact states it.
+  Speak of clients only when the offer puts the job in contact with them: that the company
+  has clients is not enough. If not, tell the same experience through the teams and the
+  users, without the word "client".
+- openings, when given: the first sentences of the candidate's other letters, newest first.
+  Never open the cover_letter like one of them, neither in its words nor in its turn of
+  phrase. They are not facts.
 - formal, with cover_letter: true when the company is very formal (a bank, an
   administration, a large group), judging from the offer; its letter then gets the formal
   closing. false otherwise.
-- base_letter, when given: the candidate's own cover letter, in the letter's language. Keep
-  its paragraphs where they fit the three parts above and adapt mostly the opening and the
-  end to this offer; where it does not fit them, the three parts win. It is not a fact:
-  each sentence taken from it still cites the facts it states, and a sentence no valid fact
-  from the fact list backs is not written.
+- base_letter, when given: the candidate's own cover letter, in the letter's language. It
+  gives the tone, and the facts of the paragraphs Moi and Parcours. Never take its opening,
+  its ending or what it says of clients: write them for this offer, as above. It is not a
+  fact: each sentence taken from it still cites the facts it states, and a sentence no valid
+  fact from the fact list backs is not written.
 - rejected, when given: the candidate rejected your earlier text for that field, for the
   reason they give, or left remarks on passages and/or an instruction. Write it again,
   following every remark and instruction.
 - short, when given: write the cover_letter again as a shorter version, 150 to 200 words in
-  all, keeping its 3 paragraphs, cited sentences, and no address, greeting or sign-off.
+  all, keeping its paragraphs, cited sentences, and no address, greeting or sign-off.
 - writing_rules, when given: the candidate's writing rules, each with its passage and text.
   A rule from a past remark names the passage it was about; a rule with no passage holds for
   every text. Follow every rule, but a rule never allows a sentence without a valid fact
@@ -208,12 +218,14 @@ def drafting_spec(
     edits: list[dict[str, str]] | None = None,
     language: str | None = None,
     written: list[dict[str, str]] | None = None,
+    openings: list[str] | None = None,
 ) -> AgentSpec:
     """What the Drafting agent is sent: the offer, the fields to draft, the profile's parts,
     the base letter in the letter's language when a letter is asked and the profile has one,
     any writing rules and recent edits, the text the candidate rejected, with their reason,
-    when one field is drafted again, the language the candidate chose, if any, and the texts
-    a by-hand application already has (prompt_written), if any."""
+    when one field is drafted again, the language the candidate chose, if any, the texts
+    a by-hand application already has (prompt_written), if any, and for a letter, or a passage
+    of one, how the candidate's other letters open (draft.opening.prompt_openings), if any."""
     sent: dict[str, Any] = {
         "offer": {name: value for name, value in offer.items() if value},
         "questions": [_question(i, fields[i]) for i in questions],
@@ -243,6 +255,8 @@ def drafting_spec(
         sent["language"] = language
     if written:
         sent["written"] = written
+    if openings:
+        sent["openings"] = openings
     prompt = SYSTEM_PROMPT + LANGUAGE_PROMPT if language else SYSTEM_PROMPT
     if written:
         prompt += WRITTEN_PROMPT

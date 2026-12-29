@@ -1,9 +1,13 @@
 import pytest
 
-from applai.text import names_company, slugify, without_gender_marker
+from applai.text import fold, names_company, slugify, without_gender_marker
 
 DASH = "\N{EN DASH}"
 CONFIRMATION = "Confirmation de votre candidature Brightlake"
+
+
+def test_the_middle_dot_of_inclusive_writing_separates_no_word() -> None:
+    assert fold("Développeur·se") == "developpeurse"
 
 
 @pytest.mark.parametrize(

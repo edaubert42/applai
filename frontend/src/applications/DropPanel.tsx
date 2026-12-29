@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ApiError, DROP_REASONS, api, type DropReason } from "../api";
 import DeclinePanel from "../shared/DeclinePanel";
 import { useSettings } from "../shared/lib/settings";
@@ -7,10 +7,12 @@ import { useSettings } from "../shared/lib/settings";
 export default function DropPanel({
   id,
   offerClosed,
+  away,
   onEnd,
 }: {
   id: number;
   offerClosed: boolean;
+  away: boolean;
   /** The panel closes: dropped is true once the application moved, the board loads again. */
   onEnd: (dropped: boolean) => void;
 }) {
@@ -18,6 +20,11 @@ export default function DropPanel({
   // A ref, not state: the panel's key listener may still hold the render from before the failure came back.
   const dropBusy = useRef(false);
   const [dropFailed, setDropFailed] = useState(false);
+
+  // Off screen it closes, unless a drop is on its way: its failure has to show.
+  useEffect(() => {
+    if (away && !dropBusy.current) onEnd(false);
+  }, [away]); // eslint-disable-line react-hooks/exhaustive-deps
 
   function drop(reasons: DropReason[], note: string) {
     if (dropBusy.current) return; // Enter pressed again while the drop is on its way

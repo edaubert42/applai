@@ -141,6 +141,7 @@ describe("the strip of the sends", () => {
   });
 
   it("follows the contract filter, and its period leaves the rows below as they are", async () => {
+    localStorage.setItem("applai.toggle", "sent");
     await openBoard({ sent: [sent(TODAY, { contract_type: "permanent" }), sent("2026-10-03T15:00:00Z", { contract_type: "internship" })] });
     expect(figures()[0]).toEqual(["1", "depuis le 14 déc."]);
 
@@ -157,6 +158,7 @@ describe("the strip of the sends", () => {
 
   it("changes at once on a click on « Refus »", async () => {
     let row = sent(TODAY);
+    localStorage.setItem("applai.toggle", "sent");
     await openBoard({}, {
       "GET /api/applications": () =>
         applicationsRoutes(row.state === "refused" ? { refused: [row] } : { sent: [row] })["GET /api/applications"],
@@ -168,7 +170,7 @@ describe("the strip of the sends", () => {
 
     fireEvent.click(screen.getByRole("button", { name: fr["applications.refuse"] }));
 
-    await screen.findByRole("button", { name: fr["applications.refuse_undo"] });
+    await screen.findByRole("button", { name: `${fr["applications.toggle.ended"]} 1` });
     expect(figures()[2]).toEqual(["100 %", "1 refus"]);
   });
 

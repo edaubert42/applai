@@ -7,9 +7,6 @@ import fr from "../locales/fr.json";
 
 afterEach(() => vi.unstubAllGlobals());
 
-const fill = (template: string, values: Record<string, string | number>) =>
-  template.replace(/\{(\w+)\}/g, (_, name: string) => String(values[name]));
-
 const board = () =>
   applicationsRoutes({
     in_progress: [aRow({ id: 3, offer_id: 3, title: "Assistant douane", state: "filled", contract_type: "internship" })],
@@ -75,15 +72,15 @@ describe("the contract filter of the Applications dashboard", () => {
     await openScreen();
 
     pick("CDI (2)");
-    expect(titles()).toEqual(["Chef de quai", "Agent de transit"]);
+    expect(titles()).toEqual(["Chef de quai"]);
     expect(filter().textContent).toBe("CDI (2)");
-    expect(screen.getByRole("region", { name: fill(fr["applications.group.in_progress"], { n: 1 }) })).toBeTruthy();
+    expect(screen.getByRole("button", { name: `${fr["applications.toggle.sent"]} 1` })).toBeTruthy();
 
     pick("Alternance (0)");
     expect(titles()).toEqual([]);
 
     pick("Tous (5)");
-    expect(titles()).toHaveLength(5);
+    expect(titles()).toHaveLength(4);
   });
 
   it("is shared with the Review screen, in both directions, and kept across reloads", async () => {
@@ -101,6 +98,7 @@ describe("the contract filter of the Applications dashboard", () => {
     fireEvent.click(await screen.findByRole("button", { name: fr["nav.applications"] }));
     await screen.findAllByRole("region");
     expect(filter().textContent).toBe("CDI (2)");
-    expect(titles()).toEqual(["Chef de quai", "Agent de transit"]);
+    expect(titles()).toEqual(["Chef de quai"]);
+    expect(screen.getByRole("button", { name: `${fr["applications.toggle.sent"]} 1` })).toBeTruthy();
   });
 });

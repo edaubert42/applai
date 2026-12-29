@@ -7,7 +7,7 @@ MCP server will be a change to this module, never something a spec can ask for.
 
 Two exceptions, each a method of its own, traced as run_agent is. Under ADR 0011,
 AgentRunner.run_in_chrome(spec, settings) runs an agent with Claude in Chrome's tools alone, held
-to its one tab by the hook its settings file runs (applai.chrome.settings). Under ADR 0026,
+to its one tab by the hook its settings file runs (applai.chrome.settings). Under ADR 0027,
 AgentRunner.run_on_web(spec) runs one with WebSearch and WebFetch alone: the company_reader
 (applai.texts.draft.company).
 
@@ -269,7 +269,7 @@ class AgentRunner:
         application_id: int,
         succeeded: str = OK,
     ) -> AgentResult:
-        """Run the agent with WebSearch and WebFetch alone (ADR 0026), recorded as run_agent
+        """Run the agent with WebSearch and WebFetch alone (ADR 0027), recorded as run_agent
         records it, on a backend that reaches the web. succeeded is the outcome of a run that
         succeeds: RUNNING when the caller gives it its own once it has checked what it found."""
         backend = self.backend

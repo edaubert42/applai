@@ -1,5 +1,5 @@
 """The company_reader agent: before an application's first cover letter is drafted, it looks on the
-web for up to MAX_FACTS company facts that matter for the job (ADR 0026).
+web for up to MAX_FACTS company facts that matter for the job (ADR 0027).
 
 It is sent the company's name and the offer's title and description, nothing of the candidate.
 Code reads each fact's page again and keeps the fact only when its quote is in the page's text

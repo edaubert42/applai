@@ -87,6 +87,7 @@ MOVES = {
 }
 for _origin in BELOW_VALIDATED:
     MOVES["application"][(_origin, "dropped")].add("supervisor")
+MOVES["application"][("created", "dropped")].add("form_capture")  # a duplicate's form (#1456)
 for _gate in FAST_APPLY_GATES:
     MOVES["application"][_gate].add("fast_apply")
 for _gate in COPILOT_GATES:

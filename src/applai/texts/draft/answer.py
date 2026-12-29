@@ -3,13 +3,14 @@
 A short field (type text or number) is asked for its value alone; a message (a textarea labeled
 message) for a note to the company; any other open question for about 150 words, refused over
 200, or over a lower limit in words its label states, as one over its field's max_chars is
-(length_problem). The cover letter's body comes in 3 paragraphs of cited sentences (Vous, Moi,
-Nous), 200 to 250 words give or take 10 %, or is refused the same way (letter_problem). A very
-formal company's letter gets the formal closing, which the candidate may switch in Review
-(applai.texts.correct.set_formal) without drafting it again; a redraft keeps it. Code adds its
-greeting and sign-off, and a message's, which cite no fact, in the offer's language, or the one
-the candidate chose in the extension (copilot). Code (applai.texts.draft.checks) refuses a run
-that misses a limit: nothing here reads or writes the database.
+(length_problem). The cover letter's body comes in 4 paragraphs of cited sentences (Vous, Moi,
+Parcours, Nous), or 3 with no Parcours to tell, 250 to 300 words, 10 % under at most and never
+over, or is refused the same way (letter_problem). A very formal company's letter gets the
+formal closing, which the candidate may switch in Review (applai.texts.correct.set_formal)
+without drafting it again; a redraft keeps it. Code adds its greeting and sign-off, and a
+message's, which cite no fact, in the offer's language, or the one the candidate chose in the
+extension (copilot). Code (applai.texts.draft.checks) refuses a run that misses a limit: nothing
+here reads or writes the database.
 """
 
 import re
@@ -24,10 +25,13 @@ from applai.texts.draft.fields import is_message
 
 QUESTION, COVER_LETTER = "question", "cover_letter"  # draft_answers.kind
 ANSWER_WORDS = 200  # the most words of an open answer neither short nor a message; 150 asked
-LETTER_PARAGRAPHS = 3  # in a letter's body, short or not: Vous, Moi, Nous
-LETTER_WORDS = (200, 250)  # from and to, in the letter's body
+LETTER_PARAGRAPHS = (3, 4)  # from and to, in a letter's body, short or not: 4 are asked
+LETTER_WORDS = (250, 300)  # from and to, in the letter's body
 SHORT_LETTER_WORDS = (150, 200)  # likewise, in a short cover letter's body
-WORDS_MARGIN = 0.1  # a letter this much shorter or longer than its range still passes (owner)
+# Likewise, once a passage alone is written again: the letter may be short, or older than its range.
+ADJUSTED_LETTER_WORDS = (SHORT_LETTER_WORDS[0], LETTER_WORDS[1])
+# A letter this much shorter or longer than its range still passes, never one over LETTER_WORDS.
+WORDS_MARGIN = 0.1
 # The greeting and the sign-off code adds to a letter, in the offer's language.
 _LETTER_ENDS = {"fr": ("Madame, Monsieur,", "Cordialement,"),
                 "en": ("Dear Hiring Team,", "Kind regards,")}  # fmt: skip
@@ -88,8 +92,9 @@ def letter_problem(
 ) -> str | None:
     """Why a letter's body (paragraphed) misses its structure, or None: LETTER_PARAGRAPHS
     paragraphs, of words words in all, from and to."""
-    if (paragraphs := len({s.get("paragraph", 0) for s in letter})) != LETTER_PARAGRAPHS:
-        return f"the cover letter has {paragraphs} paragraphs, not {LETTER_PARAGRAPHS}"
+    fewest, most = LETTER_PARAGRAPHS
+    if not fewest <= (paragraphs := len({s.get("paragraph", 0) for s in letter})) <= most:
+        return f"the cover letter has {paragraphs} paragraphs, not {fewest} to {most}"
     low, high = words
     if not low <= (count := len(rendered(letter).split())) <= high:
         return f"the cover letter has {count} words, not {low} to {high}"

@@ -78,14 +78,14 @@ def _open_screen(page: Page, base: str, screen: str) -> None:
     page.on("pageerror", lambda err: errors.append(err))
     page.goto(base, wait_until="domcontentloaded")
     page.get_by_role("navigation").wait_for()
-    waiting = page.get_by_role("heading", name=LABELS["waiting"])
-    if screen in ("applications", "correct", "validation", "sent"):
+    if screen in ("applications", "correct", "validation", "sent", "trace"):
         page.get_by_role("button", name=LABELS["applications_tab"]).click()
+        board = page.get_by_role("button", name=LABELS["to_finalize"])
         back = page.get_by_role("button", name=LABELS["back"])
-        waiting.or_(back).first.wait_for()
+        board.or_(back).first.wait_for()
         if back.is_visible():
             back.click()
-        waiting.wait_for()
+        board.wait_for()
     if screen == "correct":
         page.get_by_role("button", name=LABELS["correct"]).first.click()
         page.get_by_role("button", name=LABELS["validate_answers"]).wait_for()
@@ -93,6 +93,7 @@ def _open_screen(page: Page, base: str, screen: str) -> None:
         page.get_by_role("button", name=LABELS["check"]).first.click()
         page.get_by_role("heading", name=LABELS["problems"]).wait_for()
     elif screen == "sent":
+        page.get_by_role("button", name=LABELS["sent_toggle"]).click()
         page.get_by_role("button", name=LABELS["see_sent"]).first.click()
         page.get_by_role("tablist", name=LABELS["sent_tabs"]).wait_for()
     elif screen == "review":
@@ -100,12 +101,9 @@ def _open_screen(page: Page, base: str, screen: str) -> None:
         page.get_by_role("button", name=LABELS["review_tab"]).click()
         page.locator("[data-row-id]").first.or_(page.get_by_text(LABELS["no_offer"])).wait_for()
     elif screen == "trace":
-        total = page.get_by_test_id("trace-total")
-        total.or_(waiting).first.wait_for()
-        if not total.is_visible():
-            page.get_by_label(LABELS["more"]).first.click()
-            page.get_by_role("button", name=LABELS["trace"]).first.click()
-            total.wait_for()
+        page.get_by_label(LABELS["more"]).first.click()
+        page.get_by_role("button", name=LABELS["trace"]).first.click()
+        page.get_by_test_id("trace-total").wait_for()
     elif screen in _TAB_WAIT:
         tab, headings = _TAB_WAIT[screen]
         page.get_by_role("button", name=tab).click()

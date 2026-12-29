@@ -2,8 +2,8 @@
 // settings chose: steps, failures, Review, files, on Northwind.
 import { afterEach, expect, test, vi } from "vitest";
 
-import extensionEn from "../../extension/locales/en.json";
-import extensionFr from "../../extension/locales/fr.json";
+import extensionEn from "../../extension/locales/en.js";
+import extensionFr from "../../extension/locales/fr.js";
 import webEn from "./locales/en.json";
 import webFr from "./locales/fr.json";
 import { FILES, openWindow, type Reply, settle, setup, STATUS } from "./tests/extension-panel-fakes";

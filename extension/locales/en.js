@@ -1,4 +1,4 @@
-{
+export default {
   "menu.write_answer": "applAI: draft the answer",
   "frame.in_use": "applAI is using this tab",
   "frame.copilot": "applAI is filling this tab · Wait until it is done to edit",
@@ -59,6 +59,12 @@
   "message.unfilled": "Field left unfilled.",
   "message.site_entry_error": "An entry the site opened is in error.",
   "message.unread_field": "page {detail}: field not read, to fill in the tab",
+  "message.not_judged": "the drafting check did not read this answer.",
+  "message.judge_sentence": "sentence {detail}",
+  "message.judge_unsupported": "sentence {detail} is not supported by its cited facts.",
+  "message.judge_answer.short_value": "a short field expects a value, not a sentence.",
+  "message.judge_answer.company_not_named": "the letter or message does not name the company.",
+  "message.judge_answer.opening_reused": "the letter opens like another of your letters.",
   "unconfirmed.title": "Send not confirmed",
   "unconfirmed.message": "applAI did not see the confirmation of the send.",
   "unconfirmed.not_read": "Your corrections were not read.",
@@ -292,4 +298,4 @@
   "window.own_cv": "applAI's CV",
   "window.cv_kept": "CV not attached: the site keeps its own",
   "window.view": "View"
-}
+};

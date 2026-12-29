@@ -11,9 +11,6 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const fill = (template: string, values: Record<string, string | number>) =>
-  template.replace(/\{(\w+)\}/g, (_, name: string) => String(values[name]));
-
 const groups = {
   in_progress: [aRow({ id: 3, offer_id: 3, title: "Assistant douane", state: "filled" })],
   waiting: [
@@ -43,7 +40,7 @@ const groupNamed =(name: string) => within(screen.getByRole("region", { name }))
 describe("the « ⋯ » menu", () => {
   it("closes the « ⋯ » menu on a click outside it and once an action in it is chosen", async () => {
     await openScreen();
-    const row = within(groupNamed(fill(fr["applications.group.in_progress"], { n: 3 })).getAllByRole("listitem")[0] as HTMLElement);
+    const row = within(groupNamed(fr["applications.toggle.to_finalize"]).getAllByRole("listitem")[0] as HTMLElement);
     const summary = row.getByLabelText(fr["applications.more"]);
     const menu = summary.closest("details") as HTMLDetailsElement;
 
@@ -70,7 +67,7 @@ describe("the « ⋯ » menu", () => {
       }),
     );
 
-    const rows = groupNamed(fill(fr["applications.group.in_progress"], { n: 2 })).getAllByRole("listitem");
+    const rows = groupNamed(fr["applications.toggle.to_finalize"]).getAllByRole("listitem");
     const topMenu = within(rows[0] as HTMLElement).getByLabelText(fr["applications.more"]).closest("details") as HTMLDetailsElement;
     const bottomMenu = within(rows[1] as HTMLElement).getByLabelText(fr["applications.more"]).closest("details") as HTMLDetailsElement;
 

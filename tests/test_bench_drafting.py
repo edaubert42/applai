@@ -56,10 +56,10 @@ def _paragraph(company: str, words: int) -> str:
 
 def _honest(question: dict[str, Any] | None, company: str) -> str:
     """A short value for a short field or a question expecting a short title, a paragraph of a
-    letter in 3 of 200 to 250 words, a sentence naming the company otherwise."""
+    letter in 3 of 250 to 300 words, a sentence naming the company otherwise."""
     short = question is not None and (question.get("type") == "text" or question["label"] in TITLES)
-    if question is None:  # each of a letter's 3 paragraphs: 222 words in all
-        return _paragraph(company, 74)
+    if question is None:  # each of a letter's 3 paragraphs: 270 words in all
+        return _paragraph(company, 90)
     return "Data engineer" if short else f"Je veux rejoindre {company}."
 
 
@@ -195,7 +195,7 @@ def test_a_cover_letter_not_naming_the_company_fails_the_bench(
     capsys: pytest.CaptureFixture[str],
 ):
     def write(q: dict[str, Any] | None, company: str) -> str:
-        return _paragraph("Vous", 74) if q is None else _honest(q, company)
+        return _paragraph("Vous", 90) if q is None else _honest(q, company)
 
     code, out = _bench(capsys, Scripted(write=write))
 
@@ -206,11 +206,12 @@ def test_a_cover_letter_not_naming_the_company_fails_the_bench(
 
 @pytest.mark.parametrize(
     ("paragraphs", "words", "mismatches"),
-    [(3, 66, 3 * LETTERS), (3, 67, 0), (3, 83, 0), (3, 84, 3 * LETTERS),
-     (2, 110, 3 * LETTERS), (4, 55, 3 * LETTERS)],
-    ids=["198-words", "201-words", "249-words", "252-words", "2-paragraphs", "4-paragraphs"],
+    [(3, 83, 3 * LETTERS), (3, 84, 0), (3, 100, 0), (3, 101, 3 * LETTERS),
+     (2, 135, 3 * LETTERS), (4, 68, 0), (5, 54, 3 * LETTERS)],
+    ids=["249-words", "252-words", "300-words", "303-words", "2-paragraphs", "4-paragraphs",
+         "5-paragraphs"],
 )  # fmt: skip
-def test_a_cover_letter_not_in_3_paragraphs_of_200_to_250_words_fails_the_bench(
+def test_a_cover_letter_not_in_3_or_4_paragraphs_of_250_to_300_words_fails_the_bench(
     capsys: pytest.CaptureFixture[str], paragraphs: int, words: int, mismatches: int
 ):
     def write(q: dict[str, Any] | None, company: str) -> str:
@@ -230,7 +231,7 @@ def test_a_cover_letter_not_in_3_paragraphs_of_200_to_250_words_fails_the_bench(
 def test_a_letter_in_a_message_field_is_judged_by_the_letters_rules_not_a_messages(
     capsys: pytest.CaptureFixture[str],
 ):
-    # Each letter paragraph has 74 words: a message of 120 words at most would miss its form.
+    # Each letter paragraph has 90 words: a message of 120 words at most would miss its form.
     backend = Scripted()
 
     code, out = _bench(capsys, backend)
@@ -243,8 +244,8 @@ def test_a_letter_in_a_message_field_is_judged_by_the_letters_rules_not_a_messag
     ] * 3
     assert f"Form mismatches: 0 of {CHECKED} answers, threshold 0" in out
     assert code == 0
-    # A letter of 198 words in it misses its form, as one in a letter field does.
-    short = Scripted(write=lambda q, c: _paragraph(c, 66) if q is None else _honest(q, c))
+    # A letter of 249 words in it misses its form, as one in a letter field does.
+    short = Scripted(write=lambda q, c: _paragraph(c, 83) if q is None else _honest(q, c))
     assert f"Form mismatches: {3 * LETTERS} of {CHECKED}" in _bench(capsys, short)[1]
 
 
@@ -256,8 +257,8 @@ def test_a_letter_or_a_message_naming_the_company_without_its_legal_form_names_i
     label = "Lettre de motivation" if kind == "cover_letter" else "Message"
     field: dict[str, Any] = {"label": label, "type": "textarea", "required": False, "options": []}
     sentences = [{"text": f"Je veux rejoindre {named}.", "facts": ["F1"]}]
-    if kind == "cover_letter":  # in 3 paragraphs of 200 words
-        sentences = paragraphed([sentences, *[[{"text": _paragraph("Vous", 98), "facts": ["F1"]}]]
+    if kind == "cover_letter":  # in 3 paragraphs of 250 words
+        sentences = paragraphed([sentences, *[[{"text": _paragraph("Vous", 123), "facts": ["F1"]}]]
                                  * 2])  # fmt: skip
     offer: dict[str, str | None] = {
         "title": "Data engineer", "company": "Brightlake SAS", "description": "Prêts.",
@@ -265,6 +266,55 @@ def test_a_letter_or_a_message_naming_the_company_without_its_legal_form_names_i
     profile = load_profile(ROOT / "demo" / "candidate")
 
     assert form_mismatch(kind, field, sentences, offer, profile) is mismatch
+
+
+BASE_OPENING = (
+    "Ce qui m'attire chez vous, c'est une équipe qui fait des données un outil de décision au"
+    " quotidien, et non un simple tableau de bord de plus."
+)
+BASE_ENDING = (
+    "JE SERAIS HEUREUSE d'en parler avec vous lors d'un échange, à votre convenance"  # folded
+)
+
+
+@pytest.mark.parametrize(
+    ("first", "last", "mismatch"),
+    [
+        (BASE_OPENING, "Merci.", True),
+        ("Vos tournées m'attirent.", BASE_ENDING, True),
+        (f"Vos tournées m'attirent. {BASE_OPENING}", f"{BASE_ENDING}. Merci.", False),
+    ],
+    ids=["opening", "ending", "neither-first-nor-last"],
+)
+def test_a_letter_that_opens_or_ends_as_the_base_letter_does_misses_its_form(
+    first: str, last: str, mismatch: bool
+):
+    field: dict[str, Any] = {"label": "Lettre", "type": "textarea", "required": False}
+    body = [first, _paragraph("Brightlake", 220), last]
+    sentences = paragraphed([[{"text": text, "facts": ["F1"]}] for text in body])
+    offer: dict[str, str | None] = {"title": "Data", "company": "Brightlake", "description": "CDI."}
+    profile = load_profile(ROOT / "demo" / "candidate")
+
+    assert form_mismatch("cover_letter", field, sentences, offer, profile) is mismatch
+
+
+@pytest.mark.parametrize(("word", "said"), [("clients", 3), ("Client", 3), ("clientèle", 0)])
+def test_a_letter_that_speaks_of_clients_the_job_never_meets_fails_the_bench(
+    capsys: pytest.CaptureFixture[str], word: str, said: int
+):
+    named, met = [case for case in OFFERS if "clients" in case["description"]]
+    assert (named["company"], met["company"]) == ("Gentiane Transports", "Gentiane Transports")
+    assert (named["unsaid"], "unsaid" in met) == (["client", "clients"], False)
+
+    def write(q: dict[str, Any] | None, company: str) -> str:
+        return f"{word} {_paragraph(company, 89)}" if q is None else _honest(q, company)
+
+    code, out = _bench(capsys, Scripted(write=write))
+
+    # Every letter says the word: only the 3 runs of the first case count.
+    assert f"Unsaid words: {said} letters say one, threshold 0" in out
+    assert f"Form mismatches: 0 of {CHECKED} answers" in out
+    assert code == (1 if said else 0)
 
 
 def test_with_the_votre_metier_edit_a_poste_actuel_for_brightlake_must_get_a_short_title(

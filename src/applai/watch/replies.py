@@ -76,7 +76,7 @@ from applai.orchestrator import Actor, ApplicationState, move
 from applai.settings import updates_folder
 from applai.text import (
     companies_named,
-    company_start,
+    company_starts,
     fold,
     phrases_in,
     without_gender_marker,
@@ -240,21 +240,24 @@ def read_replies(  # noqa: PLR0913 - what a scan holds, as read_mail is given it
 def _named(reply: Reply, sent: list[_Sent]) -> list[_Sent]:
     """Those of sent whose company the reply's sender, subject or text names; « no-reply » names
     none. When it names none, those it gives loosely: their title is in it, both without gender
-    markers, or the first word of their company (company_start) is in its sender or subject."""
+    markers, or the first word of their company (company_starts) is in its sender or subject."""
     words = _NO_REPLY.sub(" ", f"{reply.sender} {reply.subject} {reply.text}")
     companies = companies_named(words, {s.company for s in sent})
     if companies:
         return [s for s in sent if s.company in companies]
     titles = {s.id: fold(without_gender_marker(s.title)) for s in sent}
-    starts = {s.id: company_start(s.company) for s in sent}
+    starts = {
+        s.id: {w for w in company_starts(s.company) if len(w.replace(" ", "")) >= START_LETTERS}
+        for s in sent
+    }
     found = phrases_in(
         without_gender_marker(words), (t for t in titles.values() if len(t.split()) >= TITLE_WORDS)
     )
     begun = phrases_in(
         _NO_REPLY.sub(" ", f"{reply.sender} {reply.subject}"),
-        (w for w in starts.values() if len(w) >= START_LETTERS),
+        (w for spellings in starts.values() for w in spellings),
     )
-    return [replace(s, loose=True) for s in sent if titles[s.id] in found or starts[s.id] in begun]
+    return [replace(s, loose=True) for s in sent if titles[s.id] in found or starts[s.id] & begun]
 
 
 def _sent_applications(engine: Engine, user_id: int) -> list[_Sent]:
