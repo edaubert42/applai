@@ -1,4 +1,4 @@
-{
+export default {
   "menu.write_answer": "applAI : rédiger la réponse",
   "frame.in_use": "applAI utilise cet onglet",
   "frame.copilot": "applAI remplit cet onglet · Attends la fin pour modifier",
@@ -297,4 +297,4 @@
   "window.own_cv": "CV d'applAI",
   "window.cv_kept": "CV non joint : le site garde le sien",
   "window.view": "Voir"
-}
+};
