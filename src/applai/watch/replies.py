@@ -25,7 +25,10 @@ A sure invitation to an interview about one application, a calendar or video-cal
 mail that says an interview is proposed, set or moved, records the mail's date in interview_at the
 same way (#1390): it moves no state, and a date already there, the candidate's click or an earlier
 invitation, stays. The candidate's undo clears it; the mail is recorded read, so only a new
-invitation dates it again. The mail stays in the inbox.
+invitation dates it again. The mail stays in the inbox. The agent also copies the date, person and
+link of the meeting it sets, moves or cancels: code checks them and changes the interview round the
+mail is about, or adds it (watch.match.meeting). A cancellation dates no interview, only an
+exchange.
 
 A sure exchange about one application, any other mail a person at the company writes about it,
 records the mail's date in exchange_at the same way (#1391). So does a doubtful invitation naming
@@ -82,6 +85,7 @@ from applai.text import (
     without_gender_marker,
 )
 from applai.watch.mail import FIRST_READ, REPLY, Mailbox, Reply
+from applai.watch.match.meeting import PROMPT, SCHEMA, Meeting, record
 from applai.watch.notion import Fact, write_progress_in_background
 
 EARLY_REPLY = timedelta(days=3)  # a reply this long before the send is read again for it
@@ -117,10 +121,11 @@ still an acknowledgment. When you doubt that the mail is an acknowledgment, answ
 only doubt which application it confirms, answer "acknowledgment" with sure false.
 
 Answer kind "interview" for two mails only: a calendar or video-call invitation (Meet, Teams,
-Zoom...) from the company about the application, or a mail from the company that says in plain words
-that an interview is proposed, set or moved ("seriez-vous disponible jeudi pour un entretien ?",
-"we would like to interview you"). A mail that declines the application is a refusal, even after an
-interview. Never answer "interview" for:
+Zoom...) from the company about the application, its update or its cancellation, or a mail from the
+company that says in plain words that an interview is proposed, set, moved or cancelled
+("seriez-vous disponible jeudi pour un entretien ?", "we would like to interview you",
+« l'entretien de jeudi est annulé »). A mail that declines the application is a refusal, even after
+an interview. Never answer "interview" for:
 - a mail the candidate wrote, even to accept or quote an invitation;
 - an out-of-office reply;
 - a webinar or a job fair, even with a video-call link;
@@ -128,8 +133,7 @@ interview. Never answer "interview" for:
 - an interview that is only possible later: « nous reviendrons vers vous pour un éventuel
   entretien »;
 - a call or an exchange not called an interview, without a calendar or video-call invitation: « je
-  vous propose un premier échange, quels sont vos créneaux ? »;
-- a cancelled interview, unless the mail moves it to another date.
+  vous propose un premier échange, quels sont vos créneaux ? ».
 
 Answer kind "exchange" when a person at the company writes to the candidate about the application
 and the mail is not a refusal, an acknowledgment or an interview: « je vous propose un premier
@@ -155,6 +159,7 @@ class _Answer(BaseModel):
     applications: list[int]
     sure: bool
     quote: str
+    meeting: Meeting
 
 
 @dataclass(frozen=True)
@@ -349,7 +354,7 @@ def _ask(runner: AgentRunner, engine: Engine, reply: Reply, named: list[_Sent]) 
         name=REPLY_AGENT,
         model=REPLY_MODEL,
         effort="low",
-        system_prompt=SYSTEM_PROMPT,
+        system_prompt=SYSTEM_PROMPT + PROMPT,
         json_schema=_schema([s.id for s in named]),
         input=json.dumps(given, ensure_ascii=False),
     )
@@ -361,12 +366,13 @@ def _schema(ids: list[int]) -> dict[str, Any]:
     return {
         "type": "object",
         "additionalProperties": False,
-        "required": ["kind", "applications", "sure", "quote"],
+        "required": ["kind", "applications", "sure", "quote", "meeting"],
         "properties": {
             "kind": {"enum": ["refusal", "acknowledgment", "interview", "exchange", "other"]},
             "applications": {"type": "array", "items": {"enum": ids}, "uniqueItems": True},
             "sure": {"type": "boolean"},
             "quote": {"type": "string", "maxLength": 500},
+            "meeting": SCHEMA,
         },
     }
 
@@ -432,17 +438,20 @@ def _apply(session: Session, user_id: int, reply: Reply, answer: _Answer | None)
         answer = answer.model_copy(update={"kind": "exchange", "sure": True})
     sure = _sure(answer)
     if answer.kind != "refusal":
-        date = "acknowledged_at" if answer.kind == "acknowledgment" else f"{answer.kind}_at"
         application = session.get(Application, answer.applications[0]) if sure else None
+        if application is None or application.user_id != user_id:
+            return []
+        kind = answer.kind
+        if kind == "interview":
+            record(session, application, answer.meeting, reply)
+            if answer.meeting.does == "cancels":
+                kind = "exchange"  # all a cancelled one surely is
+        date = "acknowledged_at" if kind == "acknowledgment" else f"{kind}_at"
         # A fact whatever its state now; a date already there stays.
-        if (
-            application is not None
-            and application.user_id == user_id
-            and getattr(application, date) is None
-        ):
+        if getattr(application, date) is None:
             setattr(application, date, reply.received_at)
-            if answer.kind in ("interview", "exchange"):
-                return [(application.id, answer.kind)]
+            if kind in ("interview", "exchange"):
+                return [(application.id, kind)]
         return []
     refused: list[_Changed] = []
     for application_id in answer.applications:

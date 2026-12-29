@@ -82,8 +82,16 @@ def later_mail(text: str, id: str, minutes: int = 30):
     return mail
 
 
-def agent_answer(kind: str, applications: list[int], sure: bool = True) -> AgentResult:
-    output = {"kind": kind, "applications": applications, "sure": sure, "quote": QUOTE}
+# What the agent says of a mail that sets, moves or cancels no meeting.
+EMPTY = dict.fromkeys(("starts", "ends", "moved_from", "time_zone", "person", "link"), "")
+NO_MEETING = {"does": "none", **EMPTY}
+
+
+def agent_answer(
+    kind: str, applications: list[int], sure: bool = True, **meeting: str
+) -> AgentResult:
+    said = {"kind": kind, "applications": applications, "sure": sure, "quote": QUOTE}
+    output = said | {"meeting": NO_MEETING | meeting}
     return AgentResult(output=output, usage=Usage(model="claude-haiku-5-5"))
 
 
@@ -124,8 +132,8 @@ STORED = RECEIVED.replace(tzinfo=None)  # as the database keeps it
 
 
 def acknowledgment_answer(applications: list[int], sure: bool = True) -> AgentResult:
-    output = {"kind": "acknowledgment", "applications": applications, "sure": sure, "quote": SAID}
-    return AgentResult(output=output, usage=Usage(model="claude-haiku-5-5"))
+    answer = agent_answer("acknowledgment", applications, sure)
+    return answer.model_copy(update={"output": answer.output | {"quote": SAID}})
 
 
 FOLDER, FOLDER_ID = "Suivi candidatures", "job-updates-id"

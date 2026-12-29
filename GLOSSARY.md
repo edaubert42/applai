@@ -45,7 +45,7 @@ The toggle holding the applications that are over: refused, dropped or archived 
 _Avoid_: Closed (for an application), done
 
 **Interview round** (« Étape d'entretien »):
-One meeting or exercise of the company's hiring process on a sent application, with its kind, date, person and link, planned until the candidate says it is done or cancelled. A fact about the application, never a **Stage**, which is applAI's own work.
+One meeting or exercise of the company's hiring process on a sent application, with its kind, date, person and link, planned until the candidate says it is done or cancelled, or a mail of the company cancels it. A fact about the application, never a **Stage**, which is applAI's own work.
 _Avoid_: Stage, step
 
 ## The pipeline
