@@ -10,9 +10,8 @@ applai.chrome.settings and copies of the files the plan attaches, under the CLI'
 which holds them alone (its Read tool lets Claude in Chrome's file upload read them), the agent
 opens a new tab at the form's URL (the offer's page for LinkedIn), enters the plan's actions, turns
 pages up to the last, takes a screenshot and never sends. Its tab stays open, locked against sending
-until final validation; the send path is unchanged. Its last browser call closes its tab group's
-blank tab, so the run leaves no group behind; a close refused or failed changes nothing of its
-result.
+until final validation. Its last browser call closes its tab group's blank tab, so the run leaves no
+group behind; a close refused or failed changes nothing of its result.
 
 It picks the form's choice fields (applai.form.code_fields.choice_fields) from the offer it knows
 (applai.texts.choice_picker.offer_known) and the candidate's city, targets, base answers and
