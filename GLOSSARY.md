@@ -12,6 +12,10 @@ _Avoid_: User (except for accounts and authentication), applicant
 A job posting found by the watch, identified by its official URL.
 _Avoid_: Job, listing, posting, opportunity
 
+**Company fact** (« Fait sur l'entreprise »):
+One precise thing the company did or does that matters for the job (a client project, a product, a way of working), with the sentence that says it and its page. It says nothing about the candidate: a **Fact** does.
+_Avoid_: Company info, company news, fact (alone)
+
 **Application** (« Candidature »):
 Everything applAI prepares for one candidate on one offer, from the moment the offer is accepted until it is sent or dropped.
 _Avoid_: Submission, dossier, file

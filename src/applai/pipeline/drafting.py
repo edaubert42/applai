@@ -8,12 +8,13 @@ from pathlib import Path
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
-from applai.agents import AgentRunner, RunLock
+from applai.agents import AgentRunner
 from applai.apply import copilot, fast_apply
 from applai.form.filling import plan_in_background
 from applai.models import Application, DraftAnswer
 from applai.pipeline import cv_tailoring
 from applai.profile import Profile, ProfileError, load_profile
+from applai.run_lock import RunLock
 from applai.texts import drafting
 from applai.watch.scan import local_now
 

@@ -55,12 +55,13 @@ from typing import Any
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
-from applai.agents import AgentError, AgentRunner, AgentSpec, AlreadyRunning, Effort, RunLock
+from applai.agents import AgentError, AgentRunner, AgentSpec, AlreadyRunning, Effort
 from applai.chrome.send_lock import TAB_LEFT, ReaderTab, ReaderTabs
 from applai.chrome.settings import STATE, hook_settings
 from applai.database import hold_write_lock
 from applai.models import AgentRun, Application, Offer
 from applai.orchestrator import ENDED_STATES, READ_AGAIN_STATES, Actor, ApplicationState, move
+from applai.run_lock import RunLock
 from applai.texts.capture import (
     FIELDS_SCHEMA,
     MAX_FIELDS,

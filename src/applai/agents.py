@@ -5,9 +5,11 @@ field it does not know, and no backend gives an agent a tool (applai.backends.cl
 --tools "" and --strict-mcp-config with no --mcp-config). Giving agents tools from applAI's own
 MCP server will be a change to this module, never something a spec can ask for.
 
-The one exception, under ADR 0011: AgentRunner.run_in_chrome(spec, settings) runs an agent
-with Claude in Chrome's tools alone, held to its one tab by the hook its settings file runs
-(applai.chrome.settings). It is traced as run_agent is.
+Two exceptions, each a method of its own, traced as run_agent is. Under ADR 0011,
+AgentRunner.run_in_chrome(spec, settings) runs an agent with Claude in Chrome's tools alone, held
+to its one tab by the hook its settings file runs (applai.chrome.settings). Under ADR 0027,
+AgentRunner.run_on_web(spec) runs one with WebSearch and WebFetch alone: the company_reader
+(applai.texts.draft.company).
 
 The same agent never runs twice at once on one offer or application: a run locks it with
 AgentRunner.lock() and the lock is released when the run ends, however it ends. Locks
@@ -28,6 +30,7 @@ from collections.abc import Callable, Generator, Iterable
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass
 from enum import StrEnum
+from functools import partial
 from pathlib import Path
 from typing import Annotated, Any, Literal, Protocol, runtime_checkable
 
@@ -35,6 +38,7 @@ from jsonschema import Draft202012Validator
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import Engine
 
+from applai.run_lock import RunLock
 from applai.trace import OK, RUNNING, UNEXPECTED, Run, finish_run, record_run, utc_now
 
 MAX_PARALLEL_AGENTS = 3
@@ -73,33 +77,6 @@ class AlreadyRunning(Exception):
 
 class StillRunning(Exception):
     """A run told to end, or a stage that holds its lock, still goes on after the wait."""
-
-
-class RunLock:
-    """One agent marked running on one offer or application, until release().
-
-    As a context manager it is released on leaving the block, whatever ends it. Releasing it
-    again does nothing: it never frees a later lock of the same agent on the same subject.
-    """
-
-    def __init__(
-        self, agent: str, on: str, locked: set[tuple[str, str]], guard: threading.Lock
-    ) -> None:
-        self.agent, self.on = agent, on
-        self._locked, self._guard = locked, guard
-        self._released = False
-
-    def release(self) -> None:
-        with self._guard:
-            if not self._released:
-                self._released = True
-                self._locked.discard((self.agent, self.on))
-
-    def __enter__(self) -> "RunLock":
-        return self
-
-    def __exit__(self, *_: object) -> None:
-        self.release()
 
 
 def locked_subject(*, offer_id: int | None = None, application_id: int | None = None) -> str:
@@ -157,6 +134,11 @@ class ChromeBackend(Protocol):
     def run_in_chrome(
         self, spec: AgentSpec, settings: Path, cwd: Path | None = None
     ) -> AgentResult: ...
+
+
+@runtime_checkable
+class WebBackend(Protocol):
+    def run_on_web(self, spec: AgentSpec) -> AgentResult: ...
 
 
 @runtime_checkable
@@ -334,6 +316,29 @@ class AgentRunner:
 
         return self._traced(spec, call, database, offer_id, application_id)
 
+    @property
+    def reaches_web(self) -> bool:
+        """Whether the backend runs an agent on the web: the demo's never does (ADR 0007)."""
+        return isinstance(self.backend, WebBackend)
+
+    def run_on_web(
+        self,
+        spec: AgentSpec,
+        *,
+        database: Engine,
+        offer_id: int,
+        application_id: int,
+        succeeded: str = OK,
+    ) -> AgentResult:
+        """Run the agent with WebSearch and WebFetch alone (ADR 0027), recorded as run_agent
+        records it, on a backend that reaches the web. succeeded is the outcome of a run that
+        succeeds: RUNNING when the caller gives it its own once it has checked what it found."""
+        backend = self.backend
+        if not isinstance(backend, WebBackend):
+            raise TypeError(f"the backend runs no agent on the web: {spec.name}")
+        call = partial(backend.run_on_web, spec)
+        return self._traced(spec, call, database, offer_id, application_id, succeeded)
+
     def _traced(
         self,
         spec: AgentSpec,
@@ -341,6 +346,7 @@ class AgentRunner:
         database: Engine | None,
         offer_id: int | None,
         application_id: int | None,
+        succeeded: str = OK,
     ) -> AgentResult:
         if (database is None) != (offer_id is None):
             raise ValueError("run_agent takes the database and offer_id together, or neither")
@@ -396,7 +402,7 @@ class AgentRunner:
                 input_tokens=usage.input_tokens,
                 output_tokens=usage.output_tokens,
                 cost_usd=usage.cost_usd,
-                outcome=OK,
+                outcome=succeeded,
             ),
         )
         return result.model_copy(update={"run_id": run_id})

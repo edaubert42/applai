@@ -1,18 +1,17 @@
 """Filling in Chrome: the form_filler agent fills every form (ADR 0011, 0013), whoever read it:
 the form_reader agent, or the extension before it read none.
 
-Once a form is planned (applai.form.filling), one code read once code reported its plan, given
-only what code left (applai.form.fill_queue, ADR 0019), each ask of the extension for the
-locks (GET /api/browser/locks) starts fill_in_chrome on the next one, in order, while
-fewer than filling_agents_max runs go on and fewer than final_validation_max applications wait
-for final validation, runs included (applai.settings, applai.api.browser). With
-the hook of applai.chrome.settings and copies of the files the plan attaches, under the CLI's
-working directory, which holds them alone (its Read tool lets Claude in Chrome's file upload read
-them), the agent opens a new tab
-at the form's URL (the offer's page for LinkedIn), enters the plan's actions, turns pages up to
-the last, takes a screenshot and never sends. Its tab stays open, locked against sending until
-final validation; the send path is unchanged. Its last browser call closes its tab group's blank
-tab, so the run leaves no group behind; a close refused or failed changes nothing of its result.
+Once a form is planned (applai.form.filling), one code read once code reported its plan, given only
+what code left (applai.form.fill_queue, ADR 0019), each ask of the extension for the locks (GET
+/api/browser/locks) starts fill_in_chrome on the next one, in order, while fewer than
+filling_agents_max runs go on and fewer than final_validation_max applications wait for final
+validation, runs included (applai.settings, applai.api.browser). With the hook of
+applai.chrome.settings and copies of the files the plan attaches, under the CLI's working directory,
+which holds them alone (its Read tool lets Claude in Chrome's file upload read them), the agent
+opens a new tab at the form's URL (the offer's page for LinkedIn), enters the plan's actions, turns
+pages up to the last, takes a screenshot and never sends. Its tab stays open, locked against sending
+until final validation. Its last browser call closes its tab group's blank tab, so the run leaves no
+group behind; a close refused or failed changes nothing of its result.
 
 It picks the form's choice fields (applai.form.code_fields.choice_fields) from the offer it knows
 (applai.texts.choice_picker.offer_known) and the candidate's city, targets, base answers and
@@ -58,7 +57,7 @@ from typing import Any
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
-from applai.agents import AgentError, AgentRunner, AgentSpec, Effort, RunLock
+from applai.agents import AgentError, AgentRunner, AgentSpec, Effort
 from applai.chrome.settings import STATE, UPLOADS, WORKDIR, hook_settings
 from applai.database import hold_write_lock
 from applai.form.choice_answers import CANDIDATE
@@ -84,6 +83,7 @@ from applai.form.street_answers import kept as kept_street
 from applai.form.unread_fields import SCHEMA as UNREAD_SCHEMA
 from applai.form.unread_fields import checked, merged
 from applai.models import AgentRun, Application, Offer
+from applai.run_lock import RunLock
 from applai.text import fold
 from applai.texts.capture import MAX_FIELDS, MAX_LABEL, MAX_TEXT
 from applai.texts.choice_picker import RULES, base_answers, choosing, json_object, pick_schema

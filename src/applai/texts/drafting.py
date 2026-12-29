@@ -12,7 +12,8 @@ the profile's base answer, which cites no fact (applai.texts.draft.base), when i
 salary question on an internship or apprenticeship offer is missing, copied from nothing. Filling
 answers a number field asking the salary (asks_figure). An answer's kinds, statuses, text and
 length limits are applai.texts.draft.answer's: a run that misses a limit is refused. The cover
-letter follows the candidate's base letter in its language, when the profile has one. Opus also
+letter follows the candidate's base letter in its language, when the profile has one; before the
+first one, facts about the company are read on the web (applai.texts.draft.company). Opus also
 says whether the company is very formal (a draft without that answer is refused as malformed).
 The language the candidate chose in the extension (copilot), Drafting receives as an input, and
 writes in. The judge checks each sentence by its facts (draft.judge): its warnings are kept, never
@@ -33,7 +34,7 @@ from typing import Any
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
-from applai.agents import AgentError, AgentRunner, RunLock, locked_subject
+from applai.agents import AgentError, AgentRunner, locked_subject
 from applai.models import Application, DraftAnswer, Label, Offer, StateChange
 from applai.offers.contract import TRAINEESHIPS, offer_contract_type
 from applai.orchestrator import (
@@ -45,6 +46,7 @@ from applai.orchestrator import (
     move,
 )
 from applai.profile import Profile
+from applai.run_lock import RunLock
 from applai.settings import SettingsError, cv_reword_bullets
 from applai.texts.cv_tailoring import store, tailor_cv
 from applai.texts.draft.agent import (
@@ -64,6 +66,7 @@ from applai.texts.draft.answer import (
 )
 from applai.texts.draft.base import SALARY, asks, base_answer, question_of
 from applai.texts.draft.checks import Drafted, DraftingError, check
+from applai.texts.draft.company import read_company
 from applai.texts.draft.fields import drafted_fields, last_page, page_range
 from applai.texts.draft.judge import judge_answers
 from applai.texts.draft.opening import flag_opening, prompt_openings
@@ -252,6 +255,8 @@ def draft_items(
         row.formal = False  # and no run: agent_run_id stays None
         rows[i] = _missing(row, STIPEND, fields)
     asked = [i for i in questions if i not in rows]
+    if letter is not None:
+        read_company(runner, database, application_id)
     if asked or letter is not None:
         drafted = _draft_by_agent(runner, database, offer_id, application_id, offer, fields,
                                   profile, (asked, letter), writing_rules, edits,
