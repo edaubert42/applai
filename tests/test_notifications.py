@@ -253,7 +253,10 @@ def test_postuler_does_what_interested_does_and_sends_nothing(tmp_path: Path, en
         sends = client.get("/api/browser/sends", headers=EXTENSION).json()
 
     [application_id], labels = _recorded(engine, offer_id)
-    assert (accepted.status_code, accepted.json()) == (200, {"application_id": application_id})
+    assert (accepted.status_code, accepted.json()) == (
+        200,
+        {"application_id": application_id, "offer_url": URL},  # the page to open at once
+    )
     assert labels == [("interested", False)]
     assert asked == [{"application_id": application_id, "url": URL}]  # its form's, looked for
     application = get_application(engine, application_id)
@@ -290,7 +293,7 @@ def test_two_overlapping_accepts_give_one_application(engine: Engine, client: Te
     answers = overlapping_calls(client, *[lambda: _accept(client, offer_id)] * 2)
 
     [application_id], labels = _recorded(engine, offer_id)
-    assert [answer.json() for answer in answers] == [{"application_id": application_id}] * 2
+    assert [answer.json()["application_id"] for answer in answers] == [application_id] * 2
     assert labels == [("interested", False)]
 
 
@@ -306,7 +309,7 @@ def test_an_accept_overlapping_interested_gives_one_application_and_one_label(
     )
 
     [application_id], labels = _recorded(engine, offer_id)
-    assert accepted.json() == {"application_id": application_id}
+    assert accepted.json()["application_id"] == application_id
     assert decided.status_code in (201, 409)  # 409: the accept came first
     assert labels == [("interested", False)]
 
@@ -519,7 +522,7 @@ def test_postuler_on_an_offer_started_under_another_link_creates_its_application
     answer = _accept(client, offer_id)
 
     [application_id], _ = _recorded(engine, offer_id)
-    assert (answer.status_code, answer.json()) == (200, {"application_id": application_id})
+    assert (answer.status_code, answer.json()["application_id"]) == (200, application_id)
     assert application_id != started
 
 
