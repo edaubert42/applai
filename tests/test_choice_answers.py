@@ -138,10 +138,10 @@ def test_the_answer_is_a_base_answer_the_next_form_with_the_same_question_cites(
 def test_an_answer_kept_when_a_curly_apostrophe_was_dropped_is_still_given_and_replaced(
     tmp_path: Path, engine: Engine
 ):
-    label = "Un outil d’IA assiste le recruteur"
-    with Session(engine) as session, session.begin():  # the folded label as it was then written
-        session.add(ChoiceAnswer(user_id=1, label=label, options=["J'accepte"],
-                                 folded="un outil dia assiste le recruteur"))  # fmt: skip
+    label = "Un outil d\N{RIGHT SINGLE QUOTATION MARK}IA assiste le recruteur"
+    old = "un outil dia assiste le recruteur"  # the folded label as it was then written
+    with Session(engine) as session, session.begin():
+        session.add(ChoiceAnswer(user_id=1, label=label, folded=old, options=["J'accepte"]))
     application_id = _asking(engine)
     backend = Chrome(_page(PICKS), REVIEWED, during=opens_its_tab(engine))
 

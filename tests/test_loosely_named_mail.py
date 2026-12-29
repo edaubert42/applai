@@ -34,6 +34,8 @@ from applai.agents import AgentError, FailureKind, FakeBackend
 TITLE = "Stage - Développement d'agents IA"
 RECEIPT = "Bonjour Jeanne, nous avons bien reçu votre candidature et l'étudions avec attention."
 paths = pytest.mark.parametrize("path", ["new", "read again"])
+STRAIGHT = "L'Atelier Brumaire"
+CURLY = "L\N{RIGHT SINGLE QUOTATION MARK}Atelier Brumaire"
 
 
 def _sent(
@@ -66,10 +68,10 @@ def _sent(
         ("Cabinet Bruyère", "AI Engineer", "bruyere@example.org", "Suivi", RECEIPT),
         ("GBR", "Développeur·se IA Python", "rh@example.org", "Développeur IA Python", RECEIPT),
         ("GBR", "Développeur IA Python", "rh@example.org", "Développeur·se IA Python", RECEIPT),
-        ("L’Atelier Brumaire", "AI Engineer", "rh@example.org", "L'Atelier Brumaire", RECEIPT),
-        ("L'Atelier Brumaire", "AI Engineer", "rh@example.org", "L’Atelier Brumaire", RECEIPT),
-        ("L’Atelier Brumaire", "AI Engineer", "rh@latelier-brumaire.example.org", "Suivi", RECEIPT),
-        ("L’Atelier Brumaire", "AI Engineer", "rh@example.org", "L’Atelier : suivi", RECEIPT),
+        (CURLY, "AI Engineer", "rh@example.org", STRAIGHT, RECEIPT),
+        (STRAIGHT, "AI Engineer", "rh@example.org", CURLY, RECEIPT),
+        (CURLY, "AI Engineer", "latelier-brumaire@example.org", "Suivi", RECEIPT),
+        (CURLY, "AI Engineer", "rh@example.org", f"{CURLY.split()[0]} : suivi", RECEIPT),
     ],
     ids=[
         "title in the subject",
@@ -121,6 +123,7 @@ def test_a_mail_naming_the_title_or_the_start_of_the_company_is_read_recorded_an
         ("GBR", TITLE, "Newsletter", "Le développement d'agents IA, un stage à la fois."),
         ("Groupe Bruyère", "Data Engineer", "Offre de groupe", "Les soldes commencent."),
         ("Groupe La Bruyère", "Data Engineer", "La sélection du groupe", "Les soldes commencent."),
+        ("Dune", "Data Engineer", "La sélection du jour", "La visite d'une exposition."),
     ],
     ids=[
         "two-word title",
@@ -130,6 +133,7 @@ def test_a_mail_naming_the_title_or_the_start_of_the_company_is_read_recorded_an
         "title in another order",
         "generic first word",
         "short word after a generic one",
+        "an elided article of the mail",
     ],
 )
 def test_a_near_miss_reaches_no_agent(

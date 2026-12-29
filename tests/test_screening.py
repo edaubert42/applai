@@ -159,7 +159,7 @@ def test_a_word_of_the_title_is_matched_whole_not_inside_another_word(
     assert offer.state == "new"
 
 
-@pytest.mark.parametrize("apostrophe", ["'", "’"])
+@pytest.mark.parametrize("apostrophe", ["'", "\N{RIGHT SINGLE QUOTATION MARK}"])
 def test_an_excluded_word_right_after_an_apostrophe_screens_the_offer_out(
     engine: Engine, profile: Profile, apostrophe: str
 ):
@@ -178,8 +178,10 @@ def test_a_commune_written_with_a_curly_apostrophe_is_read_in_its_department(
     profile = profile.model_copy(update={"triage": rules})
 
     # 78 is noted as Grande Couronne; 94, read before the Versailles that follows it, is not.
-    far = _screen(engine, profile, location="L’Étang-la-Ville", work_mode="hybrid")
-    near = _screen(engine, profile, location="L’Haÿ-les-Roses ou Versailles", work_mode="hybrid")
+    curly = "L\N{RIGHT SINGLE QUOTATION MARK}"
+    far = _screen(engine, profile, location=f"{curly}Étang-la-Ville", work_mode="hybrid")
+    both = f"{curly}Haÿ-les-Roses ou Versailles"
+    near = _screen(engine, profile, location=both, work_mode="hybrid")
 
     assert [(o.state, o.screen_note) for o in (far, near)] == [
         ("new", "grande_couronne"),

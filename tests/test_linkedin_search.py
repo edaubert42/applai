@@ -178,7 +178,7 @@ def test_a_title_word_after_a_curly_apostrophe_keeps_the_offer(
     data_dir: Path, engine: Engine, linkedin: LinkedIn, tick: Tick
 ):
     _write_profile(data_dir, AI, words=["IA"])
-    title = "Automatisation des processus par l’IA"
+    title = "Automatisation des processus par l\N{RIGHT SINGLE QUOTATION MARK}IA"
     linkedin.answers = [_page(_card(4100000001, title))]
 
     tick()

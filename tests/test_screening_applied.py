@@ -102,7 +102,10 @@ def test_the_scan_screens_out_an_offer_of_a_title_the_old_workflow_sent_to(
     assert (described, errors) == (False, [])
 
 
-@pytest.mark.parametrize(("sent", "found"), [("'", "’"), ("’", "'")])
+CURLY = "\N{RIGHT SINGLE QUOTATION MARK}"
+
+
+@pytest.mark.parametrize(("sent", "found"), [("'", CURLY), (CURLY, "'")])
 def test_the_other_apostrophe_in_the_company_and_title_is_the_same_offer(
     tmp_path: Path, engine: Engine, sent: str, found: str
 ):

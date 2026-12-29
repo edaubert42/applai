@@ -10,7 +10,7 @@ _NOT_ALPHANUMERIC = re.compile(r"[^a-z0-9]+")
 
 def fold(text: str) -> str:
     """Lowercase, without accents, words separated by single spaces: for comparing wordings."""
-    # The curly apostrophe is not ASCII: dropped below, it would glue « l’IA » into one word.
+    # The curly apostrophe is not ASCII: dropped below, it would glue the two words around it.
     apart = text.replace("\N{RIGHT SINGLE QUOTATION MARK}", " ")
     decomposed = unicodedata.normalize("NFKD", apart)
     ascii_only = decomposed.encode("ascii", "ignore").decode("ascii")
@@ -95,38 +95,42 @@ def names_company(text: str, company: str) -> bool:
 def companies_named(text: str, companies: Iterable[str]) -> set[str]:
     """Those of the companies that text names (names_company). The text is folded once, whatever
     their number: a long mail is matched against every sent application."""
-    names = {company: " ".join(_company_words(company)) for company in companies}
-    found = phrases_in(text, names.values())
-    return {company for company, name in names.items() if name in found}
-
-
-# What a company's name may start with that names no company, folded.
-_GENERIC_STARTS = {"groupe", "group", "cabinet", "banque"}
-
-
-def company_start(company: str) -> str:
-    """The first word of a company's name, folded, after a generic one (« bruyere » for « Groupe
-    Bruyère »), with its elided article (« latelier » for « L'Atelier »); empty when there is no
-    other."""
-    words = _glued(fold(company)).split()
-    return next((word for word in words if word not in _GENERIC_STARTS), "")
+    names = {company: _spellings(" ".join(_company_words(company))) for company in companies}
+    found = phrases_in(text, (name for spellings in names.values() for name in spellings))
+    return {company for company, spellings in names.items() if spellings & found}
 
 
 # A folded elided article (« l atelier »), which a mail address glues to its word (latelier).
 _ELIDED = re.compile(r"\b([ld]) ")
 
 
-def _glued(folded: str) -> str:
-    return _ELIDED.sub(r"\1", folded)
+def _spellings(name: str) -> set[str]:
+    """A folded company name, its elided articles apart and glued. A text is never glued: its
+    « d'une » would name the company « Dune »."""
+    return {name, _ELIDED.sub(r"\1", name)}
+
+
+# What a company's name may start with that names no company, folded.
+_GENERIC_STARTS = {"groupe", "group", "cabinet", "banque"}
+
+
+def company_starts(company: str) -> set[str]:
+    """The first word of a company's name, folded, after a generic one (« bruyere » for « Groupe
+    Bruyère »), with its elided article in both spellings (« l atelier » and « latelier »); none
+    when there is no other."""
+    words = fold(company).split()
+    at = next((i for i, word in enumerate(words) if word not in _GENERIC_STARTS), None)
+    if at is None:
+        return set()
+    elided = words[at] in {"l", "d"} and len(words) > at + 1
+    return _spellings(" ".join(words[at : at + 2 if elided else at + 1]))
 
 
 def phrases_in(text: str, phrases: Iterable[str]) -> set[str]:
-    """Those of the phrases, already folded, that text has as whole words in that order, its
-    elided articles apart or glued; an empty one never. The text is folded once, whatever their
-    number."""
-    folded = fold(text)
-    both = f" {folded}  {_glued(folded)} "  # two spaces: no phrase runs from one into the other
-    return {phrase for phrase in phrases if phrase and f" {phrase} " in both}
+    """Those of the phrases, already folded, that text has as whole words in that order; an empty
+    one never. The text is folded once, whatever their number."""
+    folded = f" {fold(text)} "
+    return {phrase for phrase in phrases if phrase and f" {phrase} " in folded}
 
 
 def same_company(name: str, company: str) -> bool:
@@ -137,9 +141,8 @@ def same_company(name: str, company: str) -> bool:
 
 
 def _company_words(company: str) -> list[str]:
-    """A company's folded words, an elided article glued, without one trailing legal form, then
-    one trailing country."""
-    words = _glued(fold(company)).split()
+    """A company's folded words, without one trailing legal form, then one trailing country."""
+    words = fold(company).split()
     if len(words) > 1 and words[-1] in _LEGAL_FORMS:
         words = words[:-1]
     return _without_country(words)
