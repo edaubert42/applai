@@ -4,7 +4,7 @@ process computed from them."""
 import sqlite3
 import threading
 from collections.abc import Callable
-from contextlib import closing
+from contextlib import closing, suppress
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, cast
@@ -369,19 +369,22 @@ def test_a_refusal_keeps_the_rounds_and_its_undo_gives_the_process_back(
 
 
 def _overlap(client: TestClient, *calls: Callable[[], int]) -> list[int]:
-    """What the calls answer, none reading the database before each has begun its transaction."""
-    all_begun = threading.Barrier(len(calls), timeout=10)
+    """What the calls answer. Each, once it has read the rounds, waits for the others to read them
+    too before it writes: they do unless the write lock keeps them out, and then it goes on."""
+    all_read = threading.Barrier(len(calls), timeout=1)
 
-    def begin(*_: Any) -> None:
-        all_begun.wait()
+    def read(_: Any, __: Any, statement: str, *___: Any) -> None:
+        if statement.startswith("SELECT interview_rounds"):
+            with suppress(threading.BrokenBarrierError):
+                all_read.wait()
 
-    served = cast(FastAPI, client.app).state.engine
     answers: list[int] = []
 
     def answer(call: Callable[[], int]) -> None:
         answers.append(call())
 
-    event.listen(served, "begin", begin)
+    served = cast(FastAPI, client.app).state.engine
+    event.listen(served, "after_cursor_execute", read)
     try:
         threads = [threading.Thread(target=answer, args=(call,)) for call in calls]
         for thread in threads:
@@ -389,11 +392,17 @@ def _overlap(client: TestClient, *calls: Callable[[], int]) -> list[int]:
         for thread in threads:
             thread.join(30)
     finally:
-        event.remove(served, "begin", begin)
+        event.remove(served, "after_cursor_execute", read)
     return answers
 
 
-def test_two_overlapping_adds_keep_both_rounds_at_two_positions(client: TestClient, app_id: int):
+@pytest.mark.parametrize("recorded", [False, True], ids=["first rounds", "interview recorded"])
+def test_two_overlapping_adds_keep_both_rounds_at_two_positions(
+    client: TestClient, app_id: int, recorded: bool
+):
+    if recorded:
+        assert client.post(f"/api/applications/{app_id}/interview").status_code == 204
+
     answers = _overlap(
         client,
         lambda: _add(client, app_id, _round(person="Alix Exemple")),
