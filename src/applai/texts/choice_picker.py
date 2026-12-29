@@ -149,14 +149,19 @@ def pick_schema(field: dict[str, Any], sources: list[str]) -> dict[str, Any]:
                                    "rests_on": {"type": "null"}})]}  # fmt: skip
 
 
+def kept_answers(session: Session, user_id: int) -> dict[str, ChoiceAnswer]:
+    """The answers kept from Review by their folded label, folded here: the column may hold what
+    an earlier fold wrote. Of two rows with one folded label, the later wins."""
+    mine = select(ChoiceAnswer).where(ChoiceAnswer.user_id == user_id).order_by(ChoiceAnswer.id)
+    return {fold(row.label): row for row in session.scalars(mine)}
+
+
 def base_answers(session: Session, user_id: int, labels: list[str]) -> dict[str, list[str]]:
     """The answers given in Review kept for these labels (applai.form.choice_answers), by the
     label as answered."""
-    folded = {fold(label) for label in labels}
-    kept = session.scalars(
-        select(ChoiceAnswer).where(ChoiceAnswer.user_id == user_id, ChoiceAnswer.folded.in_(folded))
-    )
-    return {answer.label: answer.options for answer in kept}
+    kept = kept_answers(session, user_id)
+    found = (kept.get(fold(label)) for label in labels)
+    return {answer.label: answer.options for answer in found if answer}
 
 
 def offer_known(offer: Offer, targets: Targets) -> dict[str, str]:

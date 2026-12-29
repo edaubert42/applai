@@ -135,6 +135,25 @@ def test_the_answer_is_a_base_answer_the_next_form_with_the_same_question_cites(
     assert json.loads(choice["text"])[CONSENT["label"]] == REFUSE  # cited as sent
 
 
+def test_an_answer_kept_when_a_curly_apostrophe_was_dropped_is_still_given_and_replaced(
+    tmp_path: Path, engine: Engine
+):
+    label = "Un outil d’IA assiste le recruteur"
+    with Session(engine) as session, session.begin():  # the folded label as it was then written
+        session.add(ChoiceAnswer(user_id=1, label=label, options=["J'accepte"],
+                                 folded="un outil dia assiste le recruteur"))  # fmt: skip
+    application_id = _asking(engine)
+    backend = Chrome(_page(PICKS), REVIEWED, during=opens_its_tab(engine))
+
+    with fill_client(tmp_path, backend) as client:
+        plan_fill(client, application_id)
+        ask_for_fills(client)
+        answered = _answer(client, application_id, 3, REFUSE)
+
+    assert json.loads(backend.specs[0].input)["base_answers"][label] == ["J'accepte"]
+    assert (answered, _answers(engine)) == (204, [(CONSENT["label"], REFUSE)])
+
+
 @pytest.mark.parametrize("options", [["Peut-être"], ["J'accepte", "Je refuse"], []])
 def test_an_answer_off_the_fields_options_is_refused_and_stores_nothing(
     tmp_path: Path, engine: Engine, options: list[str]

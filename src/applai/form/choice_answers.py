@@ -15,6 +15,7 @@ from applai.orchestrator import FILL_AGAIN_STATES
 from applai.profile import Profile
 from applai.text import fold
 from applai.texts.capture import MAX_FIELDS
+from applai.texts.choice_picker import kept_answers
 from applai.texts.draft.base import SALARY
 
 CANDIDATE = "candidate"  # what a pick the candidate made in Review rests on (fill_choices)
@@ -69,9 +70,7 @@ def answer(
     app.send_authorized_at = None  # the page still shows the old value (ADR 0003)
     app.fill_choices = [entry if i == at else c for i, c in enumerate(choices)]
     folded = fold(label)
-    kept = session.scalars(
-        select(ChoiceAnswer).where(ChoiceAnswer.user_id == user_id, ChoiceAnswer.folded == folded)
-    ).first()
+    kept = kept_answers(session, user_id).get(folded)
     if kept is None:
         session.add(ChoiceAnswer(user_id=user_id, label=label, folded=folded, options=options))
     else:

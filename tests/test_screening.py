@@ -159,6 +159,34 @@ def test_a_word_of_the_title_is_matched_whole_not_inside_another_word(
     assert offer.state == "new"
 
 
+@pytest.mark.parametrize("apostrophe", ["'", "’"])
+def test_an_excluded_word_right_after_an_apostrophe_screens_the_offer_out(
+    engine: Engine, profile: Profile, apostrophe: str
+):
+    rules = profile.triage.model_copy(update={"exclude_title_words": ("architecte",)})
+    profile = profile.model_copy(update={"triage": rules})
+
+    offer = _screen(engine, profile, title=f"Mission d{apostrophe}architecte logiciel")
+
+    assert (offer.state, offer.screened_rule) == ("screened_out", "title_word:architecte")
+
+
+def test_a_commune_written_with_a_curly_apostrophe_is_read_in_its_department(
+    engine: Engine, profile: Profile
+):
+    rules = profile.triage.model_copy(update={"stretch_locations": ("Grande Couronne",)})
+    profile = profile.model_copy(update={"triage": rules})
+
+    # 78 is noted as Grande Couronne; 94, read before the Versailles that follows it, is not.
+    far = _screen(engine, profile, location="L’Étang-la-Ville", work_mode="hybrid")
+    near = _screen(engine, profile, location="L’Haÿ-les-Roses ou Versailles", work_mode="hybrid")
+
+    assert [(o.state, o.screen_note) for o in (far, near)] == [
+        ("new", "grande_couronne"),
+        ("new", None),
+    ]
+
+
 def test_years_up_to_the_maximum_pass(engine: Engine, profile: Profile):
     assert _screen(engine, profile, years_required=3).state == "new"
 

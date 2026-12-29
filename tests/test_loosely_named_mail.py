@@ -66,6 +66,10 @@ def _sent(
         ("Cabinet Bruyère", "AI Engineer", "bruyere@example.org", "Suivi", RECEIPT),
         ("GBR", "Développeur·se IA Python", "rh@example.org", "Développeur IA Python", RECEIPT),
         ("GBR", "Développeur IA Python", "rh@example.org", "Développeur·se IA Python", RECEIPT),
+        ("L’Atelier Brumaire", "AI Engineer", "rh@example.org", "L'Atelier Brumaire", RECEIPT),
+        ("L'Atelier Brumaire", "AI Engineer", "rh@example.org", "L’Atelier Brumaire", RECEIPT),
+        ("L’Atelier Brumaire", "AI Engineer", "rh@latelier-brumaire.example.org", "Suivi", RECEIPT),
+        ("L’Atelier Brumaire", "AI Engineer", "rh@example.org", "L’Atelier : suivi", RECEIPT),
     ],
     ids=[
         "title in the subject",
@@ -77,6 +81,10 @@ def _sent(
         "company after « Cabinet »",
         "middle dot in the title",
         "middle dot in the mail",
+        "straight apostrophe in the mail",
+        "curly apostrophe in the mail",
+        "elided article glued in the domain",
+        "elided start of the company",
     ],
 )
 def test_a_mail_naming_the_title_or_the_start_of_the_company_is_read_recorded_and_filed(
