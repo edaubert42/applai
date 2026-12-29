@@ -60,9 +60,14 @@ def _text(opening: str, words: int = 270) -> str:
 
 def _application(engine: Engine, state: str = "form_captured", **values: Any) -> int:
     with Session(engine) as session, session.begin():
-        offer = Offer(user_id=1, url=f"https://jobs.example.org/pivoine/{uuid4()}",
-                      title="Data engineer", company="Pivoine Analytics", state="accepted",
-                      description="Pivoine Analytics suit les prêts.")  # fmt: skip
+        offer = Offer(
+            user_id=1,
+            url=f"https://jobs.example.org/pivoine/{uuid4()}",
+            title="Data engineer",
+            company="Pivoine Analytics",
+            state="accepted",
+            description="Pivoine Analytics suit les prêts.",
+        )
         session.add(offer)
         session.flush()
         application = Application(
@@ -76,8 +81,13 @@ def _application(engine: Engine, state: str = "form_captured", **values: Any) ->
 def _stored(engine: Engine, text: str, state: str = "sent", words: int = 270, **more: Any) -> int:
     """An application whose letter is text, or opens with it when it is one sentence."""
     aid = _application(engine, state)
-    row = {"kind": "cover_letter", "judge_issues": [], "sentences": paragraphed(_body(text, words)),
-           "text": _text(text, words) if text.count(".") == 1 else text, **more}  # fmt: skip
+    row = {
+        "kind": "cover_letter",
+        "judge_issues": [],
+        "sentences": paragraphed(_body(text, words)),
+        "text": _text(text, words) if text.count(".") == 1 else text,
+        **more,
+    }
     with Session(engine) as session, session.begin():
         session.add(DraftAnswer(user_id=1, application_id=aid, field_index=0, label="L", **row))
     return aid
@@ -207,9 +217,17 @@ FOLDED = (
         ({"text": TAKEN, "user_id": 2}, TAKEN, False),
         ({"text": ""}, FRESH, False),
     ],
-    ids=["folded", "edited", "base-letter", "edited-away", "same-start", "answer", "another-user",
-         "empty"],
-)  # fmt: skip
+    ids=[
+        "folded",
+        "edited",
+        "base-letter",
+        "edited-away",
+        "same-start",
+        "answer",
+        "another-user",
+        "empty",
+    ],
+)
 def test_a_letter_is_flagged_only_when_its_whole_first_sentence_is_another_letters(
     data_dir: Path, engine: Engine, other: dict[str, Any], opening: str, reused: bool
 ):
@@ -217,8 +235,9 @@ def test_a_letter_is_flagged_only_when_its_whole_first_sentence_is_another_lette
     (data_dir / "letter" / "cover_letter_fr.md").write_text(f"Madame,\n\n{BASE} Puis.")
     with Session(engine) as session, session.begin():
         values: dict[str, Any] = {"kind": "cover_letter", "sentences": [], "user_id": 1, **other}
-        session.add(DraftAnswer(application_id=_application(engine), field_index=0, label="L",
-                                **values))  # fmt: skip
+        session.add(
+            DraftAnswer(application_id=_application(engine), field_index=0, label="L", **values)
+        )
     aid = _application(engine)
 
     with client_with(data_dir, FakeBackend(_run(opening))) as client:
