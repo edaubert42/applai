@@ -9,7 +9,7 @@ from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy.orm import Session
 
-from applai.agents import AgentError, AlreadyRunning, locked_subject
+from applai.agents import AgentError, AlreadyRunning
 from applai.api.deps import _for_agents, _Profile, _Session, _watch
 from applai.apply import copilot
 from applai.apply.code_refill import PageRefill
@@ -19,6 +19,7 @@ from applai.models import LOCAL_USER_ID, Application, DraftAnswer
 from applai.offers.duplicates import go_on
 from applai.orchestrator import ApplicationState, TransitionError
 from applai.pipeline.drafting import draft_in_background
+from applai.run_lock import locked_subject
 from applai.texts import correct, form_reader, variants
 from applai.texts.adjust import FileNotReady
 from applai.texts.capture import landed

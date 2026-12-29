@@ -351,6 +351,19 @@ LEVER = "https://jobs.lever.co/pivoine/0a1b2c3d-1111-4222-8333-444455556666"
         (f"{JOBS}/jobs/42", f"{JOBS}/jobs/42/apply", True),
         (f"{JOBS}/jobs/apply", f"{JOBS}/jobs", False),  # one form for every job
         (f"{JOBS}/careers/jobs/apply", f"{JOBS}/careers/jobs", False),
+        (f"{JOBS}/jobs/42/candidater", f"{JOBS}/jobs/42", True),
+        (
+            f"{JOBS}/offres-emploi/data/postuler",
+            f"{JOBS}/offres-emploi/data",
+            True,
+        ),
+        (f"{JOBS}/nos-offres-d-emploi/data/postuler", f"{JOBS}/nos-offres-d-emploi/data", True),
+        (f"{JOBS}/carri%C3%A8res/data/postuler", f"{JOBS}/carri%C3%A8res/data", True),
+        (f"{JOBS}/recrutement/data/postuler", f"{JOBS}/recrutement/data", True),
+        (f"{JOBS}/offre-2026/postuler", f"{JOBS}/offre-2026", True),  # a job's number, no year
+        (f"{JOBS}/careers-2026/data/apply", f"{JOBS}/careers-2026/data", True),
+        (f"{JOBS}/careers-2026/apply?job=7", f"{JOBS}/careers-2026", False),
+        (f"{JOBS}/offres-emploi/postuler", f"{JOBS}/offres-emploi", False),
         (f"{JOBS}/jobs/42/apply", f"{JOBS}/jobs/43", False),
         (OFFER_URL, f"{JOBS}/pivoine/2", False),
         (OFFER_URL, f"{SITE}/clients", False),

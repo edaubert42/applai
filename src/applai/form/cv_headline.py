@@ -29,11 +29,12 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import Engine, delete, func, select
 from sqlalchemy.orm import Session
 
-from applai.agents import AgentRunner, AlreadyRunning, locked_subject
+from applai.agents import AgentRunner, AlreadyRunning
 from applai.form.filling import FillingError, write_cv
 from applai.models import Application, CvChange, Label, Offer
 from applai.orchestrator import ApplicationState
 from applai.profile import Profile, ProfileError, load_profile
+from applai.run_lock import locked_subject
 from applai.text import word_diff
 from applai.texts.cv import HEADLINE_SUFFIXES
 from applai.texts.cv_tailoring import AGENT as CV_TAILORING

@@ -13,7 +13,7 @@ from fastapi.responses import FileResponse
 from sqlalchemy import CursorResult, true, update
 from sqlalchemy.orm import Session
 
-from applai.agents import AgentError, AlreadyRunning, RunLock, locked_subject
+from applai.agents import AgentError, AlreadyRunning
 from applai.api.deps import _for_agents, _Profile, _Session, _watch
 from applai.apply import by_hand, by_hand_check, copilot, copilot_question
 from applai.form import choice_answers, street_answers, validation
@@ -28,6 +28,7 @@ from applai.orchestrator import FILL_AGAIN_STATES, Actor, ApplicationState, Tran
 from applai.pipeline.drafting import draft_in_background
 from applai.pipeline.review import review_in_background
 from applai.profile import ProfileError, load_profile
+from applai.run_lock import RunLock, locked_subject
 from applai.texts import correct, form_reader
 from applai.texts.cv import cv_name
 from applai.texts.cv_tailoring import AGENT as CV_TAILORING

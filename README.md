@@ -219,6 +219,7 @@ applAI runs locally, for one candidate.
 │   ├── api/                  # the routes under /api, one module per stage; the extension's routes (browser, notifications) and the demo's form (demo)
 │   ├── orchestrator.py       # move(): the only way an offer or an application changes state
 │   ├── agents.py             # run_agent(spec): every agent goes through it
+│   ├── run_lock.py           # one agent marked running on one offer or application
 │   ├── backends/             # what runs an agent: claude_cli (`claude -p`), replay (the demo's recordings)
 │   ├── notion/               # Notion's HTTP API: client (its URLs, version, timeout, token header and errors)
 │   ├── trace.py, costs.py    # each agent run kept with its model, tokens, duration and cost

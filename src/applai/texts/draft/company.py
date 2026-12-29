@@ -52,10 +52,15 @@ _SIGN_IN = re.compile(  # a whole host label or path segment, never a word of an
 # Parameters that say where a click came from. Not « ref », which may be the offer's reference.
 _SOURCES = {"gh_src", "lever-source", "lever-origin", "source", "src", "referrer"}
 _ID_LAST = re.compile(r"\d[^/]*/?$")  # a path whose last segment holds a digit
-_LIST = r"(?:jobs?|careers?|positions?|vacanc(?:y|ies)|offers?|offres?|emplois?|annonces?)"
+_WORD = (
+    r"(?:jobs?|careers?|positions?|openings?|vacanc(?:y|ies)|internships?|recruitment|offers?"
+    r"|offres?|emplois?|annonces?|postes?|stages?|alternances?|carri[eè]res?|recrutements?)"
+)
+# A path segment that names a list of jobs, never one: « offres-d-emploi », « careers-2026 ».
+_LIST = rf"(?:(?:nos|our|open)[-_])?{_WORD}(?:[-_](?:d[-_'])?{_WORD})*(?:(?<=[st])[-_]20\d\d)?"
 _FORM = re.compile(  # a form's path under its job's, whose name holds a digit or follows a list's
-    rf"(/[^/]*\d[^/]*|/{_LIST}/(?!{_LIST}/)[^/]+)"
-    r"/(?:apply|application|applications/new|postuler|candidature)/*$",
+    rf"(/(?!{_LIST}/)[^/]*\d[^/]*|/{_LIST}/(?!{_LIST}/)[^/]+)"
+    r"/(?:apply|applications?(?:/new)?|postuler|candidater|candidatures?)/*$",
     re.I,
 )
 # fold drops these where it makes a space of their ASCII form: a page's and a quote's may differ.

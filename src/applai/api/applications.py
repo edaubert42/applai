@@ -8,7 +8,6 @@ from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
 from sqlalchemy.orm import Session
 
 from applai import trace
-from applai.agents import locked_subject
 from applai.api.deps import _company_logos, _Session
 from applai.applications import Board, board
 from applai.chrome.extension import open_tabs
@@ -18,6 +17,7 @@ from applai.form import fill_queue
 from applai.models import LOCAL_USER_ID, Application
 from applai.models.base import utc
 from applai.orchestrator import Actor, ApplicationState, move
+from applai.run_lock import locked_subject
 from applai.texts import form_reader
 from applai.watch import glassdoor, notion
 from applai.watch.scan import Watch

@@ -6,10 +6,11 @@ from pathlib import Path
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
-from applai.agents import AgentError, AgentRunner, RunLock
+from applai.agents import AgentError, AgentRunner
 from applai.models import Application
 from applai.orchestrator import ApplicationState
 from applai.profile import ProfileError, load_profile
+from applai.run_lock import RunLock
 from applai.settings import SettingsError, cv_reword_bullets
 from applai.texts.cv_tailoring import AGENT, ask, store
 
