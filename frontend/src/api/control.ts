@@ -98,6 +98,8 @@ export interface Service {
   connected?: boolean | null;
   /** The LinkedIn row's while applAI leaves the candidate's account alone, since last_error_at: what « Reprendre » ends. */
   stop_id?: number;
+  /** A silent source's last alert: what `I stopped this alert` sends back. */
+  last_alert_at?: string;
 }
 
 export const CATEGORIES = ["sites", "agents", "mailbox", "applai"] as const;

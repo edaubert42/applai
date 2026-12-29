@@ -34,7 +34,8 @@ function rowsOf(services: Services, category: Category): { service: Service; cat
  * The services are only shown: the sentence of one that is not green says what to do (an agent's also says its last
  * error), and nothing here signs in or sends;
  * the extension's row asking for a reload has a Relancer button (ReloadExtension), which reloads the extension only;
- * the LinkedIn row, stopped by a warning, has « Reprendre » (LinkedInStop).
+ * the LinkedIn row, stopped by a warning, has « Reprendre » (LinkedInStop); a source whose alerts stopped has
+ * `I stopped this alert` (SilentAlert).
  * (settings.tsx is the theme and language context, not this page.)
  */
 export default function SettingsScreen() {
@@ -244,6 +245,7 @@ function ServiceRow({ service, category, onServices }: { service: Service; categ
         {error && <p className="text-sm">{serverMessages(error, lookup)}</p>}
         <ReloadExtension service={service} onServices={onServices} />
         {service.stop_id !== undefined && <LinkedInStop stop={service.stop_id} since={service.last_error_at} onServices={onServices} />}
+        {service.last_alert_at && <SilentAlert source={service.id} last={service.last_alert_at} onServices={onServices} />}
       </div>
       <span role="img" aria-label={state} title={state} className={`mr-1.5 size-4 shrink-0 rounded-full ring-5 ${LIGHT[service.state]}`} />
     </li>
@@ -273,6 +275,33 @@ function LinkedInStop({ stop, since, onServices }: { stop: number; since: string
         {t("services.resume")}
       </button>
       {failed && <p role="alert" className="text-minus">{t("services.resume.failed")}</p>}
+    </div>
+  );
+}
+
+/** When a silent source's last alert came, and `I stopped this alert`, which ends that silence only. */
+function SilentAlert({ source, last, onServices }: { source: string; last: string; onServices: (services: Services) => void }) {
+  const { t, formatTime } = useSettings();
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  const stop = () => {
+    setBusy(true);
+    setFailed(false);
+    api
+      .stopAlert(source, last)
+      // Once saved, a failed reading of the services is no failed save: the next one shows it.
+      .then(() => api.services().then(onServices, () => {}), () => setFailed(true))
+      .finally(() => setBusy(false));
+  };
+
+  return (
+    <div className="mt-2 space-y-1">
+      <p className="text-sm text-muted">{t("services.alert.last", { time: formatTime(last) })}</p>
+      <button type="button" disabled={busy} onClick={stop} className={button}>
+        {t("services.alert.stop")}
+      </button>
+      {failed && <p role="alert" className="text-minus">{t("services.alert.failed")}</p>}
     </div>
   );
 }

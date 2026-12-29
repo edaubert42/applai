@@ -44,4 +44,5 @@ export const watchApi = {
   startScan: () => request<unknown>("POST", "/api/scan"),
   stopScan: () => requestEmpty("POST", "/api/scan/stop"),
   endLinkedInStop: (stop: number) => requestEmpty("POST", `/api/linkedin/stops/${stop}/resume`),
+  stopAlert: (source: string, last_alert_at: string) => requestEmpty("POST", `/api/alerts/${source}/stop`, { last_alert_at }),
 };
