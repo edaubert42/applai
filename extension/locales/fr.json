@@ -132,6 +132,7 @@
   "files.attach.no_answer": "applAI ne répond pas : rien n'a été joint.",
   "files.pick_slot": "Choisis un emplacement",
   "files.no_slot": "Aucun emplacement de fichier dans la page",
+  "files.hidden_slot": "Ce site cache sa case : ouvre l'aperçu, enregistre le PDF, puis choisis-le avec le bouton du site.",
   "preview.gone": "Fichier indisponible",
   "preview.down": "applAI ne répond pas : l'aperçu n'est pas chargé.",
   "preview.loading": "Chargement de l'aperçu…",

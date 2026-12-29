@@ -10,7 +10,8 @@
 // lock.js (an agent's tab: why its send is locked, « Débloquer l'envoi »), offer.js (an accepted
 // offer's page, before copilot takes its application);
 // page.js holds what runs in the page. This module opens the panel, follows the tab's lock, reads the
-// status again while something is missing, and draws the sections one under the other. It sends nothing (ADR 0003).
+// status again while something is missing and the page while a file is not seen in it, and draws the
+// sections one under the other. It sends nothing (ADR 0003).
 import { FRONT } from "./background/fronts.js";
 import { QUESTION } from "./background/menu.js";
 import { LOCKS_KEY, lockEntry } from "./background/send_lock.js";
@@ -114,6 +115,7 @@ export async function openPanel(view, given = null) {
       watch();
     };
     watch();
+    followFiles(current, panel);
   } catch {
     const report = await unrecorded().catch(() => null);
     say(t(!report ? "panel.stopped" : report.path === "/unconfirmed" ? "panel.send_unconfirmed_not_recorded" : "panel.send_not_recorded"));
@@ -174,6 +176,18 @@ async function follow(current, path, panel, reopen) {
   }
 }
 
+// Looks at the page again every POLL_MS while a file is not seen in it, as long as the panel is the
+// last one opened.
+async function followFiles(current, panel) {
+  for (;;) {
+    await pause();
+    if (!current()) return;
+    try {
+      await panel.look();
+    } catch { /* the page is gone: the panel stays as it was */ }
+  }
+}
+
 // The overview and the files, one under the other, or the answer picked or the CV's screen alone, or
 // « Nouvelle réponse » on the menu's ask; update() draws them again when the status is read, lock()
 // when the tab's lock changed.
@@ -197,9 +211,9 @@ function sections(show, tabId, first, draft, ask, { entry, reopen, path }) {
   const send = sendSection({ ...shared, entry, reopen });
   const preview = previewSection(shared);
   const list = answersSection({ ...shared, tabId, call: change, preview, join: (slot) => files.join(slot), renewed: (slot) => files.renewed(slot), first: draft, back: () => overview.read() });
-  const overview = overviewSection({ ...shared, tabId, draft: list.draft, pick: list.pick, infos: () => infos.open() });
+  const overview = overviewSection({ ...shared, tabId, draft: list.draft, pick: list.pick, infos: () => infos.open(), names: () => files.names() });
   const infos = infosSection({ ...shared, call });
-  const files = filesSection({ ...shared, tabId, page: overview.page, reread: overview.read, preview, viewOf: (slot) => (slot === "cv" ? cv.open : list.reader()) });
+  const files = filesSection({ ...shared, tabId, page: overview.page, inPage: overview.files, reread: overview.read, preview, viewOf: (slot) => (slot === "cv" ? cv.open : list.reader()) });
   const cv = cvSection({ ...shared, call: change, draft: list.draft, preview, files, back: () => overview.read() });
   const back = (fresh) => { if (fresh) list.refresh(fresh); return overview.read(); };
   const question = questionSection({ ...shared, tabId, call, back });
@@ -213,7 +227,8 @@ function sections(show, tabId, first, draft, ask, { entry, reopen, path }) {
     redraw();
   };
   // In an agent's page a send, a fill again, its end or its failure may come at any time.
-  return { update, status: () => status, waits: () => status.by_code === false && !(status.state in ENDED), lock: send.lock };
+  const look = async () => { if (files.unseen() && await overview.read(true)) redraw(); };
+  return { update, look, status: () => status, waits: () => status.by_code === false && !(status.state in ENDED), lock: send.lock };
 }
 
 // The menu's click on a box while the panel is open: it opens again on it, when it is its window's tab.
