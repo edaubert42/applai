@@ -551,7 +551,7 @@
   "correct.validate": "Validate answers",
   "correct.validate_failed": "The answers could not be validated: accept or edit each one.",
   "correct.validate_taken_over": "You took over this application: applAI no longer fills it. Finish it in its tab; if that tab is closed, open the offer again and click “Fill with applAI”.",
-  "correct.instruction_label":"Instruction for the rewrite (optional)",
+  "correct.instruction_label": "Instruction for the rewrite (optional)",
   "correct.instruction_placeholder": "e.g. more direct tone",
   "correct.highlight_hint": "Highlight a passage with the mouse or keyboard (Shift + arrows, then Enter) to add a remark.",
   "correct.highlight_area": "Answer text: {label}",

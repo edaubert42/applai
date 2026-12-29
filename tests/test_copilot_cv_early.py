@@ -170,7 +170,8 @@ class _Endable(Models):
 def test_a_click_after_a_takeover_tailors_again_the_cv_it_ended_before_the_fill(
     tmp_path: Path, engine: Engine, state: str
 ):
-    """Before the first fill, or while the form, filled, is asked to fill again."""
+    """Before the first fill, or while the form, filled, is asked to fill again: its tab may be
+    half filled, so it is back to drafted."""
     backend = _Endable(TAILORING, tailoring=[TAILORED, TAILORED])
     with chrome_client(tmp_path, backend) as client, ThreadPoolExecutor(2) as pool:
         click = pool.submit(start_code_fill, client)
@@ -196,7 +197,8 @@ def test_a_click_after_a_takeover_tailors_again_the_cv_it_ended_before_the_fill(
         assert (closed.status_code, start_code_fill(client)) == (204, aid)
         served = _cv(client, aid)
 
-    assert (ended.state, ended.cv_error, ended.cv_photo) == (state, None, None)
+    kept = "drafted" if state == "filled" else state
+    assert (ended.state, ended.cv_error, ended.cv_photo) == (kept, None, None)
     assert backend.names.count(TAILORING) == 2
     application = get_application(engine, aid)
     assert (application.cv_error, application.cv_headline) == (None, HEADLINE)

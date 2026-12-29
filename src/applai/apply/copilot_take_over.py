@@ -129,10 +129,12 @@ def _take_over(session: Session, app: Application, tab_id: int, now: datetime) -
 
 
 def _filled_in(app: Application, tab_id: int) -> bool:
-    """Whether the form filled last is in the tab: always in copilot's, which it never leaves."""
+    """Whether the form filled last is in the tab: in copilot's, unless a fill again was asked,
+    which may have begun there; else in the one locked before that ask, its own opens after."""
     asked, locked = app.fill_again_at, app.lock_set_at
-    before = asked is None or (locked is not None and locked <= asked)  # a fill again's opens after
-    return app.copilot_at is not None or (app.lock_tab == tab_id and before)
+    if app.copilot_at is not None:
+        return asked is None
+    return app.lock_tab == tab_id and (asked is None or (locked is not None and locked <= asked))
 
 
 def _ended(error: str | None) -> bool:

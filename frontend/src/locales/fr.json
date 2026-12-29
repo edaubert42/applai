@@ -551,7 +551,7 @@
   "correct.validate": "Valider les réponses",
   "correct.validate_failed": "Les réponses n’ont pas pu être validées : acceptez ou modifiez chacune d’elles.",
   "correct.validate_taken_over": "Vous avez repris la main sur cette candidature : applAI ne la remplit plus. Finissez-la dans son onglet ; s’il est fermé, rouvrez l’offre et cliquez sur « Remplir avec applAI ».",
-  "correct.instruction_label":"Instruction pour la réécriture (facultative)",
+  "correct.instruction_label": "Instruction pour la réécriture (facultative)",
   "correct.instruction_placeholder": "Ex. : ton plus direct",
   "correct.highlight_hint": "Surlignez un passage à la souris ou au clavier (Maj + flèches, puis Entrée) pour ajouter une remarque.",
   "correct.highlight_area": "Texte de la réponse : {label}",

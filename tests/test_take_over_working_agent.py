@@ -380,6 +380,32 @@ def _click_again(client: TestClient, aid: int) -> None:
     assert start_code_fill(client, code_fill=None) == aid
 
 
+@pytest.mark.parametrize("unconfirmed", [False, True])
+def test_a_copilot_form_filled_again_in_a_new_tab_goes_back_to_drafted(
+    tmp_path: Path, engine: Engine, unconfirmed: bool
+):
+    """Filled in a tab since closed, a new click fills it again: the new tab is half filled. A send
+    left unconfirmed in the closed tab is still asked about."""
+    backend = Working("form_filler", filled_result(), during=opens_its_tab(engine))
+    now = datetime.now(UTC).replace(tzinfo=None)
+    values: dict[str, Any] = {"form_fields": [NAME, CV], "fill_plan": [], "review_problems": []}
+    values |= {"copilot_at": now, "copilot_tab_id": TAB, "copilot_language": "fr", "lock_tab": TAB}
+    values |= {"copilot_photo": "auto", "lock_set_at": now, "read_in_chrome_at": now, **FILLED}
+    values |= {"copilot_send_unconfirmed_at": now if unconfirmed else None}
+    with fill_client(tmp_path, backend) as client:
+        aid = _on_northwind(engine, state="filled", **values)
+        _click_again(client, aid)
+        app = get_application(engine, aid)
+        assert (app.copilot_tab_id, app.fill_again_at is not None) == (COPILOT_TAB, True)
+        with working(backend, lambda: ask_for_fills(client)):
+            assert take(client, aid, COPILOT_TAB) == (204, None)
+        app = get_application(engine, aid)
+        assert (app.state, app.filled_fields, app.review_problems) == ("drafted", None, None)
+        assert (app.copilot_send_unconfirmed_at is not None) == unconfirmed
+        taken_and_left_alone(client, engine, aid, COPILOT_TAB)
+        assert sent_from(client, engine, aid) == [("application", "sent")]
+
+
 def test_a_form_with_no_url_is_read_by_a_new_click_after_a_takeover(tmp_path: Path, engine: Engine):
     """LinkedIn's Easy Apply: why it has no URL is no error of a run ended, and says to read it."""
     backend = Chrome(form_read(NAME, CV))
