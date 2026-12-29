@@ -370,3 +370,20 @@ def test_the_prompt_asks_for_250_to_300_words_an_opening_and_an_ending_of_the_of
     assert "the offer's first two needs" in prompt
     assert "Never take its opening, its ending or what it says of clients" in prompt
     assert "Speak of clients only when the offer puts the job in contact with them" in prompt
+
+
+def test_drafting_is_asked_for_a_letter_in_4_paragraphs_and_all_4_are_stored(
+    data_dir: Path, engine: Engine
+):
+    aid = _application(engine)
+    body = padded([[{"text": f"{JOIN} {n}", "facts": ["F1"]}] for n in range(4)])
+    letter = result({"answers": {}, "formal": False, "cover_letter": body})
+    backend = FakeBackend([letter, _judged()])
+
+    draft_application(AgentRunner(backend), engine, aid, load_profile(data_dir))
+
+    stored = _letter(engine, aid)
+    assert [s["paragraph"] for s in stored.sentences] == [0, 1, 2, 3]
+    assert len(stored.text.split("\n\n")) == 6  # with the greeting and the sign-off
+    prompt = " ".join(backend.specs[0].system_prompt.split())
+    assert "the letter's body as 4 paragraphs" in prompt and "3 paragraphs when" in prompt
