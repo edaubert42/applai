@@ -1,0 +1,164 @@
+"""The interview rounds of an application, and where they say its hiring process stands.
+
+The candidate writes each one (applai.api.applications). Where the process stands is computed at
+each read and never stored: a planned round whose time has passed stays planned until the candidate
+says it is done or cancelled. A refusal keeps the rounds, and the process stands nowhere until its
+undo. The functions that write do it in the caller's session, under the database's write lock.
+"""
+
+from datetime import UTC, datetime, timedelta
+from itertools import groupby
+from typing import Literal, NamedTuple, Self
+from urllib.parse import urlsplit
+
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_serializer,
+    field_validator,
+    model_validator,
+)
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from applai.models import Application, InterviewRound
+from applai.models.base import utc
+from applai.orchestrator import ApplicationState
+
+Kind = Literal["first_call", "team", "technical", "exercise", "final", "other"]
+Status = Literal["planned", "done", "cancelled"]
+Process = Literal["upcoming", "to_schedule", "to_record", "waiting"]
+LENGTH = timedelta(hours=1)  # of a round whose end is unknown
+
+
+class Written(BaseModel):
+    """A round as the candidate writes it, whole: a value left out is refused, not cleared."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    kind: Kind
+    starts_at: AwareDatetime | None
+    ends_at: AwareDatetime | None
+    person: str | None = Field(max_length=200)
+    link: str | None = Field(max_length=2000)
+    status: Status
+
+    @field_validator("starts_at", "ends_at")
+    @classmethod
+    def _in_range(cls, moment: datetime | None) -> datetime | None:
+        try:
+            _ = moment and utc(moment)
+        except OverflowError:
+            raise ValueError("a round's date is out of range") from None
+        return moment
+
+    @field_validator("link")
+    @classmethod
+    def _http(cls, link: str | None) -> str | None:
+        if link is not None:
+            parts = urlsplit(link)
+            if parts.scheme not in ("http", "https") or not parts.hostname:
+                raise ValueError("a round's link starts with http:// or https://")
+        return link
+
+    @model_validator(mode="after")
+    def _in_order(self) -> Self:
+        if self.starts_at and self.ends_at and self.ends_at < self.starts_at:
+            raise ValueError("a round ends after its start")
+        return self
+
+
+class Listed(BaseModel):
+    """A round as the page shows it. position: its rank, from 1, among those not cancelled, none
+    for a cancelled one. Dates are in UTC."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    position: int | None
+    kind: Kind
+    starts_at: datetime | None
+    ends_at: datetime | None
+    person: str | None
+    link: str | None
+    status: Status
+
+    @field_serializer("starts_at", "ends_at")
+    def _utc(self, value: datetime | None) -> str | None:
+        return None if value is None else value.replace(tzinfo=UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+class Standing(NamedTuple):
+    """Where the process of an application stands, the current round's rank among those not
+    cancelled, and how many those are. process is none once refused."""
+
+    process: Process | None
+    round_position: int | None
+    round_count: int
+
+
+def of(session: Session, application_id: int) -> list[InterviewRound]:
+    """The application's rounds, in order."""
+    mine = InterviewRound.application_id == application_id
+    return list(
+        session.scalars(select(InterviewRound).where(mine).order_by(InterviewRound.position))
+    )
+
+
+def listed(session: Session, application_id: int) -> list[Listed]:
+    found = [Listed.model_validate(round) for round in of(session, application_id)]
+    rank = 0
+    for round in found:
+        rank += round.status != "cancelled"
+        round.position = None if round.status == "cancelled" else rank
+    return found
+
+
+def write(round: InterviewRound, written: Written) -> None:
+    """Replace every value of round by written's."""
+    round.kind, round.status = written.kind, written.status
+    round.person, round.link = written.person or None, written.link
+    round.starts_at = written.starts_at and utc(written.starts_at)
+    round.ends_at = written.ends_at and utc(written.ends_at)
+
+
+def add(session: Session, application: Application, written: Written) -> None:
+    """Add a round after the application's last one."""
+    position = max((round.position for round in of(session, application.id)), default=0) + 1
+    round = InterviewRound(
+        user_id=application.user_id, application_id=application.id, position=position
+    )
+    write(round, written)
+    session.add(round)
+
+
+def standings(session: Session, user_id: int, now: datetime) -> dict[int, Standing]:
+    """Where the process of each application with a round stands at now, in UTC, by id."""
+    found = session.execute(
+        select(InterviewRound, Application.state)
+        .join(Application, Application.id == InterviewRound.application_id)
+        .where(InterviewRound.user_id == user_id)
+        .order_by(InterviewRound.application_id, InterviewRound.position)
+    )
+    stand: dict[int, Standing] = {}
+    for application_id, rows in groupby(found, key=lambda row: row[0].application_id):
+        pairs = [(round, state) for round, state in rows]
+        kept = [round for round, _ in pairs if round.status != "cancelled"]
+        # The first planned one, else the last one done.
+        current = next((r for r in kept if r.status == "planned"), kept[-1] if kept else None)
+        process = _process(current, now) if pairs[0][1] == ApplicationState.SENT else None
+        position = kept.index(current) + 1 if current else None
+        stand[application_id] = Standing(process, position, len(kept))
+    return stand
+
+
+def _process(current: InterviewRound | None, now: datetime) -> Process:
+    if current is None or current.status != "planned":
+        return "waiting"
+    if current.ends_at is not None:
+        return "to_record" if current.ends_at <= now else "upcoming"
+    if current.starts_at is None:
+        return "to_schedule"
+    return "to_record" if current.starts_at <= now - LENGTH else "upcoming"
