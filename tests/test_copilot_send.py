@@ -238,8 +238,7 @@ def test_by_hand_unlocks_send_retry_relocks_and_send_counts_only_application(env
     _, engine, watch, client, _ = env
     app_id, url = sending_app(engine, "answers_checked", fill_error="fill_agent_failed")
     locked = [{"application_id": app_id, "tab_id": 812, "set": True, **HOSTS, "copilot": True}]
-    assert (client.get("/api/browser/locks").json(), copilot_post(client, app_id, "sent", {})) == (
-        locked, 409)  # fmt: skip
+    assert client.get("/api/browser/locks").json() == locked
     with watch.runner.lock(FORM_FILLER, application_id=app_id):
         assert copilot_post(client, app_id, "by-hand") == 409
     assert (_status(client, url)["by_hand"], copilot_post(client, app_id, "by-hand")) == (
@@ -306,8 +305,8 @@ def test_locks_and_refusals_for_non_copilot_wrong_states_foreign_origin_and_demo
             copilot_post(client, ready, route, body, headers={"Origin": "https://example.org"})
             == 403
         )
-    for route, body in routes[1:]:
-        assert [copilot_post(client, i, route, body) for i in (created, checked)] == [409, 409]
+    # Sent from any state (tests/test_copilot_early_send.py), `I'll finish by hand` from none here.
+    assert [copilot_post(client, i, "by-hand") for i in (created, checked)] == [409, 409]
     assert (copilot_post(client, ready, "by-hand"), copilot_post(client, ready, "fields", {})) == (
         409,
         422,

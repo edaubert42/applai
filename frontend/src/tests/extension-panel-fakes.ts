@@ -70,7 +70,11 @@ export function setup({ status = STATUS as unknown, draft = DRAFT as unknown, re
       Object.assign(kept, items);
       listeners.forEach((listen) => listen(changes, name));
     },
-    remove: async (key: string) => { delete kept[key]; },
+    remove: async (key: string) => {
+      const changes = { [key]: { oldValue: kept[key] } };
+      delete kept[key];
+      listeners.forEach((listen) => listen(changes, name));
+    },
   });
   const fetch = vi.fn(async (url: string, init?: RequestInit) => {
     const path = url.replace(APPLAI, "");

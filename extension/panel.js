@@ -7,18 +7,22 @@
 // screen: title line, intro, what changed), files.js (« Joindre ici »), preview.js (a
 // file's PDF in its screen), infos.js (« Mes infos »: the profile's values to copy),
 // question.js (« Nouvelle réponse », which the menu's click on a box opens it on: background/menu.js),
-// lock.js (an agent's tab: why its send is locked, « Débloquer l'envoi »);
+// lock.js (an agent's tab: why its send is locked, « Débloquer l'envoi »), offer.js (an accepted
+// offer's page, before copilot takes its application);
 // page.js holds what runs in the page. This module opens the panel, follows the tab's lock, reads the
 // status again while something is missing and the page while a file is not seen in it, and draws the
 // sections one under the other. It sends nothing (ADR 0003).
+import { FRONT } from "./background/fronts.js";
 import { QUESTION } from "./background/menu.js";
 import { LOCKS_KEY, lockEntry } from "./background/send_lock.js";
+import { COPILOT_SEND_PREFIX } from "./background/sends.js";
 import { APPLAI, call, h, statusPath } from "./popup.js";
 import { answersSection } from "./panel/answers.js";
 import { cvSection } from "./panel/cv.js";
 import { filesSection } from "./panel/files.js";
 import { infosSection } from "./panel/infos.js";
 import { ENDED, entryOf, lockSection, NONE, sendSection, sentence } from "./panel/lock.js";
+import { offerNodes } from "./panel/offer.js";
 import { overviewSection } from "./panel/overview.js";
 import { previewSection } from "./panel/preview.js";
 import { questionSection } from "./panel/question.js";
@@ -57,7 +61,7 @@ export async function openPanel(view, given = null) {
   };
   const say = (text) => show(h("p", { class: "note" }, text));
   try {
-    await readLanguage();
+    await readLanguage(); // here only: an open panel keeps its language
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     if (tab?.url?.startsWith(`${APPLAI}/`)) return say(t("panel.own_page"));
     const stored = (await chrome.storage.session.get(QUESTION))[QUESTION];
@@ -67,13 +71,14 @@ export async function openPanel(view, given = null) {
     const key = `copilot-tab:${tab?.id}`;
     // The page the filler took the tab to is no longer the offer: the window's click kept which one it was.
     const kept = (await chrome.storage.session.get(key))[key];
-    const url = kept?.url ?? tab?.url ?? "", entry = await entryOf(tab?.id);
+    const url = kept?.url ?? (tab?.pendingUrl || tab?.url || ""), entry = await entryOf(tab?.id);
     const refused = (code) => say(t("panel.answered", { status: code }));
     let path = statusPath(url, kept?.card), status = null;
     if (/^https?:\/\//.test(url) && (!entry || entry.copilot)) {
       const found = await call(path);
       if (!found.ok && found.status !== 404) return refused(found.status);
-      if (found.ok && found.data.language !== null) status = found.data;
+      if (found.ok && found.data.offer && !entry) return void followOffer(current, path, found.data, show, reopen);
+      if (found.ok && (found.data.language !== null || found.data.state in ENDED)) status = found.data;
     }
     if (entry && (!status || status.state in ENDED)) { // an agent's tab, or one whose offer's URL was not kept
       wait(null); // the window starts nothing there, and lock.read() keeps the offer itself
@@ -112,7 +117,31 @@ export async function openPanel(view, given = null) {
     watch();
     followFiles(current, panel);
   } catch {
-    say(t("panel.stopped"));
+    const report = await unrecorded().catch(() => null);
+    say(t(!report ? "panel.stopped" : report.path === "/unconfirmed" ? "panel.send_unconfirmed_not_recorded" : "panel.send_not_recorded"));
+  }
+}
+
+// The send of the candidate's in the window's tab that applAI has not taken yet: the worker posts it
+// again each minute (background/sends.js). With `changes`, whether they concern it.
+async function unrecorded(changes = null) {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  const key = `${COPILOT_SEND_PREFIX}${(await entryOf(tab?.id))?.applicationId}`;
+  return changes ? key in changes : (await chrome.storage.local.get(key))[key];
+}
+
+// Shows an accepted offer and reads it again every POLL_MS, until copilot takes its application, or it
+// ends: the panel then opens again. applAI down for now: it stays as it was.
+async function followOffer(current, path, first, show, reopen) {
+  for (let drawn = "", status = first; ;) {
+    if (JSON.stringify(status) !== drawn) show(...offerNodes(status));
+    drawn = JSON.stringify(status);
+    await pause();
+    if (!current()) return;
+    const read = await call(path).catch(() => null);
+    if (!current()) return;
+    if (read?.status === 404 || (read?.ok && !read.data.offer)) return reopen();
+    if (read?.ok) status = read.data;
   }
 }
 
@@ -140,7 +169,7 @@ async function follow(current, path, panel, reopen) {
       const read = await call(path), there = settled(panel.status());
       if (read.status === 404) return;
       if (!read.ok) continue;
-      if (there && read.data.state in ENDED) return reopen(); // sent: the tab says so
+      if (read.data.state in ENDED) return reopen(); // sent, from any state: the tab says so
       // All there and unchanged: not drawn again, so the box the candidate types in keeps its focus.
       if (!there || JSON.stringify(read.data) !== JSON.stringify(panel.status())) await panel.update(read.data);
     } catch { /* applAI is down for now: the panel stays as it was */ }
@@ -211,10 +240,16 @@ export const onAsk = (view) => async (changes, area) => {
 };
 
 // The window opens the panel before its start is answered: it opens again once the window records
-// the application of its tab, on the menu's ask if it had one.
+// the application of its tab, on the menu's ask if it had one; as once « Postuler » accepted an offer,
+// maybe its tab's (background/fronts.js).
 export const onKept = (view) => async (changes, area) => {
-  const kept = area === "session" ? changes[`copilot-tab:${awaited?.tabId}`] : null;
-  if (kept?.newValue && !kept.oldValue) await openPanel(view, awaited.ask);
+  const keys = area === "session" ? Object.keys(changes).filter((key) => changes[key].newValue && !changes[key].oldValue) : [];
+  if (awaited && keys.some((key) => key === `copilot-tab:${awaited.tabId}` || key.startsWith(FRONT))) await openPanel(view, awaited.ask);
+};
+
+// The tab went to another page while the panel had no application to fill in it: it opens again.
+export const onMoved = (view) => async (tabId, { url }) => {
+  if (url && tabId === awaited?.tabId) await openPanel(view, awaited.ask);
 };
 
 // The worker wrote the tabs' locks: when the window's tab has another one than before, it is drawn again.
@@ -226,11 +261,18 @@ export const onLocks = (view) => async (changes, area) => {
   if (before !== now) await (relocked ?? (() => openPanel(view)))();
 };
 
+// A send waits for applAI, or applAI took it: the panel says so.
+export const onSend = (view) => async (changes, area) => {
+  if (area === "local" && await unrecorded(changes)) await openPanel(view);
+};
+
 if (location.pathname.endsWith("/panel.html")) {
   const view = document.getElementById("view");
   openPanel(view);
   chrome.tabs.onActivated.addListener(() => openPanel(view)); // the panel follows its window's tab
+  chrome.tabs.onUpdated.addListener(onMoved(view));
   chrome.storage.onChanged.addListener(onAsk(view));
   chrome.storage.onChanged.addListener(onLocks(view));
   chrome.storage.onChanged.addListener(onKept(view));
+  chrome.storage.onChanged.addListener(onSend(view));
 }

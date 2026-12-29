@@ -119,7 +119,7 @@ if (window === top) {
     [{ result: await (await opened()).eval(`(${func})`)(...args) }];
   globalThis.chrome = {
     runtime: { getManifest: () => ({ version: "0.0.0" }), sendMessage: async () => null },
-    tabs: { query: async () => [tab], onActivated: event },
+    tabs: { query: async () => [tab], onActivated: event, onUpdated: event },
     storage: { session, local: { get: async () => ({}) }, onChanged: event }, // no tab is locked
     scripting: { executeScript },
   };

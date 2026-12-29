@@ -6,7 +6,7 @@ import { afterEach, expect, test, vi } from "vitest";
 
 // @ts-expect-error send_lock.js has no .d.ts, as code_fill.js
 import { lockAnswer, syncLocks } from "../../extension/background/send_lock.js";
-import { onLocks, openPanel } from "../../extension/panel.js";
+import { onLocks, onSend, openPanel } from "../../extension/panel.js";
 import { attachables, DRAFT, FILE_PAGE, FILES, joindre, later, LETTER, names, openWindow, type Reply, settle, setup, STATUS, TEAM, WHY } from "./tests/extension-panel-fakes";
 
 afterEach(() => {
@@ -395,6 +395,59 @@ test("after the takeover, a send confirmed shows « Candidature envoyée. »; an
   [tab.now.status, tab.now.review] = [{ ...TAKEN, state: "sent" }, { ...REVIEW, state: "sent" }];
   await later(2000);
   expect(line(tab)).toBe("Candidature envoyée.");
+});
+
+const EARLY = { ...MINE, reads: false }, BEFORE = { ...TAKEN, state: "created", filled: null, review: null, by_code: true };
+const REPORT = { "copilot-send:42": { path: "/sent", body: {} } }; // as the worker keeps a send applAI has not taken
+test.each([
+  ["fr", "applAI ne répond pas : ton envoi n'est pas enregistré. Relance-le : il l'enregistrera en une minute.", "Candidature envoyée."],
+  ["en", "applAI is not answering: your send is not recorded. Restart it: it will record it within a minute.", "Application sent."],
+])("applAI not reached at the send, in %s: the open panel says it is not recorded, another application's never; recorded, that it is sent", async (language, said, sent) => {
+  const tab = await speaking(language, agentTab({ entry: EARLY, status: BEFORE, review: { state: "created" } }));
+  tab.chrome.storage.onChanged.addListener(onSend(tab.view));
+  await opened(tab);
+  tab.now.down = true;
+  await tab.chrome.storage.local.set({ "copilot-send:43": REPORT["copilot-send:42"] });
+  await drawn();
+  expect(tab.view.textContent).not.toContain(said);
+  await tab.chrome.storage.local.set(REPORT);
+  await drawn();
+  expect(tab.view.textContent).toBe(said);
+  await opened(tab); // closed, then opened again
+  expect(tab.view.textContent).toBe(said);
+  [tab.now.down, tab.now.status, tab.now.review] = [false, { ...BEFORE, state: "sent" }, { ...REVIEW, state: "sent" }];
+  await tab.chrome.storage.local.remove("copilot-send:42"); // applAI took it at the minute's alarm
+  await drawn();
+  expect(line(tab)).toBe(sent);
+});
+
+test.each([
+  ["fr", "applAI ne répond pas : ton envoi n'est pas enregistré. Relance-le, puis clique « Je l'ai envoyée » quand il s'affiche, en une minute."],
+  ["en", "applAI is not answering: your send is not recorded. Restart it, then click “I sent it” when it shows, within a minute."],
+])("applAI not reached at an unconfirmed send, in %s: the panel asks for the click that records it", async (language, said) => {
+  const tab = await speaking(language, agentTab({ entry: EARLY, status: BEFORE, review: { state: "created" } }));
+  await tab.chrome.storage.local.set({ "copilot-send:42": { path: "/unconfirmed", body: {} } });
+  tab.now.down = true;
+  await opened(tab);
+  expect(tab.view.textContent).toBe(said);
+});
+
+test("applAI stopped with no send waiting: the panel only says it does not answer", async () => {
+  const tab = agentTab({ entry: EARLY, down: true });
+  await opened(tab);
+  expect(tab.view.textContent).toBe("applAI ne répond pas : relance-le, puis rouvre ce panneau.");
+});
+
+test("a send from before the form was filled: « Je l'ai envoyée » when unconfirmed, « Candidature envoyée. » once recorded", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout"] });
+  const tab = agentTab({ entry: EARLY, status: BEFORE, review: { state: "created" } });
+  await openPanel(tab.view);
+  tab.now.status = { ...BEFORE, send_unconfirmed: true };
+  await later(2000);
+  expect(tab.view.querySelector(".unconfirmed strong")?.textContent).toBe("Envoi non confirmé");
+  [tab.now.status, tab.now.review] = [{ ...BEFORE, state: "sent" }, { ...REVIEW, state: "sent" }];
+  await later(2000); // recorded on its own: no click here
+  expect([tab.sent.length, line(tab)]).toEqual([0, "Candidature envoyée."]);
 });
 
 test("copilot's tab whose offer's URL was not kept is found by its lock; the line follows its lock", async () => {

@@ -9,9 +9,13 @@ code moves the locked tab to the form's URL when it is not the page read, else t
 and reads the page there; it never clicks. copilot_step_at keeps it to once, set in the
 caller's transaction, under the database's write lock: a read again, an overlapping one, or one
 after a new click, goes to the form_reader, as a read with no step to follow does.
+
+It also tells the pages the candidate turned themselves before applAI filled them (ADR 0024).
 """
 
 from datetime import datetime
+from itertools import groupby
+from typing import Any
 from urllib.parse import urlsplit
 
 from sqlalchemy.orm import Session
@@ -47,3 +51,22 @@ def step(
         return None
     app.copilot_step_at = now
     return target
+
+
+def _pages(fields: list[dict[str, Any]]) -> list[set[str]]:
+    """The labels of each page of the form read, in order."""
+    pages = groupby(fields, key=lambda field: field.get("page", 1))
+    return [{field["label"] for field in on} for _, on in pages]
+
+
+def shows(fields: list[dict[str, Any]], labels: set[str]) -> bool:
+    """Whether a page with these labels is the form's last one, which code fills: it has each of
+    its labels."""
+    return all(page <= labels for page in _pages(fields)[-1:])
+
+
+def skipped(app: Application) -> bool:
+    """Whether the candidate turned a page of the form code never read."""
+    pages = _pages(app.form_fields or [])
+    left = [{field["label"] for field in page["fields"]} for page in app.copilot_fields or []]
+    return any(not any(page <= labels for page in pages) for labels in left)

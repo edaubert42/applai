@@ -16,6 +16,10 @@ listed, the extension keeps it locked. Final validation lifts the lock: the tab 
 listed, and sends as any other; a validated form the agent is asked to fill again is locked
 again, in its new tab.
 
+In a copilot tab no agent works in, the lock cancels scripts only: the candidate's clicks pass
+(ADR 0024). An agent that comes to it unsets the lock, and acts once the extension, which then lists
+it as working, has locked the page against every click.
+
 A report the lock refuses raises Refused, with the HTTP status the route answers.
 """
 
@@ -81,6 +85,10 @@ class GroupTab:
 
 
 type GroupTabs = dict[int, GroupTab]  # by application (app.state.copilot_group_tabs)
+
+
+class LockSet(LockedTab):
+    working: bool = False  # the extension locked it against every click: applAI said an agent works
 
 
 class LockFailure(LockedTab):
@@ -224,7 +232,10 @@ def status(
     if reader := readers.get(application_id):
         return LockStatus(status=reader.status, tab_id=reader.tab_id, working=True)
     if app.fill_error in (LOCK_FAILED, TAB_LEFT):
-        return LockStatus(status="failed", tab_id=None)
+        failed = LockStatus(status="failed", tab_id=None)
+        if app.copilot_at is not None and app.id in working:  # its next call stops it: not yet
+            failed.working = True
+        return failed
     status = "set" if app.lock_set_at is not None else "pending"
     lock = LockStatus(status=status, tab_id=app.lock_tab)
     if _in_its_tab(app, working):
@@ -246,7 +257,7 @@ def assign_tab(app: Application, tab_id: int) -> None:
 def lock_tab(session: Session, application_id: int, tab_id: int, readers: ReaderTabs) -> None:
     """The hook's report of the tab its agent works in, below final validation: the reader's
     while it reads the form again (no fill runs then); a copilot application's must be its
-    copilot tab."""
+    copilot tab, open to their clicks until now (ADR 0024): locked anew before the agent acts."""
     app = _locked(session, application_id)
     if reader := readers.get(application_id):
         reader.tab_id, reader.status = tab_id, "pending"
@@ -254,6 +265,8 @@ def lock_tab(session: Session, application_id: int, tab_id: int, readers: Reader
     if app.copilot_at is not None and app.copilot_tab_id != tab_id:
         raise Refused(409, f"Tab {tab_id} is not application {application_id}'s copilot tab.")
     assign_tab(app, tab_id)
+    if app.copilot_at is not None:
+        app.lock_set_at = None
 
 
 def lock_group(session: Session, application_id: int) -> None:
@@ -278,6 +291,15 @@ def lock_set(
         return
     app = _locked(session, application_id, tab_id)
     app.lock_set_at = app.lock_set_at or now
+
+
+def set_too_early(
+    session: Session, application_id: int, body: LockSet, working: Collection[int]
+) -> bool:
+    """Whether a report of the lock set is of before the agent that works in a copilot tab: the
+    tab still let the candidate's clicks through then (ADR 0024). The next sync's counts."""
+    app = session.get(Application, application_id)
+    return app is not None and _working(app, working) and not body.working
 
 
 def lock_failed(
