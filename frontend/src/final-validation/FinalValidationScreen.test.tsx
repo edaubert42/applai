@@ -602,6 +602,15 @@ describe("FinalValidationScreen", () => {
     ]);
   });
 
+  it.each(["fr", "en"] as const)("says in %s that the tab closed since the screen opened, when it refuses the fill again", async (language) => {
+    const { words } = await openValidation({
+      "POST /api/applications/1/fill-again": Response.json({ detail: "refused_tab_closed" }, { status: 409 }),
+    }, language, aFormReview({ state: "validated" }));
+    fireEvent.click(screen.getByRole("button", { name: words["validation.resume"] }));
+
+    expect(await screen.findByText(words["message.refused_tab_closed"])).toBeTruthy();
+  });
+
   it("opens the panel before the fill again is asked, then wakes the extension, with messages that carry nothing", async () => {
     const order: string[] = [];
     const wake = vi.spyOn(window, "postMessage").mockImplementation((message: { type: string }) => void order.push(message.type));

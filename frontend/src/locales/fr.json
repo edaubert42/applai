@@ -750,6 +750,8 @@
   "message.validation_stale": "La candidature a changé depuis l’ouverture de cet écran : elle vient d’être rechargée, vérifiez-la à nouveau.",
   "message.validation_filling_again": "Le formulaire est en train d’être rempli à nouveau : attendez la fin du remplissage.",
   "message.validation_authorized": "L’envoi de cette candidature est déjà autorisé.",
+  "message.refused_tab_closed": "L'onglet de l'offre est fermé : rouvre l'offre et clique sur « Remplir avec applAI ».",
+  "message.refused_by_hand": "Candidature à la main : aucun agent d'applAI ne la prépare.",
   "message.validation_review_pending": "La relecture du formulaire n’est pas encore arrivée : attendez-la.",
   "message.validation_required_empty": "La relecture a trouvé un champ obligatoire, le CV ou la lettre de motivation vide, ou un champ non rempli : reprenez la candidature.",
   "message.validation_fill_again": "La relecture a trouvé un CV non adapté, le CV d’une autre candidature ou une marque de genre : reprenez la candidature.",

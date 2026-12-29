@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 from applai.apply.code_refill import drop_replaced
 from applai.apply.copilot import Refused
 from applai.apply.copilot_status import review_state
+from applai.apply.copilot_take_over import DROPPED
 from applai.database import hold_write_lock
 from applai.form import validation
 from applai.models import Application, DraftAnswer, Label
@@ -26,6 +27,7 @@ from applai.texts.draft.answer import AnswerStatus
 
 # What the send's label says when it went out before Review's result, or over a blocking problem.
 REVIEW_RUNNING, REVIEW_BLOCKING = "review_running", "review_blocking"
+NOT_COPILOT = "refused_not_copilot"  # a code the extension words
 
 
 def _copilot_app(session: Session, user_id: int, application_id: int) -> Application:
@@ -36,7 +38,7 @@ def _copilot_app(session: Session, user_id: int, application_id: int) -> Applica
     if app is None or app.user_id != user_id:
         raise Refused(404, "no such application")
     if app.copilot_at is None:
-        raise Refused(409, f"Application {application_id} is not a copilot application.")
+        raise Refused(409, NOT_COPILOT)
     return app
 
 
@@ -45,7 +47,7 @@ def _send_target(session: Session, user_id: int, application_id: int) -> Applica
     already sent (idempotent)."""
     app = _copilot_app(session, user_id, application_id)
     if app.state == ApplicationState.DROPPED:
-        raise Refused(409, f"Application {application_id} is dropped.")
+        raise Refused(409, DROPPED)
     return None if app.state in SENT_STATES else app
 
 
