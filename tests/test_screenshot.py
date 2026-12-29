@@ -179,7 +179,7 @@ def test_the_sent_screen_is_listed_and_opens_the_first_voir_l_envoi(tmp_path: Pa
         "<!doctype html><html><body><nav><button>Candidatures</button></nav>"
         "<button>À finaliser 1</button>"
         # The sent applications are on screen once their toggle is chosen.
-        '<button onclick="document.getElementById(\'rows\').hidden=false">Envoyées 2</button>'
+        "<button onclick=\"document.getElementById('rows').hidden=false\">Envoyées 2</button>"
         "<div id=rows hidden>"
         f'<button onclick="{show.format("Contenu de l&rsquo;envoi")}">Voir l&rsquo;envoi</button>'
         f'<button onclick="{show.format("Autre")}">Voir l&rsquo;envoi</button></div></body></html>',
@@ -205,8 +205,8 @@ def test_the_trace_screen_opens_the_applications_tab_then_the_first_trace(tmp_pa
         "<!doctype html><html><body><nav>"
         "<button onclick=\"document.getElementById('board').hidden=false\">Candidatures</button>"
         "</nav><div id=board hidden><button>À finaliser 1</button>"
-        "<details><summary aria-label='Plus d’actions'>⋯</summary>"
-        '<button onclick="document.body.insertAdjacentHTML(\'beforeend\','
+        "<details><summary aria-label='Plus d&rsquo;actions'>⋯</summary>"
+        "<button onclick=\"document.body.insertAdjacentHTML('beforeend',"
         " '<p data-testid=trace-total>0 $</p>')\">Trace</button></details></div></body></html>",
         encoding="utf-8",
     )
