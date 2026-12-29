@@ -173,6 +173,9 @@ OFFER = """<!doctype html><title>Offre</title><x-offer><button id="open">Postule
 <textarea aria-label="Message"></textarea><slot></slot>`; } });</script>"""
 ACCOUNT = """<!doctype html><title>Offre</title><button id="open">Postuler</button>
 <label>E-mail <input type="email" name="mail" value="jeanne@example.org"></label>"""
+# An account's address in a job alert's form, and the application's last page: a box to tick.
+ALERT = ACCOUNT.replace("<label>", "<form id='alerte'><label>") + "<button>Créer</button></form>"
+CONSENT = "script document.querySelector('label').innerHTML = '<input type=checkbox id=ok> Accord'"
 REDRAW = "script document.querySelector('label').innerHTML = 'Nom <input name=nom value=Zoé>'"
 
 
@@ -190,11 +193,18 @@ def test_a_postuler_beside_an_offer_page_s_own_controls_is_reported_as_no_send(b
         ("", ACCOUNT),
         ("fill textarea=>Bonjour; ", OFFER),
         (f"fill input=>Zoé; {REDRAW}; ", NO_FORM),
+        (f"fill input=>Zoé; {CONSENT}; click #ok; ", NO_FORM),
+        ("fill input=>zoe@example.org; ", ALERT),
     ],
-    ids=["address-prefilled", "typed-in-shadow", "typed-then-redrawn"],
+    ids=["address-prefilled", "typed-in-shadow", "typed-redrawn", "typed-then-box", "alert-typed"],
 )
 def test_a_postuler_in_no_form_with_an_address_or_a_text_typed_is_a_send(before: str, page: str):
     assert _types(_clicked(THEIRS, f"{before}click #open", page)) == ["send"]
+
+
+def test_an_address_in_another_form_or_a_box_ticked_with_nothing_typed_makes_no_send():
+    assert _types(_clicked(THEIRS, "click #open", ALERT)) == []
+    assert _types(_clicked(THEIRS, f"{CONSENT}; click #ok; click #open", NO_FORM)) == []
 
 
 def test_the_candidate_s_sign_in_goes_through_and_is_reported_as_no_send():

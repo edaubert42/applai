@@ -145,21 +145,23 @@
     readFields().then((fields) => notify({ type: "applai-copilot-fields", fields }), () => {});
   };
   // « Postuler » alone may only open the form: with no field in its form, shadow roots and slots
-  // included, it is no send; nor in no form, on a page that shows no file asked, no e-mail or phone
-  // filled and no text typed: a box, a choice, a search or a text the page came with may be its own.
+  // included, it is no send. Nor in no form, on a page that shows no file asked and no address filled out
+  // of any form, before a text is typed, with one or a ticked box still there: the rest may be its own.
   const CHOICES = ["checkbox", "radio", "select"], SEARCH = '[type="search"], [role="searchbox"], [role="search"], search, [name="q"]';
   let typed = false; // since the page loaded, outside a search: a redrawn field is still typed
   window.addEventListener("input", (event) => {
     const path = event.composedPath();
     typed ||= path[0].matches?.("input, textarea") && !CHOICES.includes(path[0].type) && !path.some((el) => el.matches?.(SEARCH));
   }, true);
-  const asks = (node) => (node.matches?.("input, select, textarea") && !UNTYPED.includes(node.type))
-    || [...((node.localName === "slot" && node.assignedElements().length && node.assignedElements()) || (node.shadowRoot ?? node).children || [])].some(asks);
+  const inputs = (node) => (node.matches?.("input, select, textarea") && !UNTYPED.includes(node.type) ? [node]
+    : [...((node.localName === "slot" && node.assignedElements().length && node.assignedElements()) || (node.shadowRoot ?? node).children || [])].flatMap(inputs));
+  const address = (el) => ["email", "tel"].includes(el.type) && el.value && el.checkVisibility?.() !== false && !formOf(el);
   const opensOnly = (control, fields) => {
     if (!labels(control).flatMap((label) => label.match(SEND) ?? []).every((word) => OPENS.includes(word))) return false;
     const form = formOf(control);
-    return form ? ![...form.elements, form].some(asks)
-      : !fields.some(({ type, value }) => type === "file" || (value && (["email", "phone"].includes(type) || (typed && !CHOICES.includes(type)))));
+    if (form) return ![...form.elements, form].some((node) => inputs(node).length);
+    return !inputs(document).some(address)
+      && !fields.some(({ type, value }) => type === "file" || (typed && type !== "select" && [value].flat().some(Boolean)));
   };
   const emitSend = (control) => {
     const now = Date.now();
