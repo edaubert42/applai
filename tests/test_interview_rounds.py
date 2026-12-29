@@ -188,6 +188,8 @@ def test_a_round_of_an_application_that_is_not_sent_is_a_409_that_changes_nothin
         # 10:00 in Paris is 09:00 UTC, before 09:30 UTC.
         {"starts_at": _at(NOW), "ends_at": "2026-12-29T10:00:00+01:00"},
         {"starts_at": "2026-12-29T09:30:00"},  # in no time zone: which UTC time is it?
+        {"starts_at": "0001-01-01T00:00:00+01:00"},  # before year 1 in UTC
+        {"ends_at": "9999-12-31T23:30:00-05:00"},  # after year 9999 in UTC
         {"link": "javascript:alert(1)"},
         {"link": "ftp://example.org/a"},
         {"link": "https://"},

@@ -45,6 +45,15 @@ class Written(BaseModel):
     link: str | None = Field(max_length=2000)
     status: Status
 
+    @field_validator("starts_at", "ends_at")
+    @classmethod
+    def _in_range(cls, moment: datetime | None) -> datetime | None:
+        try:
+            _ = moment and utc(moment)
+        except OverflowError:
+            raise ValueError("a round's date is out of range") from None
+        return moment
+
     @field_validator("link")
     @classmethod
     def _http(cls, link: str | None) -> str | None:
