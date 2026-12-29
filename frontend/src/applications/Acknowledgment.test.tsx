@@ -26,12 +26,14 @@ describe("an acknowledgment read in a mail", () => {
         refused: [aRow({ id: 6, offer_id: 6, title: "Affréteur", state: "refused", acknowledged_at: AT })],
       }),
     });
+    localStorage.setItem("applai.toggle", "sent");
     render(<App />);
     fireEvent.click(screen.getByRole("button", { name: fr["nav.applications"] }));
     await screen.findAllByRole("region");
 
     expect(card("Agent de transit").getByText(said)).toBeTruthy();
-    expect(card("Affréteur").getByText(said)).toBeTruthy();
     expect(card("Déclarant en douane").queryByText(/Réception confirmée/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: `${fr["applications.toggle.ended"]} 1` }));
+    expect(card("Affréteur").getByText(said)).toBeTruthy();
   });
 });

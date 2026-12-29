@@ -162,12 +162,12 @@ def _record(base: str) -> list[tuple[bytes, float]]:
             shot(page, "2 · L\u2019offre en bref, ses + et ses \u2212, puis vous décidez", 6)
             page.get_by_role("button", name=LABELS["applications_tab"]).click()
             back = page.get_by_role("button", name=LABELS["back"])
-            waiting = page.get_by_role("heading", name=LABELS["waiting"])
-            waiting.or_(back).first.wait_for()
+            board = page.get_by_role("button", name=LABELS["to_finalize"])
+            board.or_(back).first.wait_for()
             if back.is_visible():  # the demo may land on a trace
                 back.click()
-            waiting.wait_for()
-            _scroll_to(page, waiting)
+            board.wait_for()
+            _scroll_to(page, board)
             shot(page, "3 · Chaque candidature montre son étape, de l\u2019offre à l\u2019envoi", 5)
             card = page.get_by_role("listitem").filter(has_text="Glycine Réseaux")
             card.get_by_role("button", name=LABELS["check"]).click()
@@ -182,8 +182,8 @@ def _record(base: str) -> list[tuple[bytes, float]]:
                 4.5,
             )
             page.get_by_role("button", name=LABELS["back"]).click()
-            waiting.wait_for()
-            _scroll_to(page, waiting)
+            board.wait_for()
+            _scroll_to(page, board)
             shot(
                 page,
                 "6 · Vous seul autorisez l\u2019envoi : aucun agent ne peut envoyer",

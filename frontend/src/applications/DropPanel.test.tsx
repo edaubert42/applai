@@ -13,6 +13,9 @@ afterEach(() => {
 
 const fill = (template: string, values: Record<string, string | number>) =>
   template.replace(/\{(\w+)\}/g, (_, name: string) => String(values[name]));
+/** Choose a toggle once it holds its one application. */
+const choose = async (name: "sent" | "ended", words = fr) =>
+  fireEvent.click(await screen.findByRole("button", { name: `${words[`applications.toggle.${name}`]} 1` }));
 
 describe("dropping an application", () => {
   const states = ["created", "form_captured", "drafted", "answers_checked", "filled", "reviewed", "form_checked", "validated"];
@@ -42,9 +45,12 @@ describe("dropping an application", () => {
     for (const state of states) {
       expect(rowOf(`Poste ${state}`).getByRole("button", { name: words["validation.drop"] })).toBeTruthy();
     }
-    for (const title of ["Envoyée", "Abandonnée", "Ancienne"]) {
-      expect(rowOf(title).queryByRole("button", { name: words["validation.drop"] })).toBeNull();
-    }
+    const noDrop = (title: string) => expect(rowOf(title).queryByRole("button", { name: words["validation.drop"] })).toBeNull();
+    noDrop("Ancienne");
+    await choose("sent", words);
+    noDrop("Envoyée");
+    await choose("ended", words);
+    noDrop("Abandonnée");
     expect(rowOf("Abandonnée").getByText(words["reason.salary"])).toBeTruthy();
     expect(rowOf("Abandonnée").getByText(words["reason.offer_closed"])).toBeTruthy();
   });
@@ -95,6 +101,7 @@ describe("dropping an application", () => {
     fireEvent.change(screen.getByLabelText(words["decline.note"]), { target: { value: "Retirée du site" } });
     fireEvent.click(save);
 
+    await choose("ended", words);
     const droppedGroup = within(await screen.findByRole("region", { name: fill(words["applications.group.dropped"], { n: 1 }) }));
     expect(droppedGroup.getByText(words["reason.offer_closed"])).toBeTruthy();
     expect(screen.queryByText(words["drop.title"])).toBeNull();
@@ -128,7 +135,8 @@ describe("dropping an application", () => {
     fails = false;
     fireEvent.keyDown(document, { key: "Enter" });
     await waitFor(() => expect(screen.queryByText(fr["drop.title"])).toBeNull());
-    expect(await screen.findByText(fr["applications.state.dropped"])).toBeTruthy();
+    await choose("ended");
+    expect(screen.getByText(fr["applications.state.dropped"])).toBeTruthy();
     expect(calls.filter((call) => call.method === "POST").map((call) => call.body)).toEqual([
       { reasons: ["company"] },
       { reasons: ["company"] },
@@ -152,7 +160,8 @@ describe("dropping an application", () => {
 
     board = boardOf({ dropped: [aRow({ state: "dropped", reasons: ["company"] })] });
     answer(new Response(null, { status: 204 }));
-    expect(await screen.findByText(fr["applications.state.dropped"])).toBeTruthy();
+    await choose("ended");
+    expect(screen.getByText(fr["applications.state.dropped"])).toBeTruthy();
     expect(screen.queryByText(fr["drop.title"])).toBeNull();
     expect(calls.filter((call) => call.method === "POST")).toHaveLength(1);
   });
@@ -170,7 +179,8 @@ describe("dropping an application", () => {
     fireEvent.keyDown(document, { key: "2" });
     fireEvent.keyDown(document, { key: "Enter" });
 
-    expect(await screen.findByText(fr["applications.state.sent"])).toBeTruthy();
+    await choose("sent");
+    expect(screen.getByText(fr["applications.state.sent"])).toBeTruthy();
     expect(screen.queryByText(fr["drop.title"])).toBeNull();
     expect(screen.queryByRole("button", { name: fr["validation.drop"] })).toBeNull();
   });

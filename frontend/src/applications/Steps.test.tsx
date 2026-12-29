@@ -53,8 +53,10 @@ describe("the steps line of a card", () => {
 
     const marks = (title: string) =>
       within(screen.getByText(title).closest("li") as HTMLElement).queryAllByText(/./, { selector: "[data-step]" });
-    expect(marks("Agent de transit")).toHaveLength(0);
-    expect(marks("Offre abandonnée")).toHaveLength(0);
     expect(marks("Gestionnaire de flotte")).toHaveLength(0);
+    fireEvent.click(screen.getByRole("button", { name: `${fr["applications.toggle.sent"]} 1` }));
+    expect(marks("Agent de transit")).toHaveLength(0);
+    fireEvent.click(screen.getByRole("button", { name: `${fr["applications.toggle.ended"]} 1` }));
+    expect(marks("Offre abandonnée")).toHaveLength(0);
   });
 });

@@ -12,7 +12,9 @@ afterEach(() => {
 
 const fill = (template: string, n: number) => template.replace("{n}", String(n));
 const group = (key: "sent" | "refused", n: number) =>
-  within(screen.getByRole("region", { name: fill(fr[`applications.group.${key}`], n) }));
+  within(screen.getByRole("region", { name: key === "sent" ? fr["applications.toggle.sent"] : fill(fr["applications.group.refused"], n) }));
+const choose = async (name: "sent" | "ended") =>
+  fireEvent.click(await screen.findByRole("button", { name: `${fr[`applications.toggle.${name}`]} 1` }));
 
 /** The board with Camille's sent application, which the server moves on each refusal or undo. */
 async function openBoard() {
@@ -32,6 +34,7 @@ async function openBoard() {
       return new Response(null, { status: 204 });
     },
   });
+  localStorage.setItem("applai.toggle", "sent");
   render(<App />);
   fireEvent.click(screen.getByRole("button", { name: fr["nav.applications"] }));
   await screen.findAllByRole("region");
@@ -44,15 +47,16 @@ describe("a refusal", () => {
 
     fireEvent.click(group("sent", 1).getByRole("button", { name: fr["applications.refuse"] }));
 
-    const undo = await screen.findByRole("button", { name: fr["applications.refuse_undo"] });
+    await choose("ended");
+    const undo = screen.getByRole("button", { name: fr["applications.refuse_undo"] });
     expect(group("refused", 1).getByRole("heading", { name: "Agent de transit" })).toBeTruthy();
-    expect(group("sent", 0).queryByRole("listitem")).toBeNull();
+    expect(screen.getByRole("button", { name: `${fr["applications.toggle.sent"]} 0` })).toBeTruthy();
     expect(calls.filter((c) => c.path === "/api/applications/4/refusal").map((c) => c.method)).toEqual(["POST"]);
 
     fireEvent.click(undo);
 
-    const sent = within(await screen.findByRole("region", { name: fill(fr["applications.group.sent"], 1) }));
-    expect(sent.getByRole("button", { name: fr["applications.refuse"] })).toBeTruthy();
+    await choose("sent");
+    expect(group("sent", 1).getByRole("button", { name: fr["applications.refuse"] })).toBeTruthy();
     expect(calls.filter((c) => c.path === "/api/applications/4/refusal").map((c) => c.method)).toEqual(["POST", "DELETE"]);
   });
 
@@ -64,8 +68,8 @@ describe("a refusal", () => {
     fireEvent.click(side.getByRole("button", { name: fr["applications.refuse"] }));
 
     expect(await side.findByRole("button", { name: fr["applications.refuse_undo"] })).toBeTruthy();
-    const refused = within(await screen.findByRole("region", { name: fill(fr["applications.group.refused"], 1) }));
-    expect(refused.getByRole("heading", { name: "Agent de transit" })).toBeTruthy();
+    await choose("ended");
+    expect(group("refused", 1).getByRole("heading", { name: "Agent de transit" })).toBeTruthy();
     expect(calls.some((c) => c.method === "POST" && c.path === "/api/applications/4/refusal")).toBe(true);
   });
 
@@ -77,6 +81,7 @@ describe("a refusal", () => {
         refused: [aRow({ id: 4, offer_id: 4, title: "Agent de transit", state: "refused", refusal_quote: quote, refusal_received_at: "2026-12-10T08:00:00Z" })],
       }),
     });
+    localStorage.setItem("applai.toggle", "ended");
     render(<App />);
     fireEvent.click(screen.getByRole("button", { name: fr["nav.applications"] }));
     await screen.findAllByRole("region");
@@ -99,6 +104,7 @@ describe("a refusal", () => {
         return new Response(null, { status: 204 });
       },
     });
+    localStorage.setItem("applai.toggle", "sent");
     render(<App />);
     fireEvent.click(screen.getByRole("button", { name: fr["nav.applications"] }));
     await screen.findAllByRole("region");
@@ -106,7 +112,8 @@ describe("a refusal", () => {
     expect(group("sent", 1).getByText(fr["applications.refusal.probable"].replace("{quote}", quote))).toBeTruthy();
     fireEvent.click(group("sent", 1).getByRole("button", { name: fr["applications.refusal.confirm"] }));
 
-    await screen.findByRole("region", { name: fill(fr["applications.group.refused"], 1) });
+    await choose("ended");
+    expect(group("refused", 1).getByRole("heading", { name: "Agent de transit" })).toBeTruthy();
     expect(calls.filter((c) => c.path === "/api/applications/4/refusal").map((c) => c.method)).toEqual(["POST"]);
   });
 
@@ -116,6 +123,7 @@ describe("a refusal", () => {
       ...applicationsRoutes({ sent: [aRow({ id: 4, offer_id: 4, title: "Agent de transit", state: "sent" })] }),
       "POST /api/applications/4/refusal": new Response("boom", { status: 500 }),
     });
+    localStorage.setItem("applai.toggle", "sent");
     render(<App />);
     fireEvent.click(screen.getByRole("button", { name: fr["nav.applications"] }));
     await screen.findAllByRole("region");

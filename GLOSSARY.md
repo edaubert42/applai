@@ -28,6 +28,22 @@ _Avoid_: Job board, portal
 The application form of an offer on its ATS: its fields, their types, which are required, their options.
 _Avoid_: Questionnaire, page
 
+**To finalize** (« À finaliser »):
+The toggle of the Applications screen holding the applications neither sent nor dropped, whoever's turn it is.
+_Avoid_: In progress, waiting
+
+**Sent** (« Envoyées »):
+The toggle holding the sent applications with no refusal, interview or exchange recorded.
+_Avoid_: Submitted
+
+**In process** (« En process »):
+The toggle holding the sent applications with an interview or an exchange recorded, and no refusal.
+_Avoid_: Interviewing, pipeline
+
+**Ended** (« Terminées »):
+The toggle holding the applications that are over: refused, dropped or archived (an offer of the old workflow with no Notion status).
+_Avoid_: Closed (for an application), done
+
 ## The pipeline
 
 **Stage**:

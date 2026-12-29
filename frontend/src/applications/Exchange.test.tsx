@@ -14,8 +14,13 @@ const AT = "2026-12-16T09:30:00Z";
 const day = new Date(AT).toLocaleDateString("fr", { day: "numeric", month: "short" });
 const said = `Échange avec la société depuis le ${day}`;
 type Key = "interviews" | "exchanges" | "sent" | "refused";
-const groupName = (key: Key, n: number) => fr[`applications.group.${key}`].replace("{n}", String(n));
-const found = async (key: Key) => within(await screen.findByRole("region", { name: groupName(key, 1) }));
+const groupName = (key: Exclude<Key, "sent">, n: number) => fr[`applications.group.${key}`].replace("{n}", String(n));
+const TOGGLE = { sent: "sent", interviews: "in_process", exchanges: "in_process", refused: "ended" } as const;
+/** The group's rows, once its toggle holds the one application; the toggle is chosen. */
+const found = async (key: Key) => {
+  fireEvent.click(await screen.findByRole("button", { name: `${fr[`applications.toggle.${TOGGLE[key]}`]} 1` }));
+  return within(await screen.findByRole("region", { name: key === "sent" ? fr["applications.toggle.sent"] : groupName(key, 1) }));
+};
 const has = (where: ReturnType<typeof within>, name: string) => where.queryByRole("button", { name }) !== null;
 
 const NOTE = "Échange";
@@ -46,6 +51,7 @@ async function openBoard(routes: Parameters<typeof fakeApi>[0]) {
     "GET /api/applications/4/review": aFormReview({ application_id: 4, state: "sent", title: "Agent de transit" }),
     ...routes,
   });
+  localStorage.setItem("applai.toggle", "sent");
   render(<App />);
   fireEvent.click(screen.getByRole("button", { name: fr["nav.applications"] }));
   await screen.findAllByRole("region");
@@ -72,7 +78,7 @@ describe("an exchange with the company", () => {
     expect(exchanges.getByText(NOTE)).toBeTruthy(); // the pill
     expect(exchanges.queryByText(fr["applications.state.sent"])).toBeNull();
     expect([has(exchanges, NOTE), has(exchanges, fr["applications.interview"]), has(exchanges, fr["applications.refuse"])]).toEqual([false, true, true]);
-    expect(screen.getByRole("region", { name: groupName("sent", 0) })).toBeTruthy();
+    expect(screen.getByRole("button", { name: `${fr["applications.toggle.sent"]} 0` })).toBeTruthy();
     expect(strip()).toEqual(["1", "1 réponse"]);
 
     fireEvent.click(exchanges.getByRole("button", { name: UNDO }));
@@ -84,11 +90,13 @@ describe("an exchange with the company", () => {
     expect(methods()).toEqual(["POST", "DELETE"]);
   });
 
-  it("sits between « Entretiens » and « Envoyées »", async () => {
-    await openBoard(server());
+  it("sits after « Entretiens » in « En process »", async () => {
+    const row = (id: number) => aRow({ id, offer_id: id, state: "sent", exchange_at: AT });
+    await openBoard({ "GET /api/applications": applicationsRoutes({ exchanges: [row(4)], interviews: [row(5)] })["GET /api/applications"] });
+    fireEvent.click(screen.getByRole("button", { name: `${fr["applications.toggle.in_process"]} 2` }));
 
     const groups = screen.getAllByRole("region").map((region) => region.getAttribute("aria-labelledby"));
-    expect(groups.slice(groups.indexOf("group-interviews"), groups.indexOf("group-sent") + 1)).toEqual(["group-interviews", "group-exchanges", "group-sent"]);
+    expect(groups.filter(Boolean)).toEqual(["group-interviews", "group-exchanges"]);
   });
 
   it("is one click in the panel of a sent application, which then offers the undo", async () => {
@@ -108,14 +116,16 @@ describe("an exchange with the company", () => {
     ["refuse", "refused"],
   ] as const)("keeps its line after « %s », without its button in the row and the panel", async (next, key) => {
     await openBoard(server(aRow({ id: 4, offer_id: 4, title: "Agent de transit", state: "sent", exchange_at: AT })));
-    fireEvent.click(screen.getByRole("button", { name: fr["validation.open_sent"] }));
+    fireEvent.click((await found("exchanges")).getByRole("button", { name: fr["validation.open_sent"] }));
     const side = within(await screen.findByRole("complementary"));
 
     fireEvent.click((await found("exchanges")).getByRole("button", { name: fr[`applications.${next}`] }));
 
+    await side.findByRole("button", { name: fr[`applications.${next}_undo`] });
+    expect([has(side, NOTE), has(side, UNDO)]).toEqual([false, false]); // before another toggle closes it
     const row = await found(key);
     expect(row.getByText(said)).toBeTruthy();
-    for (const where of [row, side]) expect([has(where, NOTE), has(where, UNDO)]).toEqual([false, false]);
+    expect([has(row, NOTE), has(row, UNDO)]).toEqual([false, false]);
     if (next !== "interview") return;
     fireEvent.click(row.getByRole("button", { name: fr["applications.interview_undo"] }));
     expect(has(await found("exchanges"), UNDO)).toBe(true);
