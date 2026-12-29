@@ -22,8 +22,8 @@ export const refusalOf =({ data, status }) => (typeof data?.detail === "string" 
 
 // The line for the tab, the first case that holds, null when the tab is copilot's. key: its sentence's
 // in the dictionaries; link: it names applAI; unlock: Take over, wherever applAI may take the tab (it
-// refuses with its own sentence otherwise); over: nothing more is waited for. The entry is read first, then the lock, then the application: a lifted entry is never
-// read with an older application.
+// refuses with its own sentence otherwise); over: nothing more is waited for. The entry is
+// read first, then the lock, then the application: a lifted entry is never read with an older application.
 function lineOf(tabId, entry, lock, review, status) {
   const { state, fill_again: again, fill_error: failed } = review;
   const here = lock.tab_id === tabId, elsewhere = lock.tab_id !== null && !here, filled = FILLED.includes(state);
@@ -166,8 +166,8 @@ export function sendSection({ applicationId, tabId, current, redraw, reopen, ent
     posting = false;
     redraw();
   };
-  const working = () => [h("p", { class: "note lock" }, sentence(asked.has(tabId) ? UNLOCKING : "lock.working")),!asked.has(tabId) && button(t("lock.take_over"), take, "start"),
-    said && h("p", { class: "note" }, said)];
+  const working = () => [h("p", { class: "note lock" }, sentence(asked.has(tabId) ? UNLOCKING : "lock.working")),
+    !asked.has(tabId) && button(t("lock.take_over"), take, "start"), said && h("p", { class: "note" }, said)];
   const nodes = () => (current().send_unconfirmed ? [unconfirmed(current(), !posting && sent), said && h("p", { class: "note" }, said)]
     : works() ? working() : [unlocked() && h("p", { class: "note lock" }, t("lock.unlocked"))]);
   const lock = (now) => {
