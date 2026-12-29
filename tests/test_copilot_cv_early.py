@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 from chrome_reading import EXTENSION, get_application
-from code_filling import FORM, URL, post_form, start_code_fill
+from code_filling import FORM, NOON, TAB, URL, post_form, start_code_fill
 from cv_tailoring import flat_text
 from demo_cv import FRENCH
 from drafted_copilot import DRAFTED, copilot_application
@@ -37,10 +37,12 @@ from sqlalchemy.orm import Session
 from applai.agents import (
     AgentError,
     AgentRunner,
+    AgentSpec,
     FailureKind,
     FakeBackend,
 )
 from applai.models import Application, CvChange, DraftAnswer, Offer
+from applai.orchestrator import Actor, ApplicationState, move
 from applai.pipeline.drafting import draft_application
 from applai.profile import load_profile
 from applai.trace import RUNNING, interrupt_runs
@@ -154,6 +156,51 @@ def test_a_failed_tailoring_is_shown_the_fill_goes_on_untailored_and_a_retry_cli
     assert (application.cv_error, application.cv_headline) == (None, HEADLINE)
     assert statuses(engine, CvChange, aid) == ["accepted"]
     assert HEADLINE in retried
+
+
+class _Endable(Models):
+    """The models, a held agent's run over once it is told to end."""
+
+    def stop(self, spec: AgentSpec) -> None:
+        if spec.name in self.free:
+            self.free[spec.name].set()
+
+
+@pytest.mark.parametrize("state", ["answers_checked", "filled"])
+def test_a_click_after_a_takeover_tailors_again_the_cv_it_ended_before_the_fill(
+    tmp_path: Path, engine: Engine, state: str
+):
+    """Before the first fill, or while the form, filled, is asked to fill again."""
+    backend = _Endable(TAILORING, tailoring=[TAILORED, TAILORED])
+    with chrome_client(tmp_path, backend) as client, ThreadPoolExecutor(2) as pool:
+        click = pool.submit(start_code_fill, client)
+        try:
+            assert backend.reached[TAILORING].wait(10)
+            with Session(engine) as session:
+                aid = session.scalars(select(Application.id)).one()
+            read = pool.submit(post_form, client, aid)
+            _until(lambda: get_application(engine, aid).state == "answers_checked")
+            if state == "filled":
+                with Session(engine) as session, session.begin():
+                    app = session.get_one(Application, aid)
+                    move(session, app, ApplicationState.FILLED, Actor.FILLING)
+                    app.fill_plan, app.filled_fields, app.fill_count = [], [], 1
+                    app.fill_again_at = NOON.replace(tzinfo=None)
+            tab, url = {"tab_id": TAB}, f"/api/browser/copilot/{aid}/take-over"
+            assert client.post(url, json=tab, headers=EXTENSION).status_code == 204
+        finally:
+            backend.free[TAILORING].set()
+        assert (click.result(30), read.result(30).status_code) == (aid, 200)
+        ended = get_application(engine, aid)
+        closed = client.post(f"/api/browser/locks/{aid}/failure", json=tab, headers=EXTENSION)
+        assert (closed.status_code, start_code_fill(client)) == (204, aid)
+        served = _cv(client, aid)
+
+    assert (ended.state, ended.cv_error, ended.cv_photo) == (state, None, None)
+    assert backend.names.count(TAILORING) == 2
+    application = get_application(engine, aid)
+    assert (application.cv_error, application.cv_headline) == (None, HEADLINE)
+    assert HEADLINE in served
 
 
 def test_a_source_cv_that_fails_its_checks_reaches_the_extension_panel_in_words(

@@ -225,7 +225,9 @@ def _cause(
         if flagged:
             return Cause(code="sentences_flagged", count=flagged)
     reader = a.form_agent_error if created else None  # a failed read again blocks nothing
-    signs_in = (reader, a.fill_error, a.form_url_error)
+    # taken over in its tab, no URL is to be pasted (applai.apply.copilot_take_over)
+    form = a.form_url_error if a.copilot_taken_over_at is None else None
+    signs_in = (reader, a.fill_error, form)
     if a.state in _FORM_READ and any(e in SIGN_IN for e in signs_in):
         return Cause(code="sign_in")
     if reader == "form_agent_captcha":
@@ -239,7 +241,6 @@ def _cause(
         return Cause(code="closed")
     if created and a.form_agent_error == "form_agent_tab":
         return Cause(code="tab_unusable")
-    form = a.form_url_error
     if created and form and form not in WAITING and not reading and a.form_agent_error is None:
         return Cause(code="no_form")
     if wait is not None:

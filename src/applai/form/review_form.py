@@ -189,9 +189,11 @@ def _record(
 
 
 def record_failure(database: Engine, application_id: int, error: str) -> None:
-    """Keep why Review failed while the application waits for it: filled, or filled again."""
+    """Keep why Review failed while the application waits for it: filled, or filled again, and not
+    once a takeover stopped it."""
     with Session(database) as session, session.begin():
         hold_write_lock(session)
         app = session.get_one(Application, application_id)
-        if app.state in (ApplicationState.FILLED, ApplicationState.REVIEWED):
+        waits = app.state in (ApplicationState.FILLED, ApplicationState.REVIEWED)
+        if waits and app.review_error != REVIEW_STOPPED:
             app.review_error = error

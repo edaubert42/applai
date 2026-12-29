@@ -522,6 +522,15 @@ describe("the answers gate", () => {
     expect(screen.getByRole("heading", { name: "Chef de quai" })).toBeTruthy();
   });
 
+  it.each(["fr", "en"] as const)("says the application was taken over when the gate refuses for that, in %s", async (language) => {
+    const refusal = new Response(JSON.stringify({ detail: "taken_over" }), { status: 409 });
+    const { words } = await openCorrect({ [CHECKED]: refusal }, language, aDraft([anAnswer({ status: "accepted" })]));
+
+    fireEvent.click(screen.getByRole("button", { name: words["correct.validate"] }));
+
+    expect((await screen.findByRole("alert")).textContent).toBe(words["correct.validate_taken_over"]);
+  });
+
   it("offers no button that fills or sends the form", async () => {
     const { words } = await openCorrect();
 

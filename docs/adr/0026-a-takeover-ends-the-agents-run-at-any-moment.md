@@ -6,7 +6,7 @@ ADR 0023 let the candidate take over only a form filled and reviewed, with no ag
 - **The runs end first.** Every agent on the application is told to end, and none starts meanwhile; only once all are over is the tab freed. The CLI gets a SIGTERM, then a SIGKILL 3 s later. Not over in 10 s: nothing is freed, the panel says so, and the next try goes on from there. A tab is never both free and driven.
 - **A run ended is `stopped`, not a failure**: its late answer writes nothing, its error is cleared. A Review ended is `review_stopped`; the candidate may run it again.
 - **What the agents filled stays in the page**, and the state stays. In a tab the form filled last is not in (read again there, or a fill again under way), the application goes back to `drafted`, its fill forgotten: the send has nothing to be compared with.
-- **Nothing starts by itself afterwards**, code's own fill included. Before the form is filled, a new click on the offer, once that tab is closed, starts it again.
+- **Nothing starts by itself afterwards**, code's own fill included, and the answers gate is refused: nothing would plan the fill. Before the form is filled, a new click on the offer, once that tab is closed, starts it again, a CV tailoring the takeover ended included.
 - **A click cancelled in a locked tab says why**, once a page, and names `Take over`. A script's says nothing; an agent's own click, as trusted as the candidate's, may.
 
 ## Considered options

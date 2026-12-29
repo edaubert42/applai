@@ -215,15 +215,24 @@ def start(
         kept = offer_language(offer.title, offer.description, ("fr", "en"))  # as drafting's
     if not created and kept not in (None, click.language):
         raise Refused(409, LANGUAGE_CHOSEN.format(LANGUAGES[kept]))
-    if application.copilot_taken_over_at is not None and application.state in UNFILLED:
-        # The click asks applAI to fill it again: what the takeover ended starts as after a failure.
-        application.copilot_taken_over_at, state = None, application.state
-        if state == ApplicationState.FORM_CAPTURED:
-            application.draft_error = "interrupted_drafting"
-        application.fill_error = LOCK_FAILED if state == ApplicationState.ANSWERS_CHECKED else None
+    if application.copilot_taken_over_at is not None:
+        _start_again(application)
     application.copilot_at, application.copilot_tab_id = now, click.tab_id
     application.copilot_language, application.copilot_photo = click.language, click.photo
     return application, created
+
+
+def _start_again(application: Application) -> None:
+    """A click on an application taken over asks applAI to fill it again: what the takeover ended
+    starts as after a failure, the CV tailoring too, before a fill (the caller clears cv_error)."""
+    state = application.state
+    if application.cv_photo is None and (state in UNFILLED or fill_failed(application)):
+        application.cv_error = "interrupted_tailoring"
+    if state in UNFILLED:
+        application.copilot_taken_over_at = None
+        if state == ApplicationState.FORM_CAPTURED:
+            application.draft_error = "interrupted_drafting"
+        application.fill_error = LOCK_FAILED if state == ApplicationState.ANSWERS_CHECKED else None
 
 
 def pass_answers_gate(session: Session, application: Application) -> bool:

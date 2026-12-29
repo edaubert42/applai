@@ -8,16 +8,17 @@ copilot's, the one the application's lock is on, or the one its form was last re
 What the agents did is kept: the state stays, but a reviewed or checked form goes back to filled,
 where copilot's stays (ADR 0016), with its review and its filled fields; in a tab the form filled
 last is not in (it was read again there, or a fill again began), back to drafted, its fill
-forgotten: a send has nothing to be compared with. The errors of the runs ended are cleared, a
-Review ended is REVIEW_STOPPED, and fast apply ends (TAKEN_OVER). It sends nothing and authorizes
-nothing (ADR 0003).
+forgotten: a send has nothing to be compared with. The errors of the runs ended are cleared (why a
+form has no URL is none of them), a Review ended is REVIEW_STOPPED, and fast apply ends
+(TAKEN_OVER). It sends nothing and authorizes nothing (ADR 0003).
 
 A refusal answers 409 with a French sentence and writes nothing (_refusal), no run ended. A run
 that is not over WITHIN_S later is one too: nothing is freed, and the next post goes on from there.
 No agent starts on the application meanwhile, and the write goes under the database's write lock:
 a takeover or a final validation wins, never both. The same post again changes nothing. No agent
-starts on it by itself afterwards, until its answers are reopened or, below filled, a new click on
-the offer (applai.apply.copilot.start); one filled, the candidate may have filled or reviewed again.
+starts on it by itself afterwards, nor does its answers gate close (applai.texts.correct), until its
+answers are reopened or, below filled, a new click on the offer (applai.apply.copilot.start); one
+filled, the candidate may have filled or reviewed again.
 """
 
 from contextlib import nullcontext
@@ -115,7 +116,9 @@ def _take_over(session: Session, app: Application, tab_id: int, now: datetime) -
     if app.state == ApplicationState.FILLED and app.fill_count and app.review_problems is None:
         app.review_error = REVIEW_STOPPED if _ended(app.review_error) else app.review_error
     app.fill_again_at = app.fill_error = app.fill_failed_at = app.draft_error = None
-    app.form_agent_error = app.form_agent_reason = app.form_url_error = None
+    app.form_agent_error = app.form_agent_reason = None
+    if app.form_url is not None:  # else it says the URL step ended: a new click has the form read
+        app.form_url_error = None
     app.cv_error = None if _ended(app.cv_error) else app.cv_error
     app.copilot_language = app.copilot_language or letter_language(
         session.get_one(Offer, app.offer_id), app

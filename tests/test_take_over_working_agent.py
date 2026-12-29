@@ -4,11 +4,12 @@ migrations; the models are mocked, and answer late, once they were told to end.
 
 Paths of the values a takeover sets or clears: the run's late answer, a run that does not end and
 the second try, two posts at once, the next ask for the locks, the supervisor's tick, a restart,
-the retries, a paste, a send, a tab closed then a new click, a Review asked again, a fill again."""
+the retries, a paste, a send, a tab closed then a new click, a Review asked again, a fill again, the
+answers gate, a Review refused as the takeover commits."""
 
 import threading
 from collections.abc import Callable, Generator
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -49,7 +50,8 @@ from sqlalchemy.orm import Session
 from applai.agents import AgentError, AgentResult, AgentSpec
 from applai.apply import copilot, copilot_take_over
 from applai.control import supervisor
-from applai.form import code_fields, filling
+from applai.database import hold_write_lock
+from applai.form import code_fields, filling, review_form
 from applai.models import AgentRun, Application, Label, Offer
 from applai.pipeline import review
 from applai.profile import load_profile
@@ -360,6 +362,84 @@ def test_a_new_click_once_the_tab_taken_over_closed_starts_what_was_ended(
         assert (app.copilot_taken_over_at, app.copilot_tab_id) == (None, COPILOT_TAB)
         ran = [spec.name for spec in backend.specs]
         assert starts in ran if starts else app.fill_plan is not None
+
+
+def _on_northwind(engine: Engine, **values: Any) -> int:
+    """An application whose tab may be taken over, its offer the one start_code_fill clicks."""
+    aid = add_application(engine, read_tab=TAB, **values)
+    with Session(engine) as session, session.begin():
+        offer_id = session.get_one(Application, aid).offer_id
+        session.get_one(Offer, offer_id).url = NORTHWIND
+    return aid
+
+
+def _click_again(client: TestClient, aid: int) -> None:
+    """The tab taken over is closed, then the candidate clicks on the offer again."""
+    url = f"/api/browser/locks/{aid}/failure"
+    assert client.post(url, json={"tab_id": TAB}, headers=EXTENSION).status_code == 204
+    assert start_code_fill(client, code_fill=None) == aid
+
+
+def test_a_form_with_no_url_is_read_by_a_new_click_after_a_takeover(tmp_path: Path, engine: Engine):
+    """LinkedIn's Easy Apply: why it has no URL is no error of a run ended, and says to read it."""
+    backend = Chrome(form_read(NAME, CV))
+    with fill_client(tmp_path, backend) as client:
+        aid = _on_northwind(engine, form_url=None, form_url_error="linkedin_no_link")
+        assert take(client, aid) == (204, None)
+        [row] = [row for rows in client.get("/api/applications").json().values() for row in rows]
+        assert (row["cause"], row["blocked"]) == (None, None)  # nothing to paste: it is theirs
+        ask_for_fills(client)
+        assert backend.specs == []
+        _click_again(client, aid)
+        assert "form_reader" in [spec.name for spec in backend.specs]
+        assert get_application(engine, aid).form_fields is not None
+
+
+def test_the_answers_gate_is_refused_after_a_takeover_until_a_new_click(
+    tmp_path: Path, engine: Engine
+):
+    with fill_client(tmp_path, Chrome()) as client:
+        aid = _on_northwind(engine, state="drafted", form_fields=[NAME, CV])
+        assert take(client, aid) == (204, None)
+        for _ in range(2):
+            refused = client.post(f"/api/applications/{aid}/answers-checked")
+            assert (refused.status_code, refused.json()["detail"]) == (409, "taken_over")
+        assert get_application(engine, aid).state == "drafted"
+        taken_and_left_alone(client, engine, aid)
+        _click_again(client, aid)
+        app = get_application(engine, aid)
+        assert (app.state, app.fill_plan is not None) == ("answers_checked", True)
+
+
+def test_a_review_refused_as_the_takeover_commits_reads_as_stopped_and_a_retry_works(
+    tmp_path: Path, engine: Engine, candidate_dir: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Queued before, it is refused while the takeover writes, and records it once it wrote."""
+    backend = Chrome(NO_PROBLEM, NO_PROBLEM)
+    refused, reviews = threading.Event(), list[Future[None]]()
+    values: dict[str, Any] = {"form_fields": [NAME, CV], "fill_plan": [], **FILLED}
+    with fill_client(tmp_path, backend) as client, ThreadPoolExecutor(1) as pool:
+        aid = add_application(engine, state="filled", lock_tab=TAB, **values)
+        runner = cast(Any, client.app).state.watch.runner
+
+        def taking(session: Session) -> None:
+            hold_write_lock(session)
+            args = engine, candidate_dir, runner, aid, lambda: datetime.now(UTC)
+            reviews.append(pool.submit(review.review_in_background, *args))
+            assert refused.wait(20)
+
+        def recording(session: Session) -> None:
+            refused.set()
+            hold_write_lock(session)
+
+        monkeypatch.setattr(copilot_take_over, "hold_write_lock", taking)
+        monkeypatch.setattr(review_form, "hold_write_lock", recording)
+        assert take(client, aid) == (204, None)
+        reviews[0].result(20)
+        assert (get_application(engine, aid).review_error, backend.specs) == ("review_stopped", [])
+        assert copilot_post(client, aid, "review", headers=EXTENSION) == 202
+        app = get_application(engine, aid)
+        assert (app.review_error, app.review_problems is not None) == (None, True)
 
 
 def test_a_takeover_while_the_fill_is_planned_waits_for_the_plan_and_starts_no_form_filler(
