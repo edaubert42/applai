@@ -55,6 +55,70 @@ export function markField(root, label, mark) {
   return field ? { value: field.type === "file" ? null : field.value } : null;
 }
 
+// Run in the page, alone: which of names the page shows, as text the candidate sees, in the block of a
+// control to choose a file (its input, shown or not, or a button named for it): the largest one around
+// it holding no other field or such control. A link, a line with other words than an upload's and a
+// block telling of a refusal do not count. chooser: whether a shown button chooses a file.
+export function seenFiles(root, names) {
+  root ??= document;
+  const win = root.defaultView ?? globalThis;
+  const CHOOSE = /^(parcourir|browse|joindre|attach|upload|importer|televerser)$|\b(parcourir|browse|choisir|choisissez|selectionner|selectionnez|ajouter|ajoutez|joindre|joignez|importer|importez|telecharger|telechargez|televerser|televersez|deposer|deposez|remplacer|attach|upload|choose|select|add|replace)\b.{0,30}\b(fichiers?|files?|cv|resume|documents?|lettre|cover letter|piece jointe)\b/;
+  const FIELD = 'input:not([type="hidden"], [type="submit"], [type="button"], [type="reset"], [type="image"], [type="file"]), select, textarea, [type="submit"]';
+  const slotted = (node) => (node.localName === "slot" ? node.assignedNodes() : []);
+  const inside = (node) => [...(slotted(node).length ? slotted(node) : (node.shadowRoot ?? node).childNodes)];
+  const all = (node, selector, found = []) => {
+    for (const el of node ? inside(node).filter(({ nodeType }) => nodeType === 1) : []) {
+      if (el.matches(selector)) found.push(el);
+      all(el, selector, found);
+    }
+    return found;
+  };
+  const up = (node) => node.assignedSlot ?? node.parentElement ?? node.getRootNode().host ?? null;
+  const gone = (el) => el.hidden || win.getComputedStyle(el).display === "none";
+  const displayed = (el) => !el || (!gone(el) && displayed(up(el)));
+  const flat = (text) => text.normalize("NFC").replace(/\s+/g, " ");
+  const fold = (text) => (text ?? "").normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^a-z]+/g, " ").trim();
+  // The name whole: « Mon_CV.pdf » and « CV.pdf.bak » are other files.
+  const whole = (name) => new RegExp(`(?<![\\p{L}\\p{N}_.-])${flat(name).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}_-]|\\.[\\p{L}\\p{N}])`, "u");
+  // One line a block or a button; any other element, and a button showing a name, is part of its sentence.
+  const BUTTON = 'button, [role="button"]';
+  const LINE = `${BUTTON}, address, article, aside, blockquote, br, dd, details, div, dl, dt, fieldset, figcaption, figure, footer, form, h1, h2, h3, h4, h5, h6, header, hr, input, label, legend, li, main, nav, ol, p, pre, section, summary, svg, table, tbody, td, th, tr, ul`;
+  const textOf = (node, links = false, visible = true) => {
+    if (node.nodeType === 3) return visible ? node.data.replace(/\s+/g, " ") : "";
+    if (node.nodeType !== 1 || node.matches("style, script, noscript, template, select, textarea") || (!links && node.matches("a[href]")) || gone(node)) return "";
+    const seen = win.getComputedStyle(node).visibility !== "hidden";
+    const text = inside(node).map((child) => textOf(child, links, seen)).join(" ");
+    return node.matches(LINE) && !(node.matches(BUTTON) && names.some((name) => whole(name).test(flat(text)))) ? `\n${text}\n` : text;
+  };
+  const inputs = all(root, 'input[type="file"]');
+  const buttons = all(root, `${BUTTON}, input[type="button"], label`).filter((el) => !el.control && displayed(el) &&
+    [el.tagName === "INPUT" ? el.value : textOf(el, true), el.getAttribute("aria-label"), el.getAttribute("title")].some((label) => CHOOSE.test(fold(label))));
+  const alone = (node) => !all(node, `${FIELD}, main, form, nav, header, footer`).length &&
+    all(node, 'input[type="file"]').length <= 1 && all(node, "*").filter((el) => buttons.includes(el)).length <= 1;
+  const blockOf = (control) => {
+    let at = control;
+    for (let next = up(at); next && !next.matches("form, main, body, html") && !at.matches('fieldset, [role="group"]') && alone(next); next = up(at)) at = next;
+    return at;
+  };
+  const rest = (text) => fold(names.reduce((left, name) => left.split(whole(name)).join(" "), flat(text)));
+  // A refusal: a negation counts, « n'a pu être envoyé » too, but not a hint's (« ne doit pas dépasser 5 Mo », « Pas plus
+  // de 5 Mo », « N'oubliez pas », “Don't forget”), nor a question's (« Vous n'avez pas de CV à jour ? »).
+  const ASKS = /(?:pas (?:encore )?de|(?:don['’]?t|do not) have an?) (?:cv|r[ée]sum[ée]|lettre|cover letter)(?![\p{L}\p{N}])[^.,;:!?\n]*\?/giu;
+  const REFUSED = /\b(err(eu|o)rs?|echec|echou\w*|fail\w*|refus\w*|reje(t|ct)\w*|invalid\w*|incorrect\w*|incompatible\w*|corromp\w*|corrupt\w*|illisible\w*|interdit\w*|impossible|unable|cannot(?! (?:exceed|be (?:larger|bigger|more|over)\b))|could not|not(?! (?:exceed|be (?:larger|bigger|more|over)\b|forget|required|mandatory))|wrong|bad|virus|retry|try again|reessa\w*|(?<!(?:ne|doit|doivent|oublie|oubliez|oublier|hesite|hesitez) )pas(?! (?:depasser|exceder|obligatoire|requis|necessaire|(?:(?:etre|faire|peser|contenir|comporter|avoir) )?plus (?:d|de|grand|gros|lourd|long|volumineux)\w*|etre superieur))|n (?:a|as|ont|avons|avez) pu|ne (?:peut|peuvent|pouvons) (?!pas |plus |depasser|exceder|(?:(?:etre|faire|peser|contenir|comporter|avoir) )?plus (?:d|de|grand|gros|lourd|long|volumineux)\w*|etre superieur)|(?:n est|ne sont|ne peut|ne peuvent) plus|(?:is|are|was|were|does|did|do|could|would|has|have)n t(?! (?:exceed|forget))|(?:can|won) t|non (ete|pu|valide|autorise|accepte|pris|support|reconnu|compatible|conforme|lisible|envoye|charge|telecharge|televerse|transmis|enregistre|joint)\w*|trop|too|depass(e|ent|ee|es|ees)|exced(e|ent|ee|es|ees)|(?<!(?:don t|doesn t|not|cannot) )exceed\w*|unsupported)\b/;
+  // What a site writes on the line of a file it took.
+  const ENTRY = new Set("fichier file cv resume lettre votre your a bien ete has been correctement avec succes successfully charge chargee telecharge televerse ajoute joint importe envoye depose selectionne uploaded loaded attached added selected supprimer retirer remplacer modifier voir telecharger remove delete replace view download ko mo go kb mb gb octets bytes ok".split(" "));
+  const taken = (text) => rest(text).split(" ").every((word) => !word || ENTRY.has(word));
+  // Or an alert or an error the site shows there, whatever its words, unless they say it took the file.
+  const refused = (block) => REFUSED.test(rest(textOf(block).replace(ASKS, " "))) ||
+    all(block, '[role="alert"], [class*="error" i], [class*="erreur" i]').some((el) => displayed(el) && !taken(textOf(el)));
+  const lines = [...new Set([...inputs, ...buttons].map(blockOf))].filter((block) => displayed(block) && !refused(block))
+    .flatMap((block) => textOf(block).split("\n").map(flat));
+  const holds = (name) => lines.some((line) => whole(name).test(line) && taken(line));
+  // Or what is around a file input says so: a <span> drawn as a button.
+  const chooser = buttons.length > 0 || inputs.map(up).some((box) => displayed(box) && CHOOSE.test(fold(textOf(box, true))));
+  return { seen: names.filter(holds), chooser };
+}
+
 // Run in the page, alone: the file input readForm lists at index (its order, forms.js's constants and
 // helpers as fill.js has them), outlined and scrolled to when mark is true, the one outlined before put
 // back; whether the field at that index is a file input (any field when any is true). With index

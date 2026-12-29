@@ -134,6 +134,7 @@
   "files.attach.no_answer": "applAI is not answering: nothing was attached.",
   "files.pick_slot": "Pick a slot",
   "files.no_slot": "No file slot on the page",
+  "files.hidden_slot": "This site hides its slot: open the preview, save the PDF, then pick it with the site's button.",
   "preview.gone": "File unavailable",
   "preview.down": "applAI is not answering: the preview is not loaded.",
   "preview.loading": "Loading the preview…",
