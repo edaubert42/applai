@@ -1,5 +1,5 @@
 // The side panel on a tab an agent reads, fills or filled (ADR 0011): whose application it is, whether
-// its send is locked and why, and Take over, which posts the takeover (ADR 0023, 0025: it ends the
+// its send is locked and why, and Take over, which posts the takeover (ADR 0023, 0026: it ends the
 // agent's run first, 10 s at most), then waits for the tab's lock to let the send through. The tab's
 // entry in chrome.storage.local (background/send_lock.js) names the application; applAI says the rest.
 // On copilot's panel, what stands above the overview: Take over while an agent works in the tab, then

@@ -21,7 +21,7 @@ no tool (ADR 0002), picks drop_closed, a drop code makes, or hand_over, a mark w
 reason; code refuses any other choice. A fix, a refusal or a failed call is a try, a row with
 its reason; after MAX_TRIES at a stage, code hands over unasked. No fix adds a word (ADR 0008).
 An application the candidate rescued from a drop is theirs: never dropped again, it is marked
-blocked at once, step check_offer. One they took over in its tab (ADR 0023, 0025) is left alone.
+blocked at once, step check_offer. One they took over in its tab (ADR 0023, 0026) is left alone.
 
 A drafted application blocks stage answers (answers_flagged) while it has a pending answer
 with a sentence the judge flagged (an issue on the whole answer is left to the candidate).

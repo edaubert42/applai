@@ -142,14 +142,15 @@ export async function syncLocks(fetch = globalThis.fetch, browser = globalThis.c
     if (lockEntry(raw)?.working && !shown.some(([tab]) => tab.id === id) && !unframe.includes(id)) unframe.push(id);
   }
   known.tabs = locked; // before any page runs lock.js again: its question is answered locked
-  await browser.storage.local.set({ [LOCKS_KEY]: locked }).catch(() => {});
+  // Not stored: not reported set, so the agent waits for the next sync. A silent worker's pages read the store (ADR 0025).
+  const stored = await browser.storage.local.set({ [LOCKS_KEY]: locked }).then(() => true, () => false);
   for (const [tab] of shown) {
     // Already off its hosts, or an earlier report failed: reported again each sync until it lands.
     if (tab.url && tab.url !== "about:blank") await tabLeft(tab.id, tab.url, fetch, browser, known);
   }
   for (const [tab, applicationId, set] of shown) {
     if (!/^https?:/.test(tab.url ?? "")) continue;
-    let report = set ? null : "/set";
+    let report = set || !stored ? null : "/set";
     try {
       await browser.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, files: ["lock.js"] });
     } catch {

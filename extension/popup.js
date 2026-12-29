@@ -219,7 +219,7 @@ function refusal(card, detail) {
 
 // A fill plan with no action: from filled on, nothing was typed.
 const typedNothing = ({ state, filled }) => !ORDER.includes(state) && filled === 0;
-// Taken over before the form was filled: no agent goes on (ADR 0025).
+// Taken over before the form was filled: no agent goes on (ADR 0026).
 const handsOff = ({ state, taken_over: taken }) => taken === true && ORDER.includes(state);
 
 function stepStates(status) {

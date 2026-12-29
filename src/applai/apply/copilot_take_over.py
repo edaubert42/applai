@@ -1,4 +1,4 @@
-"""The candidate takes over, at any moment, a tab an agent drives (ADR 0023, 0025).
+"""The candidate takes over, at any moment, a tab an agent drives (ADR 0023, 0026).
 
 POST /api/browser/copilot/{id}/take-over ends the agents' runs on the application, waits for them
 to be over, then makes it a copilot one on that tab: the lock lets the candidate's clicks through

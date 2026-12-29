@@ -3,8 +3,10 @@
 // capture phase on window, before the site's own handlers, every submit event, and every click,
 // press or Enter on a control whose own label holds a send word.
 // It is on at once, while the tab's lock is unknown, and goes off only when the service worker
-// answers that the tab is not locked (background.js); a page that never gets an answer stays
-// locked. Run again by the service worker on a tab it locks, it asks again; unlockPage turns it
+// answers that the tab is not locked (background.js). A worker that crashed never answers: past
+// ANSWER_MS, or when Chrome cannot reach it, the locks it stored decide (ADR 0025): with no tab an agent
+// may be in, sends pass; else, or unread, the page stays locked. A late answer still decides.
+// Run again by the service worker on a tab it locks, it asks again; unlockPage turns it
 // off when final validation lifts the lock. Two exceptions, both open the form and never send: on
 // LinkedIn, a control in no form whose only send words are « Postuler » or « Apply » opens Easy
 // Apply's dialog; a plain link (a[href], no role) in no form, to another page, on the hosts the
@@ -15,7 +17,7 @@
 // submit or click it causes (byCandidate), and it is reported as on a tab ready for them. A script's
 // own stays cancelled. While an agent works, the answer has no copilot: every send is cancelled. Once a
 // page, a trusted click or Enter cancelled, or the submit it caused, is told to the worker, which says
-// why in the page (send_lock.js's sayCancelled, ADR 0025); a script's never is.
+// why in the page (send_lock.js's sayCancelled, ADR 0026); a script's never is.
 // On a copilot tab ready for the candidate (ADR 0014, {locked: true, reads: true}), it never
 // cancels events, preloads forms.js, and reads fields on next-page controls, sends and pagehide.
 // Classic script, no import: Chrome runs it in the extension's own world, out of the page's reach.
@@ -30,20 +32,38 @@
       if (url) import(url).then((mod) => { lock.readForm = mod.readForm ?? null; }, () => {});
     } catch { /* forms.js unavailable */ }
   };
+  const ANSWER_MS = 2_000; // Chrome starts a stopped worker in less
+  // Whether no lock the worker stored may be this tab's, which only it can tell: each is lifted, or the candidate's.
+  const noneStored = async () => {
+    try {
+      const kept = await chrome.storage.local.get("send-locks"); // LOCKS_KEY (background/send_lock.js)
+      return Object.values(kept["send-locks"] ?? {}).every((entry) => entry?.lifted || entry?.reads);
+    } catch { return false; } // unreadable, or the extension was reloaded
+  };
   const ask = () => {
     const asked = ++lock.asks;
+    let answered = false;
+    const silent = async () => {
+      const free = await noneStored();
+      if (answered || lock.asks !== asked || lock.state === "free") return; // freed: a second read changes nothing
+      lock.state = free ? "free" : "locked";
+      if (free && lock.late) window.dispatchEvent(new Event(LIFTED));
+    };
     if (lock.state === "free") lock.state = "unknown";
     lock.hosts = []; // until answered: no link passes, no sign-in submits
     lock.copilot = false;
     try {
       chrome.runtime.sendMessage({ type: "applai-lock" }).then((answer) => {
         if (lock.asks !== asked) return;
+        if (typeof answer?.locked !== "boolean") return void silent(); // another page of the extension's took the question
+        answered = true;
         lock.state = answer?.locked === false ? "free" : answer?.reads ? "reads" : "locked";
         lock.hosts = Array.isArray(answer?.hosts) ? answer.hosts.filter((host) => typeof host === "string") : [];
         lock.copilot = answer?.copilot === true;
         if (lock.state === "reads" || lock.copilot) [loadForms(), lock.guardTrees?.(document)];
         if (lock.late && lock.state !== "locked") window.dispatchEvent(new Event(LIFTED));
-      }, () => { if (lock.asks === asked) lock.state = "locked"; });
+      }, silent);
+      setTimeout(silent, ANSWER_MS);
     } catch { if (lock.asks === asked) lock.state = "locked"; }
   };
   if (lock.installed) { ask(); return; }

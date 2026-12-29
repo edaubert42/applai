@@ -371,3 +371,16 @@ def test_a_lock_lifted_before_the_reloaded_extension_locked_again_lets_the_send_
 
 def test_a_lock_whose_extension_still_runs_is_never_taken_over():
     assert _after_a_reload("'applai'", lambda run, _: run("unlockPage")) == 0
+
+
+def test_the_lock_left_there_goes_off_when_the_stored_locks_free_a_page_the_worker_never_answers():
+    def silent(stored: str) -> Callable[[Callable[[str], None], Page], None]:
+        def steps(run: Callable[[str], None], _: Page) -> None:
+            run("chrome.runtime.sendMessage = () => Promise.reject(new Error('no worker'));")
+            run(f"chrome.storage = {{local: {{get: async () => ({{'send-locks': {stored}}})}}}};")
+            run("lock.js")
+
+        return steps
+
+    assert _after_a_reload("undefined", silent("{}")) == 1
+    assert _after_a_reload("undefined", silent("{7: {applicationId: 3, reads: false}}")) == 0

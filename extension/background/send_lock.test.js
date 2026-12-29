@@ -16,6 +16,17 @@ test("a filling agent's tab on a web page gets the send lock in every frame, rep
   ]);
 });
 
+test("a lock Chrome could not store is not reported set, so its agent waits; the next sync that stores it reports it", async () => {
+  const locks = locksWith([{ application_id: 3, tab_id: 7, set: false }], [{ id: 7, url: LEVER, status: "complete" }]);
+  const { local } = locks.browser.storage, { set } = local;
+  local.set = async () => { throw new Error("QUOTA_BYTES"); };
+  await locks.sync();
+  assert.deepEqual([locks.ran, locks.posted], [[[EVERY_FRAME(7), "lock.js"]], []]);
+  local.set = set;
+  await locks.sync();
+  assert.deepEqual([locks.posted, locks.stored["send-locks"]], [[["/api/browser/locks/3/set", { tab_id: 7 }]], { 7: LOCKED(3) }]);
+});
+
 test("a sync that hangs never holds back a later one: the later sync locks the agent's tab", async () => {
   const known = { tabs: null };
   const locks = locksWith([{ application_id: 3, tab_id: 7, set: true }], [{ id: 7, url: LEVER, status: "complete" }], { known });

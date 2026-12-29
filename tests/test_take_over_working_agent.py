@@ -1,4 +1,4 @@
-"""The candidate takes a tab over while an agent works on its application (#1455, ADR 0025): its run
+"""The candidate takes a tab over while an agent works on its application (#1455, ADR 0026): its run
 ends first, then the tab is theirs, and nothing starts on it again. The real app, SQLite and
 migrations; the models are mocked, and answer late, once they were told to end.
 
