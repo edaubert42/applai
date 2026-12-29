@@ -4,7 +4,7 @@ The send lock (ADR 0011) is on in every page until the extension's service worke
 
 - **With no answer after 2 s, or none Chrome can deliver, `lock.js` reads the locks the worker stored.** None there, or only tabs lifted or already the candidate's to send in: no agent has a tab, so sends pass.
 - **Any other lock stored, or a store that cannot be read, keeps every page locked**: a page does not know its tab's id, and an agent's site may have sent it to another host.
-- **An agent never starts in a tab opened by this.** Its hook waits for the extension to report the lock set, which a silent worker never does.
+- **An agent never starts in a tab opened by this.** Its hook waits for the extension to report the lock set, which a silent worker never does, and which the worker does only once the lock is stored.
 - **An answer that comes late still decides.**
 
 ## Considered options

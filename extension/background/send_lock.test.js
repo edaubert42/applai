@@ -5,7 +5,7 @@ import { test } from "node:test";
 
 import { APPLAI } from "./connection.js";
 import { AGENT_TAB, ENDED, EVERY_FRAME, LEVER, LIFTED, LOCKED, locksWith, validatedThen } from "./fakes.test.js";
-import { syncLocks, tabLeft, unlockPage } from "./send_lock.js";
+import { lockAnswer, syncLocks, tabLeft, unlockPage } from "./send_lock.js";
 
 test("a filling agent's tab on a web page gets the send lock in every frame, reported set once", async () => {
   const listed = [{ application_id: 3, tab_id: 7, set: false }, { application_id: 4, tab_id: 8, set: true }];
@@ -14,6 +14,17 @@ test("a filling agent's tab on a web page gets the send lock in every frame, rep
   assert.deepEqual([locks.ran, locks.posted, locks.stored["send-locks"]], [
     [[EVERY_FRAME(7), "lock.js"], [EVERY_FRAME(8), "lock.js"]], [["/api/browser/locks/3/set", { tab_id: 7 }]], { 7: LOCKED(3), 8: LOCKED(4) },
   ]);
+});
+
+test("a lock Chrome could not store is not reported set, so its agent waits; the next sync that stores it reports it", async () => {
+  const locks = locksWith([{ application_id: 3, tab_id: 7, set: false }], [{ id: 7, url: LEVER, status: "complete" }]);
+  const { local } = locks.browser.storage, { set } = local;
+  local.set = async () => { throw new Error("QUOTA_BYTES"); };
+  await locks.sync();
+  assert.deepEqual([locks.ran, locks.posted], [[[EVERY_FRAME(7), "lock.js"]], []]);
+  local.set = set;
+  await locks.sync();
+  assert.deepEqual([locks.posted, locks.stored["send-locks"]], [[["/api/browser/locks/3/set", { tab_id: 7 }]], { 7: LOCKED(3) }]);
 });
 
 test("a sync that hangs never holds back a later one: the later sync locks the agent's tab", async () => {
@@ -305,4 +316,44 @@ test("two overlapping syncs close an ended tab once, and neither drops the tab t
   };
   await Promise.all([syncLocks(fetch, locks.browser, known), syncLocks(fetch, locks.browser, known)]);
   assert.deepEqual([locks.closed, known.tabs], [[7], { 9: LOCKED(5) }]);
+});
+
+// The candidate's clicks pass in a copilot tab no agent works in (ADR 0024): lock.js is told copilot.
+test("lock.js is told copilot only in a copilot tab no agent works in, its lock failed or not", async () => {
+  const told = async (entry) => (await lockAnswer(7, {}, { tabs: { 7: entry } })).copilot === true;
+  const copilot = { ...LOCKED(3), copilot: true }, failed = { ...LOCKED(3), wasCopilot: true };
+  assert.deepEqual(await Promise.all([copilot, failed].map(told)), [true, true]);
+  const shut = [LOCKED(3), { ...copilot, working: true }, { ...failed, working: true }];
+  assert.deepEqual(await Promise.all(shut.map(told)), [false, false, false]);
+  const broken = { storage: { local: { get: async () => { throw new Error("storage"); } } } };
+  assert.deepEqual(await lockAnswer(7, broken, { tabs: null }), { locked: true });
+});
+
+test("an agent that comes to a copilot tab: the page is locked against every click before the lock is said set for it", async () => {
+  const known = { tabs: null }, tabs = [{ id: 7, url: LEVER, status: "complete", groupId: -1 }];
+  const listed = { application_id: 3, tab_id: 7, set: false, copilot: true };
+  const before = locksWith([listed], tabs, { known });
+  await before.sync();
+  assert.deepEqual(before.posted, [["/api/browser/locks/3/set", { tab_id: 7 }]]);
+  const env = locksWith([{ ...listed, working: true }], tabs, { known }), order = [], run = env.browser.scripting.executeScript;
+  env.browser.scripting.executeScript = async (call) => {
+    if (call.files) order.push([await lockAnswer(7, env.browser, known), env.posted.length]);
+    return run(call);
+  };
+  await env.sync();
+  assert.deepEqual(order, [[{ locked: true }, 0]]);
+  assert.deepEqual(env.posted, [["/api/browser/locks/3/set", { tab_id: 7, working: true }]]);
+});
+
+test("a copilot lock that failed under an agent stays shut until applAI says the agent ended, applAI's silence included", async () => {
+  const known = { tabs: { 7: { ...LOCKED(3), copilot: true, working: true } } }, tabs = [{ id: 7, url: LEVER, status: "complete", groupId: -1 }];
+  const after = async (status) => {
+    const env = locksWith([], tabs, { known, statuses: { 3: status } });
+    await env.sync();
+    return [(await lockAnswer(7, env.browser, known)).copilot === true, env.ran.filter(([, file]) => file === "lock.js").length];
+  };
+  assert.deepEqual(await after(503), [false, 0]);
+  assert.deepEqual(await after({ status: "failed", tab_id: null, working: true }), [false, 0]);
+  assert.deepEqual(await after({ status: "failed", tab_id: null }), [true, 1]); // the page asks again
+  assert.deepEqual(await after({ status: "failed", tab_id: null }), [true, 0]);
 });

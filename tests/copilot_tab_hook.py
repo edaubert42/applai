@@ -65,7 +65,8 @@ def run_hook_flow(settings: Path, url: str, tab: int, blank: int, shot: bool = F
     chrome_hook(settings, "PostToolUse", "tabs_context_mcp",
              {"availableTabs": [{"tabId": blank, "url": "about:blank"}]})  # fmt: skip
     if httpx2.get(f"{url}/api/browser/locks/{aid}").json()["status"] != "set":
-        assert post_to_app(url, f"/api/browser/locks/{aid}/set", {"tab_id": tab}).status_code == 204
+        body = {"tab_id": tab, "working": True}  # as the extension says while an agent works there
+        assert post_to_app(url, f"/api/browser/locks/{aid}/set", body).status_code == 204
     httpx2.get(f"{url}/api/browser/locks", headers=EXTENSION)  # it moves the tab into the group
     chrome_hook(settings, "PreToolUse", "tabs_context_mcp")
     tabs = [{"tabId": blank, "url": "about:blank"}, {"tabId": tab, "url": ch.FORM}]

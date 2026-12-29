@@ -310,3 +310,45 @@ test("copilotSend persists pending reports across restarts, flushes on retry, cl
   await Promise.all(runs);
   assert.equal(dup.posts().filter(([u]) => u.endsWith("/unconfirmed")).length, 1);
 });
+
+// Before the form is filled (ADR 0024): the tab's entry is copilot's, not yet the candidate's to send (reads).
+const EARLY = { ...LOCKED(42), copilot: true };
+const ways = (env) => env.posts().map(([url]) => url.split("/").at(-1));
+
+test("a send before the form is filled is watched and posted, also when an agent started since or the lock failed", async () => {
+  for (const entry of [EARLY, { ...EARLY, working: true }, { ...LOCKED(42), wasCopilot: true }]) {
+    const env = copilotEnv({ locks: { 7: entry } });
+    await env.runSend({ fields: COPILOT_PAGE });
+    assert.deepEqual(ways(env), ["fields", "sent"], JSON.stringify(entry));
+  }
+  for (const entry of [LOCKED(42), { ...EARLY, lifted: true }]) { // an agent's own tab, one sent already
+    const env = copilotEnv({ locks: { 7: entry } });
+    await env.runSend({ fields: COPILOT_PAGE });
+    assert.deepEqual(env.calls, [], JSON.stringify(entry));
+  }
+});
+
+test("before the form is filled another address confirms no send, only the site's words do; once filled it does", async () => {
+  const moved = async (entry, confirmedAfter) => {
+    const env = copilotEnv({ locks: { 7: entry }, confirmedAfter });
+    env.chrome.tabs.get = async (id) => ({ id, status: "complete", url: `${LEVER}/2` });
+    const asked = [], run = env.chrome.scripting.executeScript;
+    env.chrome.scripting.executeScript = (call) => (call.func === isConfirmed && asked.push(call.args), run(call));
+    await env.runSend({ fields: COPILOT_PAGE });
+    return [ways(env).at(-1), asked[0]];
+  };
+  assert.deepEqual(await moved(EARLY, false), ["unconfirmed", ["", "Form"]]);
+  assert.deepEqual(await moved(EARLY, true), ["sent", ["", "Form"]]);
+  assert.deepEqual(await moved({ ...EARLY, reads: true }, false), ["sent", undefined]);
+  const page = (text) => fakeDom({ text, href: `${LEVER}/2` });
+  assert.equal(isConfirmed("", "Form", page("Vos expériences")), false);
+  assert.equal(isConfirmed("", "Form", page("Merci, candidature envoyée")), true);
+});
+
+test("a send before the form is filled that applAI does not take is kept and posted again", async () => {
+  const stored = {}, down = copilotEnv({ locks: { 7: EARLY }, postStatus: null, stored });
+  await down.runSend({ fields: COPILOT_PAGE });
+  const up = copilotEnv({ locks: {}, stored, pending: new Map() });
+  await flushCopilotSends(up.fetch, up.chrome, up.pending, up.watching);
+  assert.deepEqual([ways(up), stored], [["sent"], {}]);
+});

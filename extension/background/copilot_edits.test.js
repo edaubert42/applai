@@ -6,7 +6,7 @@ import { copilotFields, copilotSaved } from "./copilot_edits.js";
 import { APPLAI } from "./connection.js";
 import { COPILOT_PAGE, copilotEnv, LOCKED, SENT } from "./fakes.test.js";
 
-test("copilotFields posts page fields for a reads tab and ignores non-reads tabs or offline applAI", async () => {
+test("copilotFields posts page fields for a copilot tab and ignores an agent's own tab or offline applAI", async () => {
   const ok = copilotEnv();
   await copilotFields(7, COPILOT_PAGE, ok.fetch, ok.chrome, ok.known);
   assert.deepEqual(ok.posts(), [[`${APPLAI}/api/browser/copilot/42/fields`, { ...SENT, body: JSON.stringify({ fields: COPILOT_PAGE }) }]]);
@@ -61,4 +61,12 @@ test("a save applAI refuses is not posted again; one it cannot read in 2 s saves
   const slow = copilotEnv({ hang: true, waitImpl: async () => {} });
   await slow.save(); // resolves: the read never ends, the 2 s wait does
   assert.deepEqual(slow.posts(), []);
+});
+
+test("a page the candidate turns before the form is filled posts its fields, and saves none for a retry", async () => {
+  const env = copilotEnv({ locks: { 7: { ...LOCKED(42), copilot: true } }, read: COPILOT_PAGE });
+  await copilotFields(7, COPILOT_PAGE, env.fetch, env.chrome, env.known);
+  await copilotSaved(7, COPILOT_PAGE, env.fetch, env.chrome, env.known, env.pending);
+  await env.save();
+  assert.deepEqual(env.posts().map(([url]) => url), [`${APPLAI}/api/browser/copilot/42/fields`]);
 });

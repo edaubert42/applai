@@ -21,11 +21,20 @@ AGENT = {"7": {"applicationId": 3, "reads": False, "allowedHosts": ["ats.example
 WAIT_MS = 2300  # past lock.js's wait for the worker
 
 
-def _sends(worker: str, stored: str, wait_ms: int = WAIT_MS, late_answer: bool = False) -> int:
+def _sends(
+    worker: str,
+    stored: str,
+    wait_ms: int = WAIT_MS,
+    late_answer: bool = False,
+    run_again: bool = False,
+) -> int:
     """The sends posted by a click made wait_ms after the page loaded. worker: its answer to
-    lock.js, given just before the click with late_answer; stored: what its storage gives."""
+    lock.js, given just before the click with late_answer; stored: what its storage gives;
+    run_again: the page was answered locked first, then lock.js ran again, the worker silent."""
+    first = "Promise.resolve({locked: true})" if run_again else worker
+    lock_js = LOCK_JS.read_text(encoding="utf-8")
     chrome = (
-        f"globalThis.chrome = {{runtime: {{id: 'applai', sendMessage: () => {worker}}},"
+        f"globalThis.chrome = {{runtime: {{id: 'applai', sendMessage: () => {first}}},"
         f" storage: {{local: {{get: () => {stored}}}}}}};\n"
     )
     posted: list[str] = []
@@ -38,10 +47,14 @@ def _sends(worker: str, stored: str, wait_ms: int = WAIT_MS, late_answer: bool =
     def _run(browser: Browser) -> int:
         context = browser.new_context()
         try:
-            context.add_init_script(script=chrome + LOCK_JS.read_text(encoding="utf-8"))
+            context.add_init_script(script=chrome + lock_js)
             context.route("https://jobs.example.org/**", serve)
             page = context.new_page()
             page.goto("https://jobs.example.org/apply")
+            if run_again:
+                page.wait_for_timeout(100)
+                page.evaluate(f"() => {{ chrome.runtime.sendMessage = () => {worker}; }}")
+                page.evaluate(lock_js)
             page.wait_for_timeout(wait_ms)
             if late_answer:
                 page.evaluate("() => globalThis.answerNow()")
@@ -102,3 +115,10 @@ def test_an_answer_that_comes_late_locks_the_tab_again():
 
 def test_an_answer_is_never_replaced_by_the_stored_locks():
     assert _sends("Promise.resolve({locked: true})", _stored({})) == 0
+
+
+@pytest.mark.parametrize("worker", [SILENT, GONE, NOT_IT])
+def test_a_locked_page_asked_again_in_silence_follows_the_stored_locks(worker: str):
+    filled = {"7": {"applicationId": 3, "reads": True, "copilot": True}}
+    assert _sends(worker, _stored(filled), run_again=True) == 1
+    assert _sends(worker, _stored(AGENT), run_again=True) == 0

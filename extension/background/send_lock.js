@@ -54,6 +54,15 @@ export async function readingEntry(tabId, browser, known = lastLocks) {
   return entry?.reads ? entry : null;
 }
 
+// The copilot tab whose lock.js reports a click of the candidate's (ADR 0024): ready for them (reads)
+// or before that, though an agent started since the click, which went through.
+export async function candidateEntry(tabId, browser, known = lastLocks) {
+  const entry = lockEntry((await lockedTabs(browser, known).catch(() => ({})))[String(tabId)]);
+  return entry && !entry.lifted && (entry.reads || entry.copilot || entry.wasCopilot) ? entry : null;
+}
+// Whether a trusted event in the tab is the candidate's: copilot's, its lock failed or not, no agent in it.
+const theirs = (entry) => Boolean((entry?.copilot || entry?.wasCopilot) && !entry.working);
+
 // Ask applAI for the agents' tabs; run lock.js again in every frame of each tab that shows a web
 // page, and report the lock set, or failed when the tab is gone or its loaded page cannot run it.
 // A blank new tab sends nothing: lock.js locks the page it loads. A tab applAI no longer lists is
@@ -114,8 +123,11 @@ export async function syncLocks(fetch = globalThis.fetch, browser = globalThis.c
         ...(blanks ? { blanks } : {}), ...past };
       if (!entry.lifted) lifted.push(Number(tabId));
     } else {
-      locked[tabId] = !lock || entry.lifted ? entry : { applicationId: entry.applicationId, reads: false, ...past };
-      if (lock && entry.reads) relock.push(Number(tabId));
+      // applAI not answering: whether an agent works there stays as it was. A lock that failed under an
+      // agent still running stays shut to every click until a later answer says it ended.
+      const works = (lock ? lock.working : working) === true ? { working: true } : {};
+      locked[tabId] = !lock || entry.lifted ? { ...entry, ...works } : { applicationId: entry.applicationId, reads: false, ...past, ...works };
+      if (lock && (entry.reads || theirs(lockEntry(raw)) !== theirs(locked[tabId]))) relock.push(Number(tabId));
     }
   }
   if (run < (known.written ?? 0)) return; // a later run listed and wrote the locks
@@ -129,20 +141,23 @@ export async function syncLocks(fetch = globalThis.fetch, browser = globalThis.c
     if (lockEntry(raw)?.working && !shown.some(([tab]) => tab.id === id) && !unframe.includes(id)) unframe.push(id);
   }
   known.tabs = locked; // before any page runs lock.js again: its question is answered locked
-  await browser.storage.local.set({ [LOCKS_KEY]: locked }).catch(() => {});
+  // Not stored: not reported set, so the agent waits for the next sync. A silent worker's pages read the store (ADR 0025).
+  const stored = await browser.storage.local.set({ [LOCKS_KEY]: locked }).then(() => true, () => false);
   for (const [tab] of shown) {
     // Already off its hosts, or an earlier report failed: reported again each sync until it lands.
     if (tab.url && tab.url !== "about:blank") await tabLeft(tab.id, tab.url, fetch, browser, known);
   }
   for (const [tab, applicationId, set] of shown) {
     if (!/^https?:/.test(tab.url ?? "")) continue;
-    let report = set ? null : "/set";
+    let report = set || !stored ? null : "/set";
     try {
       await browser.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, files: ["lock.js"] });
     } catch {
       report = tab.status === "complete" ? "/failure" : null; // loading: asked again once loaded
     }
-    if (report) await send(fetch, browser, `/api/browser/locks/${applicationId}${report}`, { tab_id: tab.id });
+    // working: the page was locked against every click, for the agent applAI said works there.
+    const works = report === "/set" && locked[tab.id].working ? { working: true } : {};
+    if (report) await send(fetch, browser, `/api/browser/locks/${applicationId}${report}`, { tab_id: tab.id, ...works });
   }
   const frame = (tabId, func, args) =>
     browser.scripting.executeScript({ target: { tabId }, func, ...(args ? { args } : {}) }).catch(() => {});
@@ -191,13 +206,14 @@ export function unlockPage() {
 }
 
 // lock.js's question: whether the sender's tab is locked (and reads for copilot), with the hosts a
-// « Postuler » link may open the form on, and copilot where code fills (ADR 0020); locked on error.
+// « Postuler » link may open the form on, and copilot in a copilot tab no agent works in, where the
+// candidate's clicks pass (ADR 0020, 0024); locked on error.
 export async function lockAnswer(tabId, browser, known = lastLocks) {
   try {
     const entry = lockEntry((await lockedTabs(browser, known))[String(tabId)]);
     if (!entry || entry.lifted) return { locked: false };
     if (entry.reads) return { locked: true, reads: true };
-    return { locked: true, ...hostsOf(entry.allowedHosts), ...(entry.copilot && !entry.working ? { copilot: true } : {}) };
+    return { locked: true, ...hostsOf(entry.allowedHosts), ...(theirs(entry) ? { copilot: true } : {}) };
   } catch {
     return { locked: true };
   }

@@ -3,7 +3,7 @@
 import { readForm } from "../forms.js";
 import { isConfirmed, submitForm } from "../send.js";
 import { applaiFetch, send } from "./connection.js";
-import { lastLocks, readingEntry } from "./send_lock.js";
+import { candidateEntry, lastLocks } from "./send_lock.js";
 import { framed, groupTab, sleep } from "./tabs.js";
 
 const CONFIRM_TRIES = 30; // a second apart: the site may still be uploading the CV
@@ -90,7 +90,7 @@ export async function shownFields(tab, browser, wait) {
 
 // lock.js's message from a copilot tab whose candidate clicked send (send_lock.js locks the tabs, ADR 0011).
 export const COPILOT_SEND = "applai-copilot-send";
-const COPILOT_SEND_PREFIX = "copilot-send:";
+export const COPILOT_SEND_PREFIX = "copilot-send:";
 const pendingCopilotSends = new Map(), watchingCopilotSends = new Set(), latestCopilotSend = new Map();
 const copilotSendKey = (id) => `${COPILOT_SEND_PREFIX}${id}`;
 
@@ -107,7 +107,7 @@ export async function copilotSend(
   fetch = globalThis.fetch, browser = globalThis.chrome, wait = sleep,
   known = lastLocks, pending = pendingCopilotSends, watching = watchingCopilotSends,
 ) {
-  const entry = await readingEntry(tabId, browser, known);
+  const entry = await candidateEntry(tabId, browser, known);
   if (!entry) return;
   const { applicationId } = entry, run = {};
   latestCopilotSend.set(applicationId, run); // a later click supersedes this watch: its fields are fresher
@@ -115,7 +115,9 @@ export async function copilotSend(
   try {
     const valid = !readError && Array.isArray(fields) ? fields : null;
     if (valid) await send(fetch, browser, `/api/browser/copilot/${applicationId}/fields`, { fields: valid });
-    const confirmed = await confirmedIn(tabId, url, beforeText, browser, wait);
+    // Before the form is filled, a click may only turn a page or open the form: another address
+    // confirms nothing, only the site's words do (ADR 0024).
+    const confirmed = await confirmedIn(tabId, entry.reads ? url : "", beforeText, browser, wait);
     if (latestCopilotSend.get(applicationId) !== run) return;
     const report = {
       path: confirmed ? "/sent" : "/unconfirmed",
@@ -150,7 +152,7 @@ async function confirmedIn(tabId, url, beforeText, browser, wait, shadows = fals
     if (tries) await wait(1000);
     try {
       const tab = await browser.tabs.get(tabId);
-      if (tab?.url && !sameFormUrl(tab.url, url)) return true;
+      if (url && tab?.url && !sameFormUrl(tab.url, url)) return true;
       if (tab?.status === "complete") {
         const [chk] = await browser.scripting.executeScript({
           target: { tabId }, func: isConfirmed, args: shadows ? [url, beforeText, null, true] : [url, beforeText],

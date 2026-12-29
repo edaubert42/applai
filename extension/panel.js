@@ -14,6 +14,7 @@
 import { FRONT } from "./background/fronts.js";
 import { QUESTION } from "./background/menu.js";
 import { LOCKS_KEY, lockEntry } from "./background/send_lock.js";
+import { COPILOT_SEND_PREFIX } from "./background/sends.js";
 import { APPLAI, call, h, statusPath } from "./popup.js";
 import { answersSection } from "./panel/answers.js";
 import { cvSection } from "./panel/cv.js";
@@ -114,8 +115,17 @@ export async function openPanel(view, given = null) {
     };
     watch();
   } catch {
-    say(t("panel.stopped"));
+    const report = await unrecorded().catch(() => null);
+    say(t(!report ? "panel.stopped" : report.path === "/unconfirmed" ? "panel.send_unconfirmed_not_recorded" : "panel.send_not_recorded"));
   }
+}
+
+// The send of the candidate's in the window's tab that applAI has not taken yet: the worker posts it
+// again each minute (background/sends.js). With `changes`, whether they concern it.
+async function unrecorded(changes = null) {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  const key = `${COPILOT_SEND_PREFIX}${(await entryOf(tab?.id))?.applicationId}`;
+  return changes ? key in changes : (await chrome.storage.local.get(key))[key];
 }
 
 // Shows an accepted offer and reads it again every POLL_MS, until copilot takes its application, or it
@@ -157,7 +167,7 @@ async function follow(current, path, panel, reopen) {
       const read = await call(path), there = settled(panel.status());
       if (read.status === 404) return;
       if (!read.ok) continue;
-      if (there && read.data.state in ENDED) return reopen(); // sent: the tab says so
+      if (read.data.state in ENDED) return reopen(); // sent, from any state: the tab says so
       // All there and unchanged: not drawn again, so the box the candidate types in keeps its focus.
       if (!there || JSON.stringify(read.data) !== JSON.stringify(panel.status())) await panel.update(read.data);
     } catch { /* applAI is down for now: the panel stays as it was */ }
@@ -236,6 +246,11 @@ export const onLocks = (view) => async (changes, area) => {
   if (before !== now) await (relocked ?? (() => openPanel(view)))();
 };
 
+// A send waits for applAI, or applAI took it: the panel says so.
+export const onSend = (view) => async (changes, area) => {
+  if (area === "local" && await unrecorded(changes)) await openPanel(view);
+};
+
 if (location.pathname.endsWith("/panel.html")) {
   const view = document.getElementById("view");
   openPanel(view);
@@ -244,4 +259,5 @@ if (location.pathname.endsWith("/panel.html")) {
   chrome.storage.onChanged.addListener(onAsk(view));
   chrome.storage.onChanged.addListener(onLocks(view));
   chrome.storage.onChanged.addListener(onKept(view));
+  chrome.storage.onChanged.addListener(onSend(view));
 }
