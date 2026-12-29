@@ -9,6 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
+from urllib.parse import unquote
 
 import httpx2
 import pytest
@@ -72,7 +73,8 @@ def data_dir(profiled_dir: Path) -> Path:
 
 def _application(engine: Engine, *fields: dict[str, Any], **more: Any) -> int:
     with Session(engine) as session, session.begin():
-        offer = Offer(user_id=1, url=OFFER_URL, state="accepted", **OFFER)
+        url = more.pop("offer_url", OFFER_URL)
+        offer = Offer(user_id=1, url=url, state="accepted", **OFFER)
         session.add(offer)
         session.flush()
         state = more.pop("state", "form_captured")
@@ -294,6 +296,39 @@ def test_an_article_reached_by_a_redirect_is_no_sign_in_page(engine: Engine, web
     _draft(engine, application_id, OnTheWeb([FOUND], DRAFT))
 
     assert _stored(engine, application_id)[0] == [fact(QUOTE)]
+
+
+JOBS = "https://jobs.example.org"
+
+
+@pytest.mark.parametrize(
+    ("offer_url", "url", "own"),
+    [
+        # Its path names the offer, or the parameter only says where the click came from.
+        (f"{OFFER_URL}?gh_src=ab12", OFFER_URL, True),
+        (f"{OFFER_URL}?board=a", f"{OFFER_URL}?board=b", True),
+        (f"{JOBS}/data-engineer?source=mail", f"{JOBS}/data-engineer", True),
+        (f"{JOBS}/data-engineer?Source=mail", f"{JOBS}/data-engineer?source=board", True),
+        (f"{JOBS}/offre?ref=7&lang=fr", f"{JOBS}/offre?lang=fr&ref=7", True),
+        # Its query names it: the same path without it, or with another's, is another page.
+        (f"{JOBS}/careers?gh_jid=1&source=mail", f"{JOBS}/careers", False),
+        (f"{JOBS}/careers?gh_jid=1", f"{JOBS}/careers?gh_jid=2", False),
+        (f"{JOBS}/m%C3%A9tiers?ref=7", f"{JOBS}/m%C3%A9tiers", False),
+        (f"{OFFER_URL}?source=mail", f"{JOBS}/pivoine/2?source=mail", False),
+    ],
+)
+def test_the_offers_own_page_is_told_from_its_neighbours_whatever_its_links_parameters(
+    engine: Engine, web: Web, offer_url: str, url: str, own: bool
+):
+    web.hosts["jobs.example.org"] = [PUBLIC]
+    web.pages[unquote(url.split("?")[0])] = PAGE
+    application_id = _application(engine, LETTER_FIELD, offer_url=offer_url)
+
+    _draft(engine, application_id, OnTheWeb([found(fact(QUOTE, url))], DRAFT))
+
+    assert _stored(engine, application_id)[0] == ([] if own else [fact(QUOTE, url)])
+    outcome = f"refused: fact 1: {OWN_PAGE}" if own else "ok"
+    assert _runs(engine)[0] == ("company_reader", outcome)
 
 
 class Stop(BaseException):

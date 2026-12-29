@@ -16,7 +16,7 @@ import socket
 import time
 from ipaddress import ip_address
 from typing import Any
-from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+from urllib.parse import parse_qsl, unquote, urlencode, urlsplit, urlunsplit
 
 import httpx2
 from sqlalchemy import Engine, select
@@ -46,6 +46,9 @@ _SIGN_IN = re.compile(  # a whole host label or path segment, never a word of an
     r"(?://|/)(?:log[-_]?in|sign[-_]?in|sso|auth|oauth2?|authwall|connexion)(?:\.\w+)?(?=[./]|$)",
     re.I,
 )
+# Parameters that say where a click came from. Not « ref », which may be the offer's reference.
+_SOURCES = {"gh_src", "lever-source", "lever-origin", "source", "src", "referrer"}
+_ID_LAST = re.compile(r"\d[^/]*/?$")  # a path whose last segment holds a digit
 # fold drops these where it makes a space of their ASCII form: a page's and a quote's may differ.
 _PLAIN = str.maketrans(
     {"\N{RIGHT SINGLE QUOTATION MARK}": "'", "\N{EN DASH}": "-", "\N{EM DASH}": "-"}
@@ -172,11 +175,20 @@ def _problem(fact: dict[str, str], offer_url: str) -> str | None:
 
 
 def _offers_own(url: str, offer_url: str) -> bool:
-    """Whether url is the offer's page, whatever parameters a link added to it."""
-    offer_url = without_tracking(offer_url, whole_query=False)
-    page, named = urlsplit(url), parse_qsl(urlsplit(offer_url).query, keep_blank_values=True)
-    query = [pair for pair in parse_qsl(page.query, keep_blank_values=True) if pair in named]
-    return same_offer(urlunsplit(page._replace(query=urlencode(query))), offer_url)
+    """Whether url is the offer's page, whatever parameters either link holds: those that may name
+    the offer count alone, and none does when its path ends with a number or an id."""
+    offer, page = urlsplit(without_tracking(offer_url, whole_query=False)), urlsplit(url)
+    asked = parse_qsl(page.query, keep_blank_values=True)
+    naming = [
+        pair
+        for pair in parse_qsl(offer.query, keep_blank_values=True)
+        if pair[0].lower() not in _SOURCES and not _ID_LAST.search(unquote(offer.path))
+    ]
+    shared = [pair for pair in naming if pair in asked]
+    return same_offer(
+        urlunsplit(page._replace(query=urlencode(shared))),
+        urlunsplit(offer._replace(query=urlencode(naming))),
+    )
 
 
 def _page(url: str, offer_url: str) -> str:
