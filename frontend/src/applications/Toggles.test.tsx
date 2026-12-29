@@ -42,7 +42,7 @@ const toggle = (name: Toggle, words = fr) =>
 const choose = (name: Toggle) => fireEvent.click(toggle(name));
 const pressed = (words = fr) => bar(words).getByRole("button", { pressed: true });
 const counts = (words = fr) => bar(words).getAllByRole("button").map((button) => button.textContent);
-const titles = () => [...document.querySelectorAll("li h3")].map((heading) => heading.textContent);
+const titles = () => [...document.querySelectorAll("li h3")].filter((title) => !title.closest("[hidden]")).map((heading) => heading.textContent);
 const headings = () => screen.queryAllByRole("heading", { level: 2, name: / · \d+$/ }).map((heading) => heading.textContent);
 const rowOf = (title: string) => within(screen.getByRole("heading", { level: 3, name: title }).closest("li") as HTMLElement);
 
@@ -198,6 +198,34 @@ describe("the toggles of the Applications screen", () => {
     choose("to_finalize");
 
     expect(screen.queryByText(fr["drop.title"])).toBeNull();
+  });
+
+  it.each([
+    ["refusal", "sent", "refusal", ["applications.refuse"], "applications.refuse_failed"],
+    ["interview", "sent", "interview", ["applications.interview"], "applications.interview_failed"],
+    ["drop", "waiting", "drop", ["validation.drop", "decline.save"], "applications.drop_failed"],
+  ] as const)("still say a %s failed once another toggle was chosen meanwhile", async (_, group, action, clicks, error) => {
+    let fail = () => {};
+    const answer = new Promise<Response>((done) => (fail = () => done(new Response(null, { status: 500 }))));
+    let posts = 0;
+    await open({ [group]: [rowIn(group)] }, { [`POST /api/applications/9/${action}`]: () => (posts++, answer) });
+    const from = group === "sent" ? "sent" : "to_finalize";
+    choose(from);
+    for (const key of clicks) {
+      if (key === "decline.save") fireEvent.keyDown(document, { key: "8" });
+      fireEvent.click(screen.getByRole("button", { name: fr[key] }));
+    }
+
+    choose("ended");
+    fireEvent.keyDown(document, { key: "Escape" }); // a panel off screen hears no key
+    fireEvent.keyDown(document, { key: "Enter" });
+    await act(async () => fail());
+    fireEvent.keyDown(document, { key: "Enter" });
+    choose(from);
+
+    expect(screen.getByRole("alert").textContent).toBe(fr[error]);
+    expect(toggle(from).textContent).toMatch(/ 1$/);
+    expect(posts).toBe(1);
   });
 
   it("wrap two by two when the column is too narrow", async () => {

@@ -126,12 +126,10 @@ function Board({
     !groups ? [] : group === "in_progress" ? [...groups.waiting, ...groups.in_progress].sort((a, b) => b.changed_at.localeCompare(a.changed_at)) : groups[group];
   const shown = (group: Group) => rows(group).filter((row) => matches(contract, row));
   const [toggle, setToggle] = useStored<Toggle>("applai.toggle", NAMES, "to_finalize");
-  const lists = TOGGLES[toggle].map((group) => [group, shown(group)] as const).filter(([, list]) => list.length > 0);
   const choose = (name: Toggle) => {
     if (name === toggle) return;
     setToggle(name);
-    setViewing(null); // the panels belong to rows that leave the screen
-    setDropping(null);
+    setViewing(null); // the panel belongs to a row that leaves the screen
   };
 
   return (
@@ -167,8 +165,12 @@ function Board({
               ))}
             </div>
           </div>
-          <section aria-label={t(`applications.toggle.${toggle}`)} className="space-y-3">
-          {lists.length === 0 && <p className="text-muted">{t("applications.none")}</p>}
+          {/* Every toggle stays mounted: an action still on its way keeps its row, to say it failed. */}
+          {NAMES.map((name) => {
+          const lists = TOGGLES[name].map((group) => [group, shown(group)] as const).filter(([, list]) => list.length > 0);
+          return (
+          <section key={name} hidden={name !== toggle} aria-label={t(`applications.toggle.${name}`)} className="space-y-3">
+          {name === toggle && lists.length === 0 && <p className="text-muted">{t("applications.none")}</p>}
           {lists.map(([group, list]) => {
             const heading = HEADED.find((name) => name === group);
             return (
@@ -192,6 +194,7 @@ function Board({
                       onTrace={onTrace}
                       onStale={reload}
                       dropping={row.id !== null && row.id === dropping}
+                      away={name !== toggle}
                       onDrop={() => setDropping(row.id)}
                       onDropEnd={(dropped) => {
                         setDropping(null);
@@ -204,6 +207,8 @@ function Board({
             );
           })}
           </section>
+          );
+          })}
         </div>
       )}
     </div>
