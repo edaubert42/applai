@@ -7,7 +7,7 @@ import { readApplyPages, readPages } from "./background/reads.js";
 import { readAtsSearch, readGlassdoor, readMatches } from "./background/scan_reads.js";
 import { reportTabs, sleep } from "./background/tabs.js";
 import { COPILOT_FIELDS, COPILOT_SAVED, copilotFields, copilotSaved, saveEdits } from "./background/copilot_edits.js";
-import { clearLocksOnStartup, LOCK, lockAnswer, lockLost, syncLocks, tabLeft } from "./background/send_lock.js";
+import { CANCELLED, clearLocksOnStartup, LOCK, lockAnswer, lockLost, sayCancelled, syncLocks, tabLeft } from "./background/send_lock.js";
 import { COPILOT_SEND, copilotSend, flushCopilotSends, sendForms } from "./background/sends.js";
 import { LANGUAGE } from "./texts.js";
 
@@ -58,7 +58,7 @@ if (globalThis.chrome?.alarms) {
   // starts the form_filler at once (#598), and never a send; the reload reloads the extension from its folder
   // (Relancer, on applAI's services), which sends nothing; the panel opens the side panel in that window;
   // the language is kept, and the menu renamed in it.
-  // lock.js's messages (applai-lock, applai-copilot-fields, -saved, -send) come from this
+  // lock.js's messages (applai-lock, applai-lock-cancelled, applai-copilot-fields, -saved, -send) come from this
   // extension's own content script in a tab.
   chrome.runtime.onMessage.addListener((message, sender, answer) => {
     if (!message || typeof message !== "object") return;
@@ -83,6 +83,10 @@ if (globalThis.chrome?.alarms) {
       return;
     }
     if (Object.keys(message).join() !== "type") return;
+    if (message.type === CANCELLED) {
+      if (ownTab) sayCancelled(sender.tab.id, chrome);
+      return;
+    }
     if (message.type === LOCK) {
       if (!ownTab) return;
       lockAnswer(sender.tab.id, chrome).then(answer);

@@ -208,12 +208,14 @@ these rules), you only list fields. You have no tool that sends an application.
 
 def to_read(application: Application) -> bool:
     """Whether the form's URL step ended, with a URL or none, and its form waits to be read;
-    never by hand (applai.apply.by_hand), nor while it asks for a tab copilot has not taken yet
-    (applai.apply.copilot_tab): that tab's first read decides."""
+    never by hand (applai.apply.by_hand), nor taken over (applai.apply.copilot_take_over), nor while
+    it asks for a tab copilot has not taken yet (applai.apply.copilot_tab): that tab's first read
+    decides."""
     error = application.form_url_error
     return (
         application.state == ApplicationState.CREATED
         and application.by_hand_at is None
+        and application.copilot_taken_over_at is None
         and (application.tab_asked_at is None or application.copilot_at is not None)
         and application.form_fields is None
         and (application.form_url is not None or (error is not None and error not in WAITING))
@@ -368,6 +370,7 @@ def _store(
             clock().astimezone(UTC).replace(tzinfo=None)
         )  # as the scans'
         if application.copilot_at is None:  # its tab has served: the form_filler opens its own
+            application.read_tab = application.read_tab if again else application.lock_tab
             application.lock_tab = application.lock_set_at = None
         actor = Actor.CANDIDATE if again else Actor.FORM_CAPTURE  # as gate_page tells them apart
         move(session, application, ApplicationState.FORM_CAPTURED, actor)

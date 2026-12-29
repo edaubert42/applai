@@ -225,7 +225,7 @@ def test_reinjecting_lock_switches_between_locked_and_reads_modes():
         start="/apply/2",
     )
     assert done["posted"] == ["/apply/send"]
-    assert [m["type"] for m in done["messages"]] == ["applai-copilot-send"]
+    assert [m["type"] for m in done["messages"]] == ["applai-lock-cancelled", "applai-copilot-send"]
 
 
 def test_reads_mode_reports_no_send_for_a_submit_without_send_word_and_the_page_as_shown():

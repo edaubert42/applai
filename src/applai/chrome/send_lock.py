@@ -261,6 +261,7 @@ def lock_tab(session: Session, application_id: int, tab_id: int, readers: Reader
     app = _locked(session, application_id)
     if reader := readers.get(application_id):
         reader.tab_id, reader.status = tab_id, "pending"
+        app.read_tab = tab_id
         return
     if app.copilot_at is not None and app.copilot_tab_id != tab_id:
         raise Refused(409, f"Tab {tab_id} is not application {application_id}'s copilot tab.")

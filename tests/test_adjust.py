@@ -123,6 +123,22 @@ def test_a_rewrite_past_drafted_not_on_copilot_or_once_sent_is_refused_as_today(
     assert answer_labels(engine, aid) == []
 
 
+def test_an_answer_is_adjusted_once_the_candidate_took_over_before_the_fill_was_planned(
+    tmp_path: Path, engine: Engine
+):
+    """Its plan ended with the takeover: none is waited for, and the page is handed nothing."""
+    backend = Chrome(*drafted_answers(), *redrafted(5, NEW_WHY))
+    with code_fill_client(tmp_path, backend) as client:
+        aid = planned_application(client, engine)
+        with Session(engine) as session, session.begin():
+            application = session.get_one(Application, aid)
+            application.fill_plan = application.fill_fields = None
+        assert copilot_post(client, aid, "take-over", {"tab_id": 812}, headers=EXTENSION) == 204
+        rewrite = rewrite_answer(client, aid, 5, PASSAGE, REMARK)
+        assert (rewrite.status_code, post_form(client, aid, PLANNED).status_code) == (200, 409)
+    assert stored_answer(engine, aid, 5).text == NEW_WHY
+
+
 MISSING = AgentResult(
     output={"answers": {"5": {"missing": "No fact says it."}}}, usage=Usage(model="claude-opus-5-5")
 )

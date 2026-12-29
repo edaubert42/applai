@@ -27,7 +27,7 @@ TABLES = {
     "street_answers", "linkedin_searches", "linkedin_stops", "alert_stops", "interview_rounds",
 }  # fmt: skip
 # From 0004, 0008 to 0010, 0017, 0023, 0030, 0036, 0042, 0049, 0054, 0060, 0062, 0075, 0076, 0080,
-# 0082.
+# 0083.
 LATER_TABLES = {
     "mails_read", "labels", "linkedin_reads", "scans", "draft_answers", "cv_changes",
     "writing_rules", "supervisions", "send_corrections", "company_ratings", "ats_searches",

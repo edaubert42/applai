@@ -29,7 +29,7 @@ from applai.form.review.problems import (
     merged_fields,
 )
 from applai.form.unread_fields import join, joining
-from applai.models import Application, DraftAnswer, Offer
+from applai.models import REVIEW_STOPPED, Application, DraftAnswer, Offer
 from applai.offers.triage import prompt_facts
 from applai.orchestrator import SENT_STATES, Actor, ApplicationState, move
 from applai.profile import Profile
@@ -60,6 +60,25 @@ def review_form(
     draft: Draft | None = None,
     gate: Gate | None = None,
 ) -> list[ReviewProblem]:
+    """_review, as a stage a takeover waits for: none begins while one is under way."""
+
+    def keep(why: str) -> None:
+        record_failure(database, application_id, why)
+
+    with runner.stage(agent.AGENT, application_id, keep):
+        return _review(runner, database, data_dir, application_id, profile, clock, draft, gate)
+
+
+def _review(
+    runner: AgentRunner,
+    database: Engine,
+    data_dir: Path,
+    application_id: int,
+    profile: Profile,
+    clock: Clock,
+    draft: Draft | None,
+    gate: Gate | None,
+) -> list[ReviewProblem]:
     """Review a filled application with fresh-context Sonnet, persist problems, move to reviewed.
     A form filled again (api.browser) is reviewed in reviewed, and stays there. The problems,
     or the error, are written only while the fill reviewed is still the form's (_fill): a fill
@@ -72,7 +91,10 @@ def review_form(
     handed in, then drafts it. Nothing else follows (ADR 0018)."""
     with Session(database) as session:
         app = session.get_one(Application, application_id)
-        if app.state not in (ApplicationState.FILLED, ApplicationState.REVIEWED):
+        stopped = (
+            app.review_error == REVIEW_STOPPED
+        )  # queued before the takeover: a retry clears it
+        if stopped or app.state not in (ApplicationState.FILLED, ApplicationState.REVIEWED):
             raise ReviewError(f"Application {application_id} is {app.state}.")
         reviewed = _fill(app)
         offer = session.get_one(Offer, app.offer_id)
@@ -144,10 +166,10 @@ def review_form(
 
 def _fill(app: Application) -> tuple[Any, ...]:
     """The fill Review reads: its state, fields and count (applai.form.fill_queue.form_filled). A
-    copilot application's send does not make it another fill; its drop does."""
+    copilot application's send does not make it another fill; its drop and its takeover do."""
     copilot = app.copilot_at is not None
     state = None if copilot and app.state in _COPILOT_REVIEWED else app.state
-    return state, app.filled_fields, app.unread_fields, app.fill_count
+    return state, app.filled_fields, app.unread_fields, app.fill_count, app.copilot_taken_over_at
 
 
 _COPILOT_REVIEWED = (ApplicationState.FILLED, *SENT_STATES)
@@ -160,14 +182,18 @@ def _record(
     its message when it holds no candidate data, else its type's name."""
     known = isinstance(error, AgentError | ReviewError | CvError)
     with Session(database) as session, session.begin():
+        hold_write_lock(session)  # a takeover that ended this run is read, not written over
         app = session.get_one(Application, application_id)
         if _fill(app) == reviewed:
             app.review_error = str(error) if known else type(error).__name__
 
 
 def record_failure(database: Engine, application_id: int, error: str) -> None:
-    """Keep why Review failed while the application waits for it: filled, or filled again."""
+    """Keep why Review failed while the application waits for it: filled, or filled again, and not
+    once a takeover stopped it."""
     with Session(database) as session, session.begin():
+        hold_write_lock(session)
         app = session.get_one(Application, application_id)
-        if app.state in (ApplicationState.FILLED, ApplicationState.REVIEWED):
+        waits = app.state in (ApplicationState.FILLED, ApplicationState.REVIEWED)
+        if waits and app.review_error != REVIEW_STOPPED:
             app.review_error = error

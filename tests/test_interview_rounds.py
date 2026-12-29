@@ -103,7 +103,7 @@ def test_an_interview_recorded_before_the_migration_keeps_its_group_with_no_proc
 ):
     app_id = sent_application(engine, "Brindille", "Data Engineer")
     with engine.begin() as connection:
-        command.downgrade(alembic_config(connection), "0081")
+        command.downgrade(alembic_config(connection), "0082")
     with closing(sqlite3.connect(data_dir / "applai.db")) as old, old:
         old.execute("UPDATE applications SET interview_at = '2026-12-16 09:30:00.000000'")
 

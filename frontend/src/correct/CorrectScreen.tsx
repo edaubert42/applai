@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import AnswerHighlights, { type LocalRemark } from "../shared/AnswerHighlights";
-import { api, type Answer, type CitedFact, type Draft, type Row } from "../api";
+import { api, ApiError, type Answer, type CitedFact, type Draft, type Row } from "../api";
 import CvBlock from "./CvBlock";
 import { RewritePanel, useRewrite } from "../shared/Rewrite";
 import { serverMessage } from "../shared/lib/server-message";
@@ -29,7 +29,7 @@ export default function CorrectScreen({
   const id = row.id;
   const [draft, setDraft] = useState<Draft | null>(null);
   const [failed, setFailed] = useState(id === null);
-  const [refused, setRefused] = useState(false);
+  const [refused, setRefused] = useState<"failed" | "taken_over" | null>(null);
   const [validating, setValidating] = useState(false);
   // A call's draft does not say cv_tailoring: what the last read said stays.
   const update = (next: Draft) => setDraft((old) => ({ ...old, ...next }));
@@ -72,7 +72,7 @@ export default function CorrectScreen({
 
   /** An answer, as the API returned it after a decision: the others are left as they are. */
   function replace(answer: Answer) {
-    setRefused(false);
+    setRefused(null);
     const previous = draft?.answers.find((a) => a.id === answer.id);
     const oldText = previous ? (previous.edited_text ?? previous.text) : null;
     const newText = answer.edited_text ?? answer.text;
@@ -82,7 +82,7 @@ export default function CorrectScreen({
 
   function validate() {
     if (id === null || validating || rewriting) return;
-    setRefused(false);
+    setRefused(null);
     setValidating(true);
     // In the click, for the extension to open its side panel (extension/wake.js).
     window.postMessage({ type: "applai-panel" }, window.location.origin);
@@ -91,9 +91,9 @@ export default function CorrectScreen({
         window.postMessage({ type: "applai-wake" }, window.location.origin); // the fill starts now
         onDone();
       },
-      () => {
+      (error: unknown) => {
         setValidating(false);
-        setRefused(true);
+        setRefused(error instanceof ApiError && error.detail === "taken_over" ? "taken_over" : "failed");
       },
     );
   }
@@ -145,7 +145,7 @@ export default function CorrectScreen({
             </>
           )}
           {(draft.cv_photo !== null || draft.cv_warning !== null) && <CvBlock draft={draft} onDraft={update} />}
-          {refused && <p role="alert" className="text-minus">{t("correct.validate_failed")}</p>}
+          {refused && <p role="alert" className="text-minus">{t(`correct.validate_${refused}`)}</p>}
           {!tailoring && (
             <button type="button" disabled={!ready || validating || rewriting} onClick={validate} className={button}>
               {t("correct.validate")}

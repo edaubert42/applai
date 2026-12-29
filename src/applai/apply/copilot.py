@@ -37,6 +37,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from applai.apply.by_hand import BY_HAND
+from applai.chrome.send_lock import LOCK_FAILED
 from applai.models import (
     Application,
     CvChange,
@@ -62,6 +63,13 @@ from applai.watch.page.content import Details, read_page
 NO_OFFER = "Ouvre la page d'une offre : applAI ne trouve ni offre ni entreprise dans celle-ci."
 UNREADABLE = "applAI n'a pas pu lire l'offre dans la page."
 TAB_CLOSED = "L'onglet de l'offre est fermé : rouvre l'offre et clique sur « Remplir avec applAI »."
+TAKEN = "Candidature reprise en main dans son onglet : aucun agent d'applAI n'y travaille."
+UNFILLED = (
+    ApplicationState.CREATED,
+    ApplicationState.FORM_CAPTURED,
+    ApplicationState.DRAFTED,
+    ApplicationState.ANSWERS_CHECKED,
+)
 LANGUAGE_CHOSEN = "La candidature est déjà lancée {} : la langue ne change pas en cours de route."
 LANGUAGES = {"fr": "en français", "en": "en anglais"}  # as « Pas de CV en anglais » says it
 # Held by a click from its read of the known offers to its commit (applai.api.apply): two clicks on
@@ -207,9 +215,24 @@ def start(
         kept = offer_language(offer.title, offer.description, ("fr", "en"))  # as drafting's
     if not created and kept not in (None, click.language):
         raise Refused(409, LANGUAGE_CHOSEN.format(LANGUAGES[kept]))
+    if application.copilot_taken_over_at is not None:
+        _start_again(application)
     application.copilot_at, application.copilot_tab_id = now, click.tab_id
     application.copilot_language, application.copilot_photo = click.language, click.photo
     return application, created
+
+
+def _start_again(application: Application) -> None:
+    """A click on an application taken over asks applAI to fill it again: what the takeover ended
+    starts as after a failure, the CV tailoring too, before a fill (the caller clears cv_error)."""
+    state = application.state
+    if application.cv_photo is None and (state in UNFILLED or fill_failed(application)):
+        application.cv_error = "interrupted_tailoring"
+    if state in UNFILLED:
+        application.copilot_taken_over_at = None
+        if state == ApplicationState.FORM_CAPTURED:
+            application.draft_error = "interrupted_drafting"
+        application.fill_error = LOCK_FAILED if state == ApplicationState.ANSWERS_CHECKED else None
 
 
 def pass_answers_gate(session: Session, application: Application) -> bool:

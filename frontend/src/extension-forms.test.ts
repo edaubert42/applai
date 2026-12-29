@@ -3,7 +3,7 @@
 import { afterEach, expect, test, vi } from "vitest";
 
 import { readForm } from "../../extension/forms.js";
-import { hideOverlay, showOverlay } from "../../extension/background/overlay.js";
+import { hideOverlay, showNotice, showOverlay } from "../../extension/background/overlay.js";
 
 const FORM = `
   <form action="/apply" method="post">
@@ -194,6 +194,26 @@ test("the copilot frame shows its own label, and still catches no click", () => 
   expect(label.textContent).toBe("applAI remplit cet onglet · Attends la fin pour modifier");
   for (const el of [host, frame, label]) expect(el.style.pointerEvents).toBe("none");
   hideOverlay(document);
+});
+
+test("the notice of a cancelled click shows once, alone as Chrome sends it, changes no field, catches no click, and goes", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout"] });
+  document.body.innerHTML = FORM;
+  const page = document.body.innerHTML, fields = await readForm(document);
+  const attach = vi.spyOn(Element.prototype, "attachShadow");
+  const show = new Function(`return (${showNotice.toString()})`)() as typeof showNotice;
+
+  show("applAI a bloqué ton clic");
+  show("applAI a bloqué ton clic"); // from another of the page's frames
+
+  const [host, ...more] = document.querySelectorAll<HTMLElement>("#applai-notice");
+  const note = (attach.mock.results.at(-1)?.value as ShadowRoot).children[0] as HTMLElement;
+  expect([more, note.textContent, host?.shadowRoot]).toEqual([[], "applAI a bloqué ton clic", null]);
+  expect([host?.style.pointerEvents, note.style.pointerEvents]).toEqual(["none", "none"]);
+  expect([document.body.innerHTML, await readForm(document)]).toEqual([page, fields]);
+  vi.advanceTimersByTime(12_000);
+  expect(document.getElementById("applai-notice")).toBeNull();
+  vi.useRealTimers();
 });
 
 test("readForm skips controls inside a hidden or aria-hidden ancestor", async () => {

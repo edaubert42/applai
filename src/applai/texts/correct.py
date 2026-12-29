@@ -18,7 +18,7 @@ from pydantic import BaseModel, ConfigDict
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from applai.models import Application, DraftAnswer, Label, Offer
+from applai.models import TAKEN_OVER, Application, DraftAnswer, Label, Offer
 from applai.orchestrator import Actor, ApplicationState, move
 from applai.profile import Profile
 from applai.text import word_diff as word_diff  # applai.apply.copilot_send's from here
@@ -282,11 +282,14 @@ def check_answers(
     or edited, or cleared while its field is optional. actor is the candidate, or fast apply
     (applai.apply.fast_apply).
 
-    Raises NotFound, GateRefused, and the orchestrator's TransitionError.
+    Raises NotFound, GateRefused (TAKEN_OVER, a code the page words, once the candidate took the
+    form over in its tab), and the orchestrator's TransitionError.
     """
     application = owned_application(session, user_id, application_id)
     if application.state != ApplicationState.DRAFTED:
         raise GateRefused(f"Application {application_id} is {application.state}, not drafted.")
+    if application.copilot_taken_over_at is not None:  # nothing would plan its fill
+        raise GateRefused(TAKEN_OVER)
     fields = application.form_fields or []
     left = [a.label for a in gate_answers(session, application) if not _resolved(a, fields)]
     if left:

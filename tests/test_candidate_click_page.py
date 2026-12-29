@@ -10,6 +10,7 @@ from lock_page import lock_page
 
 THEIRS = "{locked: true, copilot: true}"
 AGENT_WORKS = "{locked: true}"
+CANCELLED = {"type": "applai-lock-cancelled"}  # what the worker says in the page (send_lock.js)
 SENT, NEXT = "/apply/send", "/apply/next"
 # Two forms: the application's, then the page's newsletter. #later checks, then submits.
 FORMS = f"""<!doctype html><title>Brindille Logistique</title>
@@ -121,15 +122,35 @@ def test_a_click_on_a_button_in_no_form_lets_no_script_s_send_pass_later():
 def test_while_an_agent_works_in_the_tab_every_send_is_cancelled_trusted_or_not(page: str):
     send = f"{IN[page]}.querySelector('#send').click()"
     done = _clicked(AGENT_WORKS, f"click #send; enter #send; script {send}", page)
-    assert (done["posted"], done["messages"]) == ([], [])
+    assert (done["posted"], done["messages"]) == ([], [CANCELLED])  # said once, not at each click
+
+
+@pytest.mark.parametrize(
+    ("answer", "page", "steps", "told"),
+    [
+        (AGENT_WORKS, FORMS, "click #next; click #next; click #send", [CANCELLED]),  # its submit is
+        (AGENT_WORKS, FORMS, "script SEND; script SUBMIT; click input[name=nom]", []),
+        (AGENT_WORKS, FORMS, "script SEND; click #send; script SEND", [CANCELLED]),
+        (AGENT_WORKS, SHADOW, "script SEND; click input[name=nom]", []),
+        (AGENT_WORKS, SHADOW, "script SEND; click #send; click #send", [CANCELLED]),
+        ("new Promise(() => {})", FORMS, "click #send", []),  # applAI has not said whose tab it is
+    ],
+)
+def test_only_a_click_of_the_candidate_s_cancelled_in_a_locked_tab_is_told_once(
+    answer: str, page: str, steps: str, told: list[dict[str, str]]
+):
+    steps = steps.replace("SEND", f"{IN[page]}.querySelector('#send').click()")
+    steps = steps.replace("SUBMIT", f"{IN[page]}.querySelector('#apply').requestSubmit()")
+    done = _clicked(answer, steps, page)
+    assert (done["posted"], done["messages"]) == ([], told)
 
 
 def test_an_agent_that_starts_locks_the_page_as_its_script_runs_again_before_the_worker_answers():
     waits = "new Promise(() => {})"
     done = _clicked(THEIRS, f"reinject {waits}; click #send; click #loose; click #later")
-    assert (done["posted"], done["messages"]) == ([], [])
+    assert (done["posted"], done["messages"]) == ([], [CANCELLED])
     back = _clicked(AGENT_WORKS, f"click #send; reinject {THEIRS}; click #send")
-    assert (back["posted"], _types(back)) == ([SENT], ["send"])
+    assert (back["posted"], _types(back)) == ([SENT], [CANCELLED["type"], "send"])
 
 
 OPENS = """<!doctype html><title>Offre</title><input type="search" name="q">

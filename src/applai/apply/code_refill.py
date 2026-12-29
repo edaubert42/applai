@@ -89,7 +89,7 @@ def refill(
         raise DraftingError(f"Application {app.id} is {app.state}: its texts are closed.")
     text, fields = answer.edited_text or answer.text, app.fields_to_fill
     at = {read: index for index, read in app.read_at.items()}.get(answer.field_index)
-    if app.fill_plan is None and app.fill_error is None:
+    if app.fill_plan is None and app.fill_error is None and app.copilot_taken_over_at is None:
         raise DraftingError(f"Application {app.id}'s fill is being planned: adjust it after.")
     keys = page_keys(fields)  # a file of a turned page is never attached again
     there = at in keys or not app.code_read  # the candidate may go back to a turned page
