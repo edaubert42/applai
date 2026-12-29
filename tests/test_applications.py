@@ -218,6 +218,9 @@ def test_a_row_has_the_offers_company_title_link_and_the_last_change(
         "acknowledged_at": None,
         "interview_at": None,
         "exchange_at": None,
+        "process": None,
+        "round_position": None,
+        "round_count": 0,
         "sent_at": None,
     }
 
@@ -425,6 +428,9 @@ def test_an_old_workflow_offer_without_a_notion_status_is_archived_with_its_orig
             "acknowledged_at": None,
             "interview_at": None,
             "exchange_at": None,
+            "process": None,
+            "round_position": None,
+            "round_count": 0,
             "sent_at": None,
         }
     ]
