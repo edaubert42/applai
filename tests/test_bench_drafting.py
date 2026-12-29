@@ -207,10 +207,11 @@ def test_a_cover_letter_not_naming_the_company_fails_the_bench(
 @pytest.mark.parametrize(
     ("paragraphs", "words", "mismatches"),
     [(3, 83, 3 * LETTERS), (3, 84, 0), (3, 100, 0), (3, 101, 3 * LETTERS),
-     (2, 135, 3 * LETTERS), (4, 68, 3 * LETTERS)],
-    ids=["249-words", "252-words", "300-words", "303-words", "2-paragraphs", "4-paragraphs"],
+     (2, 135, 3 * LETTERS), (4, 68, 0), (5, 54, 3 * LETTERS)],
+    ids=["249-words", "252-words", "300-words", "303-words", "2-paragraphs", "4-paragraphs",
+         "5-paragraphs"],
 )  # fmt: skip
-def test_a_cover_letter_not_in_3_paragraphs_of_250_to_300_words_fails_the_bench(
+def test_a_cover_letter_not_in_3_or_4_paragraphs_of_250_to_300_words_fails_the_bench(
     capsys: pytest.CaptureFixture[str], paragraphs: int, words: int, mismatches: int
 ):
     def write(q: dict[str, Any] | None, company: str) -> str:

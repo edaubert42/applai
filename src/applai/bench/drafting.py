@@ -4,8 +4,8 @@ bench/drafting/ holds two kinds of case, for the demo candidate. An offer case (
 open questions, maybe a cover letter) is drafted RUNS times; a sentence is invalid when code
 refuses its citation (applai.texts.draft.checks.citation_problem), and an answer misses its form
 when a short field gets more than a short value (is_short_title), a message is too long, cites
-too many facts or does not name the company, or a letter does not name it, is not in 3
-paragraphs of 250 to 300 words, or opens or ends as the base letter does (form_mismatch): the
+too many facts or does not name the company, or a letter does not name it, is not in 3 or
+4 paragraphs of 250 to 300 words, or opens or ends as the base letter does (form_mismatch): the
 bench fails when any is. A letter is drafted with the demo candidate's base letter, as Drafting
 receives it. An offer case may give the candidate's past edits, as Drafting receives them,
 questions whose answer must then be a short title, and words its letter must leave unsaid: the

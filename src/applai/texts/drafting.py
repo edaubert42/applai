@@ -418,7 +418,7 @@ def redraft_answer(
 def redraft_short_letter(
     runner: AgentRunner, database: Engine, answer_id: int, profile: Profile
 ) -> DraftAnswer:
-    """Draft a cover letter again in 3 paragraphs of 150 to 200 words, and replace it, pending.
+    """Draft a cover letter again in 150 to 200 words, and replace it, pending.
 
     Refuses a short letter of other than LETTER_PARAGRAPHS paragraphs, or outside
     SHORT_LETTER_WORDS words, or over its field's max_chars, or with invalid citations; on any

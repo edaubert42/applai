@@ -259,11 +259,11 @@ def _words(count: int, paragraphs: int = 3) -> list[list[dict[str, Any]]]:
 
 @pytest.mark.parametrize(
     ("body", "problem"),
-    [(_words(270, 2), "2 paragraphs, not 3"), (_words(270, 4), "4 paragraphs, not 3"),
+    [(_words(270, 2), "2 paragraphs, not 3 to 4"), (_words(270, 5), "5 paragraphs, not 3 to 4"),
      (_words(224), "224 words, not 225 to 300"), (_words(301), "301 words, not 225 to 300")],
-    ids=["2-paragraphs", "4-paragraphs", "224-words", "301-words"],
+    ids=["2-paragraphs", "5-paragraphs", "224-words", "301-words"],
 )  # fmt: skip
-def test_a_letter_not_in_3_paragraphs_of_250_to_300_words_or_10_percent_under_is_refused(
+def test_a_letter_not_in_3_or_4_paragraphs_of_250_to_300_words_or_10_percent_under_is_refused(
     engine: Engine, profile: Profile, body: list[list[dict[str, Any]]], problem: str
 ):
     application_id = _application(engine, [LETTER_FIELD])
@@ -285,6 +285,23 @@ def test_a_letter_not_in_3_paragraphs_of_250_to_300_words_or_10_percent_under_is
     draft_application(runner, engine, application_id, profile)
     assert _get(engine, application_id).state == "drafted"
     assert [a.application_id for a in _answers(engine)] == [application_id]
+
+
+def test_drafting_is_asked_for_a_letter_in_4_paragraphs_and_all_4_are_stored(
+    engine: Engine, profile: Profile
+):
+    application_id = _application(engine, [LETTER_FIELD])
+    body = _result({"answers": {}, "formal": False, "cover_letter": _words(270, 4)})
+    judged = _result({"verdicts": [{"supported": True, "reason": None}] * 4})
+    backend = FakeBackend([body, judged])
+
+    draft_application(AgentRunner(backend), engine, application_id, profile)
+
+    [letter] = _answers(engine)
+    assert [s["paragraph"] for s in letter.sentences] == [0, 1, 2, 3]
+    assert len(letter.text.split("\n\n")) == 6  # with the greeting and the sign-off
+    prompt = " ".join(backend.specs[0].system_prompt.split())
+    assert "the letter's body as 4 paragraphs" in prompt and "3 paragraphs when" in prompt
 
 
 BASE_LETTER = "Madame, Monsieur,\n\nLe suivi des prêts me passionne depuis longtemps.\n"
