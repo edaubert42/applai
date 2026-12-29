@@ -18,13 +18,14 @@ application: the Applications dashboard reads it.
 
 AgentRunner.ended() ends every run on an application and starts none meanwhile: the candidate
 takes it over (applai.apply.copilot_take_over). A run it ended fails, whatever it answers late.
+A stage that runs agents after code of its own declares itself with stage(), to be waited for.
 """
 
 import threading
 import time
 from collections import deque
 from collections.abc import Callable, Generator, Iterable
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
@@ -188,6 +189,7 @@ class AgentRunner:
         self._running: dict[tuple[str, int], int] = {}
         self._runs: list[_Run] = []  # those of applications, to end them
         self._ending: list[int] = []  # the applications ended() holds, once per block
+        self._staged: list[int] = []  # the applications a stage() goes on for, once each
         self._guard = threading.Lock()
 
     def running(self) -> dict[int, str]:
@@ -234,10 +236,34 @@ class AgentRunner:
         with self._guard:
             return sum(1 for name, at in self._locked if name == agent and on in (None, at))
 
+    def stage(
+        self, name: str, application_id: int, refused: Callable[[str], None]
+    ) -> AbstractContextManager[None]:
+        """Declare a stage on the application from this call to the end of its block: ended()
+        waits for it. While ended() holds the application, none begins: refused is handed why,
+        to keep it, and AgentError (STOPPED) is raised."""
+        with self._guard:
+            begins = application_id not in self._ending
+            if begins:
+                self._staged.append(application_id)
+        if not begins:
+            error = AgentError(name, FailureKind.STOPPED)
+            refused(str(error))
+            raise error
+        return self._declared(application_id)
+
+    @contextmanager
+    def _declared(self, application_id: int) -> Generator[None]:
+        try:
+            yield
+        finally:
+            with self._guard:
+                self._staged.remove(application_id)
+
     @contextmanager
     def ended(self, application_id: int, within_s: float) -> Generator[None]:
-        """End every run on the application, then the block, once no run nor stage that holds a
-        lock on it goes on; none starts until the block ends. Raises StillRunning after
+        """End every run on the application, then the block, once no run, lock nor stage() on it
+        goes on; none starts until the block ends. Raises StillRunning after
         within_s: a run told to end still fails (STOPPED) when it is over."""
         with self._guard:
             self._ending.append(application_id)
@@ -261,6 +287,7 @@ class AgentRunner:
                 run.ended = True
             busy = any(at == application_id for _, at in self._running)
             busy = busy or any(at == on for _, at in self._locked)
+            busy = busy or application_id in self._staged
         if isinstance(self.backend, StoppableBackend):
             for run in runs:
                 self.backend.stop(run.spec)

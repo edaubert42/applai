@@ -173,6 +173,23 @@ def plan_fill(
     runner: AgentRunner, database: Engine, data_dir: Path, application_id: int, profile: Profile,
     clock: Clock = local_now,
 ) -> list[FillAction]:  # fmt: skip
+    """_plan, as a stage a takeover waits for: none begins while one is under way."""
+
+    def keep(why: str) -> None:
+        record_failure(database, application_id, why)
+
+    with runner.stage("filling", application_id, keep):
+        return _plan(runner, database, data_dir, application_id, profile, clock)
+
+
+def _plan(
+    runner: AgentRunner,
+    database: Engine,
+    data_dir: Path,
+    application_id: int,
+    profile: Profile,
+    clock: Clock,
+) -> list[FillAction]:
     """Plan an answers_checked application's fill, write its letter's PDF, store the plan.
 
     Any failure is raised and kept as its fill_error. No session is held while the agent runs.
@@ -299,6 +316,7 @@ def _last_move(session: Session, application_id: int) -> int | None:
 def record_failure(database: Engine, application_id: int, error: str) -> None:
     """Keep why Filling failed on an application still answers_checked, and drop its plan."""
     with Session(database) as session, session.begin():
+        hold_write_lock(session)
         _keep_failure(session, application_id, error)
 
 

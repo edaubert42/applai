@@ -436,6 +436,15 @@ test("in a copilot tab an agent works in: Take over above the answers, refused w
   expect(tab.view.textContent).not.toContain("Clic droit"); // code writes no answer there
 });
 
+test("a send not confirmed, then a fill again in the copilot tab: Take over while the agent works, beside « Je l'ai envoyée »", async () => {
+  const tab = agentTab({ entry: AT_WORK, status: { ...TAKEN, send_unconfirmed: true }, review: { state: "filled" }, lock: { ...SET, working: true } });
+  await opened(tab);
+  expect([line(tab), tab.buttons(UNLOCK).length, tab.buttons("Je l'ai envoyée").length]).toEqual(["Envoi bloqué : applAI travaille dans cet onglet.", 1, 1]);
+  tab.pick(UNLOCK);
+  await drawn();
+  expect(tab.taken).toHaveLength(1);
+});
+
 test("an agent that starts, then ends by itself in the open panel's tab: Take over comes, then goes", async () => {
   const tab = agentTab({ entry: { ...AT_WORK, working: undefined }, status: { ...TAKEN, state: "answers_checked" }, review: { state: "answers_checked" } });
   await opened(tab);

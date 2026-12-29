@@ -46,10 +46,13 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
-from applai.agents import AgentResult, AgentSpec
+from applai.agents import AgentError, AgentResult, AgentSpec
 from applai.apply import copilot, copilot_take_over
 from applai.control import supervisor
+from applai.form import code_fields, filling
 from applai.models import AgentRun, Application, Label, Offer
+from applai.pipeline import review
+from applai.profile import load_profile
 
 OLD_TAB = 55  # another tab, of a fill or a read before
 FILLED = {"filled_fields": [{"field": 0, "value": "Jeanne Dupont"}], "fill_count": 1}
@@ -357,3 +360,60 @@ def test_a_new_click_once_the_tab_taken_over_closed_starts_what_was_ended(
         assert (app.copilot_taken_over_at, app.copilot_tab_id) == (None, COPILOT_TAB)
         ran = [spec.name for spec in backend.specs]
         assert starts in ran if starts else app.fill_plan is not None
+
+
+def test_a_takeover_while_the_fill_is_planned_waits_for_the_plan_and_starts_no_form_filler(
+    tmp_path: Path, engine: Engine, monkeypatch: pytest.MonkeyPatch
+):
+    """Planning is code alone for a while (the CV is rendered): no agent runs, yet one may."""
+    monkeypatch.setattr(copilot_take_over, "WITHIN_S", 0.3)
+    at_work, over = threading.Event(), threading.Event()
+    real = code_fields.by_code
+
+    def slow(*args: Any, **kwargs: Any) -> Any:
+        at_work.set()
+        assert over.wait(20)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr("applai.form.filling.by_code", slow)
+    backend = Chrome()
+    with fill_client(tmp_path, backend) as client:
+        aid = checked_application(engine)
+        with Session(engine) as session, session.begin():
+            session.get_one(Application, aid).read_tab = TAB
+        with ThreadPoolExecutor(1) as pool:
+            planned = pool.submit(plan_fill, client, aid)
+            try:
+                assert at_work.wait(20)
+                assert take(client, aid) == (409, copilot_take_over.STILL_WORKING)
+                assert get_application(engine, aid).copilot_taken_over_at is None
+            finally:
+                over.set()
+            planned.result(20)
+        assert take(client, aid) == (204, None)
+        taken_and_left_alone(client, engine, aid)
+        assert backend.specs == []
+
+
+@pytest.mark.parametrize(
+    ("state", "stage", "error"),
+    [("answers_checked", "filling", "fill_error"), ("filled", "review", "review_error")],
+)
+def test_a_stage_asked_while_the_runs_are_ended_does_not_begin_and_a_retry_works(
+    tmp_path: Path, engine: Engine, candidate_dir: Path, state: str, stage: str, error: str
+):
+    backend = Chrome(NO_PROBLEM, NO_PROBLEM)
+    values: dict[str, Any] = {"form_fields": [NAME, CV], "fill_plan": []}
+    values |= FILLED if state == "filled" else {}
+    with fill_client(tmp_path, backend) as client:
+        aid = add_application(engine, state=state, **values)
+        runner = cast(Any, client.app).state.watch.runner
+        run: Callable[..., object] = filling.plan_fill if stage == "filling" else review.review_form
+        args = runner, engine, candidate_dir, aid, load_profile(candidate_dir), datetime.now
+        with runner.ended(aid, 1), pytest.raises(AgentError):
+            run(*args)
+        app = get_application(engine, aid)
+        assert (app.state, getattr(app, error)) == (state, f"agent {stage} failed: stopped")
+        assert backend.specs == []
+        run(*args)
+        assert getattr(get_application(engine, aid), error) is None
