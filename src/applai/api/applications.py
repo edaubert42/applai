@@ -1,5 +1,5 @@
-"""The routes of the Applications dashboard: the board, a trace, a refusal, an interview, an
-exchange with the company."""
+"""The routes of the Applications dashboard: the board, a trace, a refusal, an interview and its
+rounds, an exchange with the company."""
 
 # The helpers the modules share keep their underscore, as in app.py before the split.
 # pyright: reportPrivateUsage=false
@@ -7,7 +7,7 @@ exchange with the company."""
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
 from sqlalchemy.orm import Session
 
-from applai import trace
+from applai import rounds, trace
 from applai.agents import locked_subject
 from applai.api.deps import _company_logos, _Session
 from applai.applications import Board, board
@@ -15,7 +15,7 @@ from applai.chrome.extension import open_tabs
 from applai.control import supervisor
 from applai.database import hold_write_lock
 from applai.form import fill_queue
-from applai.models import LOCAL_USER_ID, Application
+from applai.models import LOCAL_USER_ID, Application, InterviewRound
 from applai.models.base import utc
 from applai.orchestrator import Actor, ApplicationState, move
 from applai.texts import form_reader
@@ -39,8 +39,11 @@ def applications(session: _Session, request: Request) -> Board:
     rows = [*found.in_progress, *found.waiting, *found.sent, *found.refused, *found.dropped]
     rows += [*found.interviews, *found.exchanges, *found.archived]
     rated = glassdoor.ratings(session, LOCAL_USER_ID, [row.company for row in rows])
+    stand = rounds.standings(session, LOCAL_USER_ID, utc(request.app.state.clock()))
     for row in rows:
         row.glassdoor = rated.get(row.company)
+        if row.id in stand:
+            row.process, row.round_position, row.round_count = stand[row.id]
         # A read asked for holds its lock before its run starts: the card says so at once.
         if watch and row.id is not None and row.running is None:
             on = locked_subject(application_id=row.id)
@@ -58,12 +61,25 @@ def application_trace(application_id: int, request: Request) -> trace.Applicatio
         raise HTTPException(404, "no such application") from None
 
 
-def _locked(session: Session, application_id: int) -> Application:
-    """The candidate's application, read under the write lock; 404 when unknown."""
-    hold_write_lock(session)
+def _known(session: Session, application_id: int) -> Application:
+    """The candidate's application; 404 when unknown."""
     application = session.get(Application, application_id)
     if application is None or application.user_id != LOCAL_USER_ID:
         raise HTTPException(404, "no such application")
+    return application
+
+
+def _locked(session: Session, application_id: int) -> Application:
+    """The candidate's application, read under the write lock; 404 when unknown."""
+    hold_write_lock(session)
+    return _known(session, application_id)
+
+
+def _locked_sent(session: Session, application_id: int) -> Application:
+    """The same, sent; 409 when it is not."""
+    application = _locked(session, application_id)
+    if application.state != ApplicationState.SENT:
+        raise HTTPException(409, f"Application {application_id} is {application.state}.")
     return application
 
 
@@ -116,12 +132,12 @@ def _date(  # noqa: PLR0913 - what _answered takes, and the fact
     moves; then Notion follows in the background."""
     column = f"{fact}_at"
     with session.begin():
-        application = _locked(session, application_id)
-        if application.state != ApplicationState.SENT:
-            raise HTTPException(409, f"Application {application_id} is {application.state}.")
+        application = _locked_sent(session, application_id)
         if (getattr(application, column) is None) == undo:
             found = f"no {fact}" if undo else f"an {fact} already"
             raise HTTPException(409, f"Application {application_id} has {found} recorded.")
+        if undo and fact == "interview" and rounds.of(session, application_id):
+            raise HTTPException(409, f"Application {application_id} has an interview round.")
         setattr(application, column, None if undo else utc(request.app.state.clock()))
     s = request.app.state
     later.add_task(notion.write_progress_in_background, s.engine, s.data_dir, application_id, fact)
@@ -139,8 +155,64 @@ def record_interview(
 def undo_interview(
     application_id: int, session: _Session, request: Request, later: BackgroundTasks
 ) -> None:
-    """Undo a recorded interview."""
+    """Undo a recorded interview; 409 while the application has a round, which it would hide."""
     _date(session, request, later, application_id, "interview", undo=True)
+
+
+@router.get("/applications/{application_id}/rounds")
+def interview_rounds(application_id: int, session: _Session) -> list[rounds.Listed]:
+    """The application's interview rounds, in order, whatever its state: a refusal keeps them."""
+    _known(session, application_id)
+    return rounds.listed(session, application_id)
+
+
+@router.post("/applications/{application_id}/rounds", status_code=204)
+def add_round(
+    application_id: int,
+    body: rounds.Written,
+    session: _Session,
+    request: Request,
+    later: BackgroundTasks,
+) -> None:
+    """Add an interview round, the last one, to a sent application. The first interview applAI
+    hears of is recorded with it, and Notion follows, as for record_interview."""
+    s = request.app.state
+    with session.begin():
+        application = _locked_sent(session, application_id)
+        first = application.interview_at is None
+        if first:
+            application.interview_at = utc(s.clock())
+        rounds.add(session, application, body)
+    if first:
+        later.add_task(
+            notion.write_progress_in_background, s.engine, s.data_dir, application_id, "interview"
+        )
+
+
+def _locked_round(session: Session, application_id: int, round_id: int) -> InterviewRound:
+    """The round of a sent application, read under the write lock; 404 when it is not one of its
+    own."""
+    _locked_sent(session, application_id)
+    round = session.get(InterviewRound, round_id)
+    if round is None or round.application_id != application_id:
+        raise HTTPException(404, "no such interview round")
+    return round
+
+
+@router.put("/applications/{application_id}/rounds/{round_id}", status_code=204)
+def change_round(
+    application_id: int, round_id: int, body: rounds.Written, session: _Session
+) -> None:
+    """Replace every value of an interview round: of two changes that overlap, the later stands."""
+    with session.begin():
+        rounds.write(_locked_round(session, application_id, round_id), body)
+
+
+@router.delete("/applications/{application_id}/rounds/{round_id}", status_code=204)
+def delete_round(application_id: int, round_id: int, session: _Session) -> None:
+    """Delete an interview round; the interview stays recorded."""
+    with session.begin():
+        session.delete(_locked_round(session, application_id, round_id))
 
 
 @router.post("/applications/{application_id}/exchange", status_code=204)
