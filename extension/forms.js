@@ -277,6 +277,51 @@ export async function readForm(root, open = true, values = false) {
   return fields;
 }
 
+// Run in the page, alone: whether it asks for a file (a CV) outside the form of its password field: an
+// application form beside a sign-in, no sign-in page (ADR 0020), though its file inputs are hidden. That
+// is a button, or a file input's label, shown, whose own words start by choosing, adding or uploading a
+// file or a CV. In doubt, false: a password in no form, a CV template, a question, an account named.
+export function asksFile(root) {
+  root ??= document;
+  const win = root.defaultView ?? globalThis;
+  // The page as the candidate sees it, as readForm's lines.
+  const slotted = (node) => (node.localName === "slot" ? node.assignedNodes() : []);
+  const inside = (node) => [...(slotted(node).length ? slotted(node) : (node.shadowRoot ?? node).childNodes)];
+  const all = (node, selector, found = []) => {
+    for (const el of inside(node).filter(({ nodeType }) => nodeType === 1)) {
+      if (el.matches(selector)) found.push(el);
+      all(el, selector, found);
+    }
+    return found;
+  };
+  const up = (node) => node.assignedSlot ?? node.parentElement ?? node.getRootNode().host ?? null;
+  const around = (node, selector) => (!node || node.matches(selector) ? node ?? null : around(up(node), selector));
+  const seen = (el) => !around(el, '[hidden], [aria-hidden="true"]') && el.checkVisibility?.({ checkOpacity: true, checkVisibilityCSS: true }) !== false;
+  const textOf = (node) => node.nodeType === 3 ? node.data : node.nodeType !== 1 || node.matches("style, script") ||
+    win.getComputedStyle(node).display === "none" ? "" : inside(node).map(textOf).join(" ");
+  const formOf = (control) => control.form ?? around(control, "form");
+
+  const passwords = all(root, 'input[type="password"]'), forms = passwords.map(formOf);
+  if (!passwords.some(seen) || passwords.some((p, i) => seen(p) && !forms[i])) return false;
+  const CV = "(c ?v|curriculum|resume)", TEMPLATE = "(?! (vitae )?(types?|vierges?|modeles?|exemples?|templates?|samples?|examples?|builder)\\b)";
+  // « Télécharger » is also to download: « un » file or the candidate's. A « résumé » is a CV in English only.
+  const MINE = "(un|votre|vos|mon|mes|ton|tes) ", FILE = `(fichiers?|files?|(c ?v|curriculum)${TEMPLATE})\\b`;
+  const VERB = "(choisi(r|s|ssez)|selectionne[rz]?|ajoute[rz]?|joindre|joignez|televerse[rz]?|importe[rz]?|depose[rz]?|charge[rz]?) ";
+  const FR = new RegExp(`^(${CV} )?(${VERB}(${MINE}|(le|les|des) )?|telecharge[rz]? ${MINE})(nouveau |autre )?${FILE}`);
+  const EN = new RegExp(`^(${CV} )?(choose|select|add|upload|attach|import) ((an?|the|your|my) )?(new |another )?(${FILE}|resume${TEMPLATE}\\b)`);
+  const DOUBT = /\b(connect\w*|connexion|compte|account|login|(sign|log)(ed|ged|ing|ging)? in|plus tard|later)\b/;
+  const fold = (text) => text.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z]+/g, " ").trim();
+  const asks = (el) => {
+    const text = [el.tagName === "INPUT" ? el.value : textOf(el), el.getAttribute("aria-label") ?? ""].find(fold) ?? "";
+    return [FR, EN].some((says) => says.test(fold(text))) && !DOUBT.test(fold(text)) && !text.includes("?");
+  };
+  return all(root, 'button, input[type="button"], [role="button"], label').some((el) => {
+    const input = el.localName === "label" ? el.control : el;
+    return input && (input === el || input.type === "file") && !input.matches(':disabled, [aria-disabled="true"]') &&
+      ![formOf(input), formOf(el)].some((form) => form && forms.includes(form)) && seen(el) && asks(el);
+  });
+}
+
 // A page's HTML as its scripts drew it: Google draws its jobs with JavaScript, so a fetch of its
 // page never shows them (background.js reads Google's pages in a tab with this).
 export function readHtml(root = document) {

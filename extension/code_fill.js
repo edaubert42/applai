@@ -24,7 +24,7 @@ import { frontsAsked, inTurn, offerTab, opened, openIn, showFronts, showTab } fr
 import { groupTab, loaded, sleep } from "./background/tabs.js";
 import { lastLocks, lockedTabs, lockEntry, onLockHosts, syncLocks } from "./background/send_lock.js";
 import { fillFields } from "./fill.js";
-import { readForm } from "./forms.js";
+import { asksFile, readForm } from "./forms.js";
 
 const WAIT_MS = 2000; // while applAI drafts or plans
 const LOADING = 4; // reads of the same page after a click before Workday is said to refuse it
@@ -140,6 +140,7 @@ export async function codeFill(
       const google = () => browser.scripting.executeScript({ target: { tabId }, func: googleSignIn, args: [null, false] });
       const [signIn] = await google();
       const [href] = await browser.scripting.executeScript({ target: { tabId }, func: applyHref });
+      const [file] = await browser.scripting.executeScript({ target: { tabId }, func: asksFile });
       if (!Array.isArray(read?.result)) return;
       const fields = read.result.map(({ unnamed, ...field }) => field);
       const seen = JSON.stringify(fields); // a page is its fields, as applAI stores it
@@ -158,6 +159,7 @@ export async function codeFill(
       const page = { tab_id: tabId, url: tab.url, fields, send: Boolean(sends?.result), google_sign_in: Boolean(signIn?.result) };
       if (read.result.some((field) => field.unnamed)) page.unnamed = true; // applAI waits for the labels
       if (typeof href?.result === "string") page.apply_href = href.result;
+      if (file?.result === true) page.file_beside_sign_in = true; // an application form, not a sign-in page (ADR 0020)
       const posted = await send(fetch, browser, `/api/browser/code-fills/${applicationId}`, page);
       if (!posted?.ok) return; // unreachable or refused
       const { answer, actions = [], url } = await posted.json();
