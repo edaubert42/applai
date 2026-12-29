@@ -1,6 +1,7 @@
 // The extension's texts in applAI's language, which chrome.storage.local keeps (background.js).
-import en from "./locales/en.json" with { type: "json" };
-import fr from "./locales/fr.json" with { type: "json" };
+// JavaScript, not JSON: Chrome cannot start a worker that imports JSON again once it stopped it.
+import en from "./locales/en.js";
+import fr from "./locales/fr.js";
 
 export const LANGUAGE = "language"; // chrome.storage.local's key
 let messages = fr;
