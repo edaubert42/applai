@@ -20,7 +20,7 @@ const ORDER = ["created", "form_captured", "drafted", "answers_checked"]; // the
 // a sentence of its own (judge_answer:opening_reused) or its {detail}; else its own words.
 export const worded = (message) => {
   const [code, ...rest] = message.split(":"), own = lookup(`message.${message.replace(":", ".")}`);
-  return own ?? (rest.length ? lookup(`message.${code}`)?.replace("{detail}", rest.join(":")) : undefined) ?? message;
+  return own ?? (rest.length ? lookup(`message.${code}`)?.replace("{detail}", () => rest.join(":")) : undefined) ?? message;
 };
 
 const view = document.getElementById("view");

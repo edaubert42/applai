@@ -166,10 +166,10 @@ test.each(LANGUAGES)("in %s, the variants", async (language) => {
 
 test.each(LANGUAGES)("in %s, a variant's warnings read as sentences, an agent's own words as they are", async (language) => {
   const w = {
-    fr: ["la lettre commence comme une autre de vos lettres.", "la lettre ou le message ne nomme pas l'entreprise.", "phrase 2 — Fait : absent", "le contrôle de la rédaction n'a pas relu cette réponse."],
-    en: ["the letter opens like another of your letters.", "the letter or message does not name the company.", "sentence 2 — Fait : absent", "the drafting check did not read this answer."],
+    fr: ["la lettre commence comme une autre de vos lettres.", "la lettre ou le message ne nomme pas l'entreprise.", "phrase 2 — « $&, $', $$ »", "le contrôle de la rédaction n'a pas relu cette réponse."],
+    en: ["the letter opens like another of your letters.", "the letter or message does not name the company.", "sentence 2 — « $&, $', $$ »", "the drafting check did not read this answer."],
   }[language];
-  const warnings = ["judge_answer:opening_reused", "judge_answer:company_not_named", "judge_sentence:2 — Fait : absent", "not_judged", "Un chiffre : sans source."];
+  const warnings = ["judge_answer:opening_reused", "judge_answer:company_not_named", "judge_sentence:2 — « $&, $', $$ »", "not_judged", "Un chiffre : sans source."];
   const tab = await opened(language, LETTER_LABEL, { asks: [{ status: 200, body: [variant("Une autre lettre.", warnings), variant("Une lettre.")] }] });
   await click(tab, W[language].variants);
   expect(texts(tab.view, ".variants .note")).toEqual([...w, "Un chiffre : sans source."]);
