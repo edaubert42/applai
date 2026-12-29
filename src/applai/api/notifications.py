@@ -15,6 +15,7 @@ from sqlalchemy import select
 
 from applai.api.deps import _MinScore, _Session
 from applai.api.offers import look_for_form, record_decision
+from applai.apply.copilot_status import untaken
 from applai.chrome.extension import BROWSER_PREFIX, record_extension_version
 from applai.database import hold_write_lock
 from applai.models import LOCAL_USER_ID, Application, Offer
@@ -53,7 +54,11 @@ class Shown(BaseModel):
 
 
 class Accepted(BaseModel):
+    """The application, and its offer's page, to open at once unless copilot has a tab for it, the
+    candidate applies by hand or it ended (copilot_status.untaken)."""
+
     application_id: int
+    offer_url: str | None
 
 
 @router.get("")
@@ -103,15 +108,17 @@ def accept(
                 raise HTTPException(404, "offer_unknown")
             known = session.scalar(select(Application).where(Application.offer_id == offer_id))
             if known is not None:
-                return Accepted(application_id=known.id)
+                page = offer.url if untaken(known) else None
+                return Accepted(application_id=known.id, offer_url=page)
             if (why := refusal(offer)) is not None:
                 raise HTTPException(409, why)
             interested = DecisionRequest(decision=Decision.INTERESTED)
             _, application_id = record_decision(session, offer_id, interested, min_score, s)
+            offer_url = offer.url
     except QuotaFull:
         raise HTTPException(409, "company_full") from None
     except QuotaError as error:
         raise HTTPException(500, str(error)) from None
     assert application_id is not None  # accepting an offer creates its application
     look_for_form(application_id, s, later)
-    return Accepted(application_id=application_id)
+    return Accepted(application_id=application_id, offer_url=offer_url)
