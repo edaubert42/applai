@@ -3,8 +3,10 @@
 // capture phase on window, before the site's own handlers, every submit event, and every click,
 // press or Enter on a control whose own label holds a send word.
 // It is on at once, while the tab's lock is unknown, and goes off only when the service worker
-// answers that the tab is not locked (background.js); a page that never gets an answer stays
-// locked. Run again by the service worker on a tab it locks, it asks again; unlockPage turns it
+// answers that the tab is not locked (background.js). A worker that crashed never answers: past
+// ANSWER_MS, or when Chrome cannot reach it, the locks it stored decide (ADR 0025): with no tab an agent
+// may be in, sends pass; else, or unread, the page stays locked. A late answer still decides.
+// Run again by the service worker on a tab it locks, it asks again; unlockPage turns it
 // off when final validation lifts the lock. Two exceptions, both open the form and never send: on
 // LinkedIn, a control in no form whose only send words are « Postuler » or « Apply » opens Easy
 // Apply's dialog; a plain link (a[href], no role) in no form, to another page, on the hosts the
@@ -25,20 +27,37 @@
       if (url) import(url).then((mod) => { lock.readForm = mod.readForm ?? null; }, () => {});
     } catch { /* forms.js unavailable */ }
   };
+  const ANSWER_MS = 2_000; // Chrome starts a stopped worker in less
+  // Any lock kept may be this tab's, which only the worker can tell: one lifted, or the candidate's, aside.
+  const unanswered = (asked) => {
+    try {
+      chrome.storage.local.get("send-locks").then((kept) => { // LOCKS_KEY (background/send_lock.js)
+        const theirs = Object.values(kept["send-locks"] ?? {}).every((entry) => entry?.lifted || entry?.reads);
+        if (theirs && lock.asks === asked && lock.state === "unknown") lock.state = "free";
+      }).catch(() => {}); // unreadable: it stays locked
+    } catch { /* the extension was reloaded: it stays locked */ }
+  };
   const ask = () => {
     const asked = ++lock.asks;
+    const silent = () => {
+      if (lock.asks !== asked) return;
+      lock.state = "unknown";
+      unanswered(asked);
+    };
     if (lock.state === "free") lock.state = "unknown";
     lock.hosts = []; // until answered: no link passes, no sign-in submits
     lock.copilot = false;
     try {
       chrome.runtime.sendMessage({ type: "applai-lock" }).then((answer) => {
         if (lock.asks !== asked) return;
+        if (typeof answer?.locked !== "boolean") return silent(); // another page of the extension's took the question
         lock.state = answer?.locked === false ? "free" : answer?.reads ? "reads" : "locked";
         lock.hosts = Array.isArray(answer?.hosts) ? answer.hosts.filter((host) => typeof host === "string") : [];
         lock.copilot = answer?.copilot === true;
         if (lock.state === "reads") loadForms();
         if (lock.late && lock.state !== "locked") window.dispatchEvent(new Event(LIFTED));
-      }, () => { if (lock.asks === asked) lock.state = "locked"; });
+      }, silent);
+      setTimeout(unanswered, ANSWER_MS, asked);
     } catch { if (lock.asks === asked) lock.state = "locked"; }
   };
   if (lock.installed) { ask(); return; }
