@@ -137,9 +137,12 @@ def read_company(runner: AgentRunner, database: Engine, application_id: int) -> 
         offer_id, offer_url, spec = offer.id, offer.url, company_spec(offer)
     try:
         result = runner.run_on_web(  # left running: a stop during the page reads interrupts it
-            spec, database=database, offer_id=offer_id, application_id=application_id,
+            spec,
+            database=database,
+            offer_id=offer_id,
+            application_id=application_id,
             succeeded=RUNNING,
-        )  # fmt: skip
+        )
     except Exception:  # in the trace, whatever it is: it never fails Drafting
         return
     kept, dropped = list[dict[str, str]](), list[str]()
