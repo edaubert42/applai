@@ -62,7 +62,7 @@ def test_capture_screen_and_html_write_1280px_pngs_and_fail_safely(
     page, broken = tmp_path / "page.html", tmp_path / "broken.html"
     page.write_text(
         "<!doctype html><html><body style='margin:0;height:1600px'>"
-        "<nav><button>Candidatures</button></nav><h2>En cours · 1</h2></body></html>",
+        "<nav><button>Candidatures</button></nav><button>À finaliser 1</button></body></html>",
         encoding="utf-8",
     )
     broken.write_text("<!doctype html><html><body>broken</body></html>", encoding="utf-8")
@@ -177,9 +177,12 @@ def test_the_sent_screen_is_listed_and_opens_the_first_voir_l_envoi(tmp_path: Pa
     )
     page.write_text(
         "<!doctype html><html><body><nav><button>Candidatures</button></nav>"
-        "<h2>En cours · 1</h2>"
+        "<button>À finaliser 1</button>"
+        # The sent applications are on screen once their toggle is chosen.
+        '<button onclick="document.getElementById(\'rows\').hidden=false">Envoyées 2</button>'
+        "<div id=rows hidden>"
         f'<button onclick="{show.format("Contenu de l&rsquo;envoi")}">Voir l&rsquo;envoi</button>'
-        f'<button onclick="{show.format("Autre")}">Voir l&rsquo;envoi</button></body></html>',
+        f'<button onclick="{show.format("Autre")}">Voir l&rsquo;envoi</button></div></body></html>',
         encoding="utf-8",
     )
     out = tmp_path / "sent.png"
@@ -193,6 +196,25 @@ def test_the_sent_screen_is_listed_and_opens_the_first_voir_l_envoi(tmp_path: Pa
     with pytest.raises(screenshot.ScreenshotError, match="sent"):
         screenshot.capture_screen("sent", none, base=broken.as_uri(), timeout_ms=500)
     assert not none.exists()
+
+
+def test_the_trace_screen_opens_the_applications_tab_then_the_first_trace(tmp_path: Path):
+    page = tmp_path / "page.html"
+    page.write_text(
+        # The app opens on Offers: the board is on screen once its tab is chosen.
+        "<!doctype html><html><body><nav>"
+        "<button onclick=\"document.getElementById('board').hidden=false\">Candidatures</button>"
+        "</nav><div id=board hidden><button>À finaliser 1</button>"
+        "<details><summary aria-label='Plus d’actions'>⋯</summary>"
+        '<button onclick="document.body.insertAdjacentHTML(\'beforeend\','
+        " '<p data-testid=trace-total>0 $</p>')\">Trace</button></details></div></body></html>",
+        encoding="utf-8",
+    )
+    out = tmp_path / "trace.png"
+
+    screenshot.capture_screen("trace", out, base=page.as_uri(), timeout_ms=2000)
+
+    assert _png_size(out.read_bytes())[0] == 1280
 
 
 def test_the_generate_screen_is_listed_and_waits_for_the_generer_un_cv_heading(tmp_path: Path):

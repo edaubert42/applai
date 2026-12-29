@@ -7,7 +7,7 @@ import { useDemo } from "../shared/lib/demo";
 import FinalValidationScreen from "../final-validation/FinalValidationScreen";
 import SendStrip from "./SendStrip";
 import SentPanel from "../sent/SentPanel";
-import { useSettings } from "../shared/lib/settings";
+import { useSettings, useStored } from "../shared/lib/settings";
 import TraceScreen from "../trace/TraceScreen";
 
 const POLL_MS = 4000;
@@ -46,11 +46,18 @@ export default function ApplicationsScreen(loaded: Loaded) {
 /** The sent application whose panel is open; opened is counted, so opening it again loads it again. */
 type Viewing = { row: Row; opened: number };
 
-// waiting is shown in in_progress, marked your turn: one group for every unsent step.
-const SHOWN = ["in_progress", "interviews", "exchanges", "sent", "refused", "dropped", "archived"] as const;
-const FOLDED: Group[] = ["dropped", "archived"]; // the owner opens them when needed
+// The groups each toggle shows. waiting is shown in in_progress: one group for every unsent step.
+const TOGGLES = {
+  to_finalize: ["in_progress"],
+  sent: ["sent"],
+  in_process: ["interviews", "exchanges"],
+  ended: ["refused", "dropped", "archived"],
+} as const satisfies Record<string, readonly Group[]>;
+type Toggle = keyof typeof TOGGLES;
+const NAMES = Object.keys(TOGGLES) as Toggle[];
+const HEADED = [...TOGGLES.in_process, ...TOGGLES.ended]; // a toggle of several statuses names each
 
-/** Every application in seven groups, the latest change first. */
+/** The applications of the chosen toggle, the latest change first in each status. */
 function Board({
   groups,
   onLoaded,
@@ -118,6 +125,14 @@ function Board({
   const rows = (group: Group) =>
     !groups ? [] : group === "in_progress" ? [...groups.waiting, ...groups.in_progress].sort((a, b) => b.changed_at.localeCompare(a.changed_at)) : groups[group];
   const shown = (group: Group) => rows(group).filter((row) => matches(contract, row));
+  const [toggle, setToggle] = useStored<Toggle>("applai.toggle", NAMES, "to_finalize");
+  const lists = TOGGLES[toggle].map((group) => [group, shown(group)] as const).filter(([, list]) => list.length > 0);
+  const choose = (name: Toggle) => {
+    if (name === toggle) return;
+    setToggle(name);
+    setViewing(null); // the panels belong to rows that leave the screen
+    setDropping(null);
+  };
 
   return (
     <div className={`mx-auto flex items-start gap-6 ${viewing ? "max-w-350" : "max-w-215"}`}>
@@ -130,20 +145,41 @@ function Board({
         </div>
       )}
       {groups && <SendStrip groups={groups} contract={contract} />}
-      {groups &&
-        SHOWN.map((group) => (
-          <section key={group} aria-labelledby={`group-${group}`}>
-            <details open={!FOLDED.includes(group)} className="space-y-3">
-              <summary className="cursor-pointer">
-                <h2 id={`group-${group}`} className="inline text-xl font-semibold">
-                  {t(`applications.group.${group}`, { n: shown(group).length })}
-                </h2>
-              </summary>
-              {shown(group).length === 0 ? (
-                <p className="text-muted">{t("applications.none")}</p>
-              ) : (
+      {groups && (
+        <div className="space-y-3">
+          <div role="group" aria-label={t("applications.toggle.label")} className="@container">
+            <div className="grid grid-cols-2 gap-1 rounded-block bg-raised p-1 @xl:grid-cols-4 @xl:rounded-pill">
+              {NAMES.map((name) => (
+                <button
+                  key={name}
+                  type="button"
+                  aria-pressed={name === toggle}
+                  onClick={() => choose(name)}
+                  className={`flex min-h-11 cursor-pointer flex-wrap items-center justify-center gap-x-2 rounded-pill px-2 font-medium focus-visible:outline-2 focus-visible:outline-link ${
+                    name === toggle ? "blue-pill" : "text-muted hover:text-text"
+                  }`}
+                >
+                  {t(`applications.toggle.${name}`)}{" "}
+                  <span className={`rounded-pill px-2 text-sm ${name === toggle ? "bg-on-primary text-primary" : "bg-surface"}`}>
+                    {TOGGLES[name].reduce((n, group) => n + shown(group).length, 0)}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+          <section aria-label={t(`applications.toggle.${toggle}`)} className="space-y-3">
+          {lists.length === 0 && <p className="text-muted">{t("applications.none")}</p>}
+          {lists.map(([group, list]) => {
+            const heading = HEADED.find((name) => name === group);
+            return (
+              <section key={group} aria-labelledby={heading && `group-${heading}`} className="space-y-3">
+                {heading && (
+                  <h2 id={`group-${heading}`} className="px-1 text-sm font-semibold text-muted">
+                    {t(`applications.group.${heading}`, { n: list.length })}
+                  </h2>
+                )}
                 <ul className="space-y-3">
-                  {shown(group).map((row) => (
+                  {list.map((row) => (
                     <ApplicationRow
                       key={row.offer_id}
                       row={row}
@@ -164,10 +200,12 @@ function Board({
                     />
                   ))}
                 </ul>
-              )}
-            </details>
+              </section>
+            );
+          })}
           </section>
-        ))}
+        </div>
+      )}
     </div>
     {viewing && <SentPanel key={`${viewing.row.id}-${viewing.opened}`} row={viewing.row} onClose={closeView} onChanged={reload} />}
     </div>
