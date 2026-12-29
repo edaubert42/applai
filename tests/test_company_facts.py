@@ -344,6 +344,13 @@ LEVER = "https://jobs.lever.co/pivoine/0a1b2c3d-1111-4222-8333-444455556666"
         (OFFER_URL, OFFER_URL, True),
         (f"{OFFER_URL}?gh_src=ab12", f"{OFFER_URL}?utm_source=google", True),
         (f"{LEVER}/apply", LEVER, True),  # the ATS shows the ad beside its form
+        (f"{JOBS}/pivoine/42/apply", f"{JOBS}/pivoine/42", True),  # so does the employer's site
+        (f"{JOBS}/jobs/12-data/applications/new", f"{JOBS}/jobs/12-data", True),
+        (f"{JOBS}/jobs/data-engineer/apply?src=x", f"{JOBS}/jobs/data-engineer/", True),
+        (f"{JOBS}/jobs/42", f"{JOBS}/jobs/42/apply", True),
+        (f"{JOBS}/jobs/apply", f"{JOBS}/jobs", False),  # one form for every job
+        (f"{JOBS}/careers/jobs/apply", f"{JOBS}/careers/jobs", False),
+        (f"{JOBS}/jobs/42/apply", f"{JOBS}/jobs/43", False),
         (OFFER_URL, f"{JOBS}/pivoine/2", False),
         (OFFER_URL, f"{SITE}/clients", False),
         (None, OFFER_URL, False),  # not known yet: nothing tells the page is the ad

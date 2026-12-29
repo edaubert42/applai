@@ -52,6 +52,12 @@ _SIGN_IN = re.compile(  # a whole host label or path segment, never a word of an
 # Parameters that say where a click came from. Not « ref », which may be the offer's reference.
 _SOURCES = {"gh_src", "lever-source", "lever-origin", "source", "src", "referrer"}
 _ID_LAST = re.compile(r"\d[^/]*/?$")  # a path whose last segment holds a digit
+_LIST = r"(?:jobs?|careers?|positions?|vacanc(?:y|ies)|offers?|offres?|emplois?|annonces?)"
+_FORM = re.compile(  # a form's path under its job's, whose name holds a digit or follows a list's
+    rf"(/[^/]*\d[^/]*|/{_LIST}/(?!{_LIST}/)[^/]+)"
+    r"/(?:apply|application|applications/new|postuler|candidature)/*$",
+    re.I,
+)
 # fold drops these where it makes a space of their ASCII form: a page's and a quote's may differ.
 _PLAIN = str.maketrans(
     {"\N{RIGHT SINGLE QUOTATION MARK}": "'", "\N{EN DASH}": "-", "\N{EM DASH}": "-"}
@@ -196,11 +202,11 @@ def _offers_own(url: str, offer_url: str) -> bool:
 
 
 def _parts(url: str) -> SplitResult:
-    """The parts of url, its path encoded one way, an ATS's form being its offer's page."""
+    """The parts of url, its path encoded one way, a form under a job's page being that page."""
     parts = urlsplit(url)
     if address := ats_offer(url):
         parts = urlsplit(address[0])._replace(query=parts.query)
-    return parts._replace(path=urllib.parse.quote(unquote(parts.path)))
+    return parts._replace(path=urllib.parse.quote(_FORM.sub(r"\1", unquote(parts.path))))
 
 
 def _page(url: str, own: list[str]) -> str:
