@@ -62,11 +62,13 @@ test.each(LANGUAGES)("in %s, each answer to an attach", async (language) => {
         ["file_not_served", "Pas joint : fichier indisponible."], ["not_held", "La page n'a pas pris le fichier : choisis l'emplacement de nouveau."],
         [null, "applAI ne répond pas : rien n'a été joint."]],
       pick: "Choisis un emplacement", noSlot: "Aucun emplacement de fichier dans la page",
+      hidden: "Ce site cache sa case : ouvre l'aperçu, enregistre le PDF, puis choisis-le avec le bouton du site.", preview: "Aperçu",
       alone: "Pas joint : cette case prend le CV et la lettre, « Joindre ici » n'y laisserait que l'un des deux. Relance le remplissage dans applAI : il y met les deux." },
     en: { attach: "Attach here", replies: [["attached", "Attached."], ["refused", "Not now: applAI is filling this tab, or it is no longer the application's."],
         ["file_not_served", "Not attached: file unavailable."], ["not_held", "The page did not take the file: pick the slot again."],
         [null, "applAI is not answering: nothing was attached."]],
       pick: "Pick a slot", noSlot: "No file slot on the page",
+      hidden: "This site hides its slot: open the preview, save the PDF, then pick it with the site's button.", preview: "Preview",
       alone: "Not attached: this box takes the CV and the letter, “Attach here” would leave only one of the two there. Resume the application in applAI: it puts both." },
   }[language];
   const said = async (tab: Tab) => {
@@ -82,6 +84,8 @@ test.each(LANGUAGES)("in %s, each answer to an attach", async (language) => {
   }
   expect(await said(await opened(language, { html: FILE_PAGE("A", "B") }))).toBe(w.pick);
   expect(await said(await opened(language, { html: PAGE, status: { ...STATUS, state: "reviewed" } }))).toBe(w.noSlot);
+  const byHand = await opened(language, { html: '<form><div><input type="file" hidden><button type="button">Parcourir…</button></div></form>' });
+  expect([await said(byHand), texts(byHand.view, ".file .note.actions button")]).toEqual([w.hidden, [w.preview]]);
   const one = (state: string) => opened(language, { html: FILE_PAGE("CV"), status: { ...STATUS, ...together, state } });
   expect(await said(await one("filled"))).toBe(w.alone);
   expect(await said(await one("answers_checked"))).toBe(w.replies[1]?.[1]); // the agent has the tab
