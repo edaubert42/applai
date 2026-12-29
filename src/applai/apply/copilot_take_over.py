@@ -12,7 +12,7 @@ forgotten: a send has nothing to be compared with. The errors of the runs ended 
 form has no URL is none of them), a Review ended is REVIEW_STOPPED, and fast apply ends
 (TAKEN_OVER). It sends nothing and authorizes nothing (ADR 0003).
 
-A refusal answers 409 with a French sentence and writes nothing (_refusal), no run ended. A run
+A refusal answers 409 with a code and writes nothing (_refusal), no run ended. A run
 that is not over WITHIN_S later is one too: nothing is freed, and the next post goes on from there.
 No agent starts on the application meanwhile, and the write goes under the database's write lock:
 a takeover or a final validation wins, never both. The same post again changes nothing. No agent
@@ -50,18 +50,15 @@ from applai.orchestrator import Actor, ApplicationState, move
 router = APIRouter(prefix=BROWSER_PREFIX, dependencies=[Depends(record_extension_version)])
 
 WITHIN_S = 10.0  # how long the runs have to end
-SENT = "Cette candidature est déjà envoyée."
-REFUSED = "L'entreprise a déjà refusé cette candidature."
-DROPPED = "Cette candidature est abandonnée."
-VALIDATED = "Cette candidature est déjà validée : son envoi se suit dans applAI."
-ELSEWHERE = "Cette candidature se finit dans un autre onglet : continue là-bas."
-STILL_WORKING = "L'agent ne s'est pas encore arrêté : l'onglet reste bloqué. Réessaie."
-TAB_LOST = (
-    "applAI n'a plus l'onglet de ce formulaire, fermé ou déverrouillé : « Reprendre la"
-    " candidature » dans applAI le remplit à nouveau."
-)
-TAB_GONE = "applAI n'a plus l'onglet de ce formulaire : suis la candidature dans applAI."
-OTHER_TAB = "applAI a ce formulaire dans un autre onglet : reprends la main dans celui-là."
+SENT = "refused_sent"  # the codes the extension words (extension/locales)
+REFUSED = "refused_by_company"
+DROPPED = "refused_dropped"
+VALIDATED = "refused_validated"
+ELSEWHERE = "refused_elsewhere"
+STILL_WORKING = "refused_still_working"
+TAB_LOST = "refused_tab_lost"
+TAB_GONE = "refused_tab_gone"
+OTHER_TAB = "refused_other_tab"
 
 
 @router.post("/copilot/{application_id}/take-over", status_code=204)

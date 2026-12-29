@@ -60,9 +60,9 @@ from applai.watch.details import PageError, describe_offer
 from applai.watch.match.offer import same_offer
 from applai.watch.page.content import Details, read_page
 
-NO_OFFER = "Ouvre la page d'une offre : applAI ne trouve ni offre ni entreprise dans celle-ci."
-UNREADABLE = "applAI n'a pas pu lire l'offre dans la page."
-TAB_CLOSED = "L'onglet de l'offre est fermé : rouvre l'offre et clique sur « Remplir avec applAI »."
+NO_OFFER = "refused_no_offer"  # the codes the extension words (extension/locales)
+UNREADABLE = "refused_unreadable"
+TAB_CLOSED = "refused_tab_closed"  # the web app words it too (frontend/src/locales)
 TAKEN = "Candidature reprise en main dans son onglet : aucun agent d'applAI n'y travaille."
 UNFILLED = (
     ApplicationState.CREATED,
@@ -70,8 +70,9 @@ UNFILLED = (
     ApplicationState.DRAFTED,
     ApplicationState.ANSWERS_CHECKED,
 )
-LANGUAGE_CHOSEN = "La candidature est déjà lancée {} : la langue ne change pas en cours de route."
-LANGUAGES = {"fr": "en français", "en": "en anglais"}  # as « Pas de CV en anglais » says it
+LANGUAGE_CHOSEN = {"fr": "refused_language_chosen:fr", "en": "refused_language_chosen:en"}
+NO_CV = {"fr": "refused_no_cv:fr", "en": "refused_no_cv:en"}
+DROPPED_ON = "refused_dropped_on"  # then ":" and the day
 # Held by a click from its read of the known offers to its commit (applai.api.apply): two clicks on
 # one new offer, at one URL or at two, would each create it.
 CLICKS = threading.Lock()
@@ -144,7 +145,7 @@ class Duplicate(Exception):
 
 
 class Refused(Exception):
-    """A click that starts nothing, with its French reason; status is the HTTP answer's."""
+    """A click that starts nothing, with its reason; status is the HTTP answer's."""
 
     def __init__(self, status: int, reason: str) -> None:
         self.status = status
@@ -198,7 +199,7 @@ def start(
     except ProfileError:  # Drafting records it on the application, as without copilot
         languages = ["fr", "en"]
     if click.language not in languages:
-        raise Refused(422, f"Pas de CV {LANGUAGES[click.language]} dans le profil.")
+        raise Refused(422, NO_CV[click.language])
     if application is None:
         if offer is None:
             offer = _new_offer(session, user_id, click, data_dir, http)
@@ -214,7 +215,7 @@ def start(
         offer = session.get_one(Offer, application.offer_id)
         kept = offer_language(offer.title, offer.description, ("fr", "en"))  # as drafting's
     if not created and kept not in (None, click.language):
-        raise Refused(409, LANGUAGE_CHOSEN.format(LANGUAGES[kept]))
+        raise Refused(409, LANGUAGE_CHOSEN[kept])
     if application.copilot_taken_over_at is not None:
         _start_again(application)
     application.copilot_at, application.copilot_tab_id = now, click.tab_id
@@ -352,7 +353,7 @@ def _taken(
             raise Duplicate(known, None)
     application = applications.get(offer.id) if offer else None
     if application is not None and application.state == ApplicationState.DROPPED:
-        raise Refused(409, f"Candidature abandonnée le {_dropped_on(session, application)}.")
+        raise Refused(409, f"{DROPPED_ON}:{_dropped_on(session, application)}")
     if application is not None and application.by_hand_at is not None:
         raise Refused(409, BY_HAND)  # the candidate applies to it themselves (applai.apply.by_hand)
     return application
@@ -385,11 +386,11 @@ def _describe(
 
 
 def _dropped_on(session: Session, application: Application) -> str:
-    """The day the application was dropped, as a French date."""
+    """The day the application was dropped, as an ISO date."""
     dropped = session.scalar(
         select(func.max(StateChange.changed_at)).where(
             StateChange.application_id == application.id,
             StateChange.to_state == ApplicationState.DROPPED,
         )
     )
-    return (dropped or application.updated_at).strftime("%d/%m/%Y")
+    return (dropped or application.updated_at).strftime("%Y-%m-%d")
