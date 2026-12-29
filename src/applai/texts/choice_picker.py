@@ -149,19 +149,27 @@ def pick_schema(field: dict[str, Any], sources: list[str]) -> dict[str, Any]:
                                    "rests_on": {"type": "null"}})]}  # fmt: skip
 
 
-def kept_answers(session: Session, user_id: int) -> dict[str, ChoiceAnswer]:
+def kept_answers(session: Session, user_id: int) -> dict[str, list[ChoiceAnswer]]:
     """The answers kept from Review by their folded label, folded here: the column may hold what
-    an earlier fold wrote. Of two rows with one folded label, the later wins."""
+    an earlier fold wrote, two rows then for one question."""
     mine = select(ChoiceAnswer).where(ChoiceAnswer.user_id == user_id).order_by(ChoiceAnswer.id)
-    return {fold(row.label): row for row in session.scalars(mine)}
+    kept: dict[str, list[ChoiceAnswer]] = {}
+    for row in session.scalars(mine):
+        kept.setdefault(fold(row.label), []).append(row)
+    return kept
 
 
 def base_answers(session: Session, user_id: int, labels: list[str]) -> dict[str, list[str]]:
     """The answers given in Review kept for these labels (applai.form.choice_answers), by the
-    label as answered."""
+    label as answered. None for a question whose rows disagree: which is the latest is not
+    recorded, so Review asks it again."""
     kept = kept_answers(session, user_id)
-    found = (kept.get(fold(label)) for label in labels)
-    return {answer.label: answer.options for answer in found if answer}
+    found: dict[str, list[str]] = {}
+    for label in labels:
+        rows = kept.get(fold(label), [])
+        if rows and all(row.options == rows[0].options for row in rows):
+            found[rows[-1].label] = rows[0].options
+    return found
 
 
 def offer_known(offer: Offer, targets: Targets) -> dict[str, str]:

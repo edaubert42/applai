@@ -70,11 +70,11 @@ def answer(
     app.send_authorized_at = None  # the page still shows the old value (ADR 0003)
     app.fill_choices = [entry if i == at else c for i, c in enumerate(choices)]
     folded = fold(label)
-    kept = kept_answers(session, user_id).get(folded)
-    if kept is None:
+    kept = kept_answers(session, user_id).get(folded, [])
+    if not kept:
         session.add(ChoiceAnswer(user_id=user_id, label=label, folded=folded, options=options))
-    else:
-        kept.label, kept.options = label, options
+    for row in kept:
+        row.label, row.options = label, options
 
 
 def held(
