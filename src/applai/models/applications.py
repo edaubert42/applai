@@ -36,6 +36,10 @@ class Application(Base):
     rewrite_state: Mapped[dict[str, Any] | None] = mapped_column(JSON)
     # Variants of answers drafted on request (applai.texts.variants), by answer id, until picked.
     answer_variants: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    # The company facts (texts.draft.company), each {text, quote, url}, and when they were read:
+    # none is « not read yet », an empty list « nothing found ». Kept until the application goes.
+    company_facts: Mapped[list[dict[str, str]] | None] = mapped_column(JSON)
+    company_facts_at: Mapped[datetime | None]
     # Filling (form.filling): the actions planned, then what the extension reports it entered.
     fill_plan: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON)
     # The fields the plan and filled_fields index: form_fields with the add-another blocks the

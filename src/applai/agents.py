@@ -5,9 +5,11 @@ field it does not know, and no backend gives an agent a tool (applai.backends.cl
 --tools "" and --strict-mcp-config with no --mcp-config). Giving agents tools from applAI's own
 MCP server will be a change to this module, never something a spec can ask for.
 
-The one exception, under ADR 0011: AgentRunner.run_in_chrome(spec, settings) runs an agent
-with Claude in Chrome's tools alone, held to its one tab by the hook its settings file runs
-(applai.chrome.settings). It is traced as run_agent is.
+Two exceptions, each a method of its own, traced as run_agent is. Under ADR 0011,
+AgentRunner.run_in_chrome(spec, settings) runs an agent with Claude in Chrome's tools alone, held
+to its one tab by the hook its settings file runs (applai.chrome.settings). Under ADR 0026,
+AgentRunner.run_on_web(spec) runs one with WebSearch and WebFetch alone: the company_reader
+(applai.texts.draft.company).
 
 The same agent never runs twice at once on one offer or application: a run locks it with
 AgentRunner.lock() and the lock is released when the run ends, however it ends. Locks
@@ -23,6 +25,7 @@ from collections import deque
 from collections.abc import Callable, Generator, Iterable
 from contextlib import contextmanager
 from enum import StrEnum
+from functools import partial
 from pathlib import Path
 from typing import Annotated, Any, Literal, Protocol, runtime_checkable
 
@@ -149,6 +152,11 @@ class ChromeBackend(Protocol):
     ) -> AgentResult: ...
 
 
+@runtime_checkable
+class WebBackend(Protocol):
+    def run_on_web(self, spec: AgentSpec) -> AgentResult: ...
+
+
 class AgentRunner:
     """Runs agents on one backend, at most max_parallel_agents at once across threads."""
 
@@ -245,6 +253,22 @@ class AgentRunner:
                 raise AgentError(spec.name, FailureKind.NO_CHROME)
             return self.backend.run_in_chrome(spec, settings, cwd)
 
+        return self._traced(spec, call, database, offer_id, application_id)
+
+    @property
+    def reaches_web(self) -> bool:
+        """Whether the backend runs an agent on the web: the demo's never does (ADR 0007)."""
+        return isinstance(self.backend, WebBackend)
+
+    def run_on_web(
+        self, spec: AgentSpec, *, database: Engine, offer_id: int, application_id: int
+    ) -> AgentResult:
+        """Run the agent with WebSearch and WebFetch alone (ADR 0026), recorded as run_agent
+        records it, on a backend that reaches the web."""
+        backend = self.backend
+        if not isinstance(backend, WebBackend):
+            raise TypeError(f"the backend runs no agent on the web: {spec.name}")
+        call = partial(backend.run_on_web, spec)
         return self._traced(spec, call, database, offer_id, application_id)
 
     def _traced(
