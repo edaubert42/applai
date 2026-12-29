@@ -74,7 +74,9 @@ def test_the_draft_shows_each_answer_with_its_sentences_facts_and_status(
     assert (first["id"], first["label"], first["text"], first["status"]) == (
         why, WHY, SIX_YEARS, "pending",
     )  # fmt: skip
-    assert first["sentences"] == [{"text": SIX_YEARS, "facts": [{"id": "F1", "text": F1, "url": None}]}]
+    assert first["sentences"] == [
+        {"text": SIX_YEARS, "facts": [{"id": "F1", "text": F1, "url": None}]}
+    ]
     assert first["edited_text"] is None
     assert client.get("/api/applications/999/draft").status_code == 404
 
@@ -188,7 +190,7 @@ def test_rejecting_an_answer_drafts_only_it_again_with_the_reason(
     assert (answer.status, answer.text, answer.sentences) == (
         "pending", REDRAFTED, [{"text": REDRAFTED, "facts": ["F3"]}],
     )  # fmt: skip
-    assert rejected.json()["sentences"][0]["facts"] == [{"id": "F3", "text": F3}]
+    assert rejected.json()["sentences"][0]["facts"] == [{"id": "F3", "text": F3, "url": None}]
     sibling = _answer(engine, why)
     assert (sibling.status, sibling.text) == ("accepted", SIX_YEARS)
 

@@ -150,11 +150,13 @@ def redraft_passage(
         fields, index, kind = application.form_fields or [], answer.field_index, answer.kind
         before, old = (answer.text, answer.edited_text, answer.status), answer.sentences
         shown = answer.edited_text or answer.text
-        rules, edits, openings, company = (
+        rules, edits, opens = (
             prompt_writing_rules(session, application.user_id),
             prompt_edits(session, application.user_id),
-            prompt_openings(session, application.id, kind == COVER_LETTER),
-            prompt_company_facts(session, application.id, kind == COVER_LETTER),
+            (  # what a letter's opening is written from
+                prompt_openings(session, application.id, kind == COVER_LETTER),
+                prompt_company_facts(session, application.id, kind == COVER_LETTER),
+            ),
         )
         lang, ids = application.copilot_language, (offer.id, application.id)
     # each passage's start, text, new sentences and new words
@@ -167,19 +169,7 @@ def redraft_passage(
         if asked.instruction:
             rejected["instruction"] = asked.instruction
         spec = drafting_spec(
-            sent,
-            fields,
-            [index],
-            None,
-            profile,
-            rejected,
-            None,
-            rules,
-            edits,
-            lang,
-            None,
-            openings,
-            company,
+            sent, fields, [index], None, profile, rejected, None, rules, edits, lang, None, *opens
         )
         spec = spec.model_copy(update={"system_prompt": spec.system_prompt + PASSAGE_PROMPT})
         try:

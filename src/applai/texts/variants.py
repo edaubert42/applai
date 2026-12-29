@@ -166,24 +166,14 @@ def _drafted(
         lang, formal = application.copilot_language, answer.formal
         by_hand = application.by_hand_at is not None  # as a rewrite's
         written = prompt_written(session, application.id, index) if by_hand else None
-        openings = prompt_openings(session, application.id, kind == COVER_LETTER)
-        company = prompt_company_facts(session, application.id, kind == COVER_LETTER)
+        opens = (  # what a letter's opening is written from
+            prompt_openings(session, application.id, kind == COVER_LETTER),
+            prompt_company_facts(session, application.id, kind == COVER_LETTER),
+        )
     letter, ids = kind == COVER_LETTER, (offer.id, on.application_id)
     questions, at = ([], index) if letter else ([index], None)
     spec = drafting_spec(
-        sent,
-        fields,
-        questions,
-        at,
-        profile,
-        None,
-        None,
-        rules,
-        edits,
-        lang,
-        written,
-        openings,
-        company,
+        sent, fields, questions, at, profile, None, None, rules, edits, lang, written, *opens
     )
     spec = _spec(spec, letter, asked)
     result = runner.run_agent(spec, database=database, offer_id=ids[0], application_id=ids[1])
