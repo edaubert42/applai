@@ -431,8 +431,9 @@ def _capture(session: Session, app: Application, read: PageRead) -> bool:
     found none, or once code followed its step (applai.apply.code_step). False, nothing stored,
     when the form is another application's, which this one is dropped for."""
     app.form_url = read.url if app.copilot_step_at else app.form_url or read.url
-    if not go_on(session, app, app.form_url):
-        return False
+    for url in (app.form_url, read.url):  # the tab may show another address than the stored one
+        if not go_on(session, app, url):
+            return False
     app.form_fields = [field.model_dump(exclude_none=True) for field in read.fields]
     app.form_url_error = app.form_agent_error = app.form_agent_reason = None
     app.code_fill_reports = dict()  # marks the form code read

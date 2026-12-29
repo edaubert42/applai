@@ -141,6 +141,7 @@ _JOB_PARAMS = {name for noun in _JOB_NOUNS for name in (noun, f"{noun}id", f"id{
 _JOB_UUID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 # A number that is neither a year nor short (a step, a department), or an ATS's code: R0012345.
 _JOB_NUMBER = re.compile(r"(?!(?:19|20)\d\d$)\d{3,}|[a-z]{1,4}\d{5,}")
+_SHORT_ID = re.compile(r"(?!(?:19|20)\d\d$)\d+")  # a whole parameter's value
 _COMPANY_PART = re.compile(  # what follows names the company, whatever number it holds
     r"/(?:compan(?:y|ies)|entreprises?|societes?|clients?|agenc(?:y|ies|es?)|groupes?)/[^/]+"
 )
@@ -178,8 +179,9 @@ def _job_page(url: str) -> tuple[object, ...] | None:
 
 def _names_a_job(url: str, offers: tuple[Offer, Offer]) -> bool:
     """Whether url names one job, not a page a site shares between several (/apply): an ATS offer's
-    address, an identifier in its path, a job's parameter, or one part of its path with two words
-    of both offers' titles. Company, contract and place words name none; unsure, it does not."""
+    address, an identifier in its path or in a job's parameter, or one part of its path or that
+    parameter with two words of both offers' titles. Company, contract and place words name none;
+    unsure, it does not."""
     if ats_offer(url.replace("/apply/applyManually", "/apply")):
         return True
     parts = urlsplit(url)
@@ -193,9 +195,12 @@ def _names_a_job(url: str, offers: tuple[Offer, Offer]) -> bool:
         return True
     for name, value in parse_qsl(parts.query):
         name, words = re.sub(r"[^a-z]", "", name.lower()), _words(value) - others
-        if name in _JOB_PARAMS and (
-            any(map(_JOB_NUMBER.fullmatch, words)) if name in _REFS else words
-        ):
+        if name not in _JOB_PARAMS:
+            continue
+        if _JOB_UUID.search(value.lower()) or any(map(_JOB_NUMBER.fullmatch, words)):
+            return True
+        # a ref may be the visitor's site; else a short id (job=12) or the title, never one word
+        if name not in _REFS and (_SHORT_ID.fullmatch(value) or len(title & words) > 1):
             return True
     return False
 

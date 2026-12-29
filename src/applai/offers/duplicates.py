@@ -84,8 +84,8 @@ def go_on(session: Session, application: Application, url: str | None) -> bool:
         kept = other if dropped is application else application
         dropped.duplicate_of_id = kept.id
         move(session, dropped, ApplicationState.DROPPED, Actor.FORM_CAPTURE)
+        application.form_url, application.form_url_error = url, None  # a rescue compares it
         if dropped is application:
-            application.form_url, application.form_url_error = url, None  # a rescue compares it
             return False
     return True
 

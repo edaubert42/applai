@@ -196,6 +196,10 @@ WORKDAY = "https://northwind.wd3.myworkdayjobs.com/fr-FR/Careers/job/Lyon/Data_R
         (f"{SITE}/apply?ref=linkedin", f"{SITE}/apply?ref=linkedin", False),
         (f"{SITE}/apply?ref=linkedin-2026", f"{SITE}/apply?ref=linkedin-2026", False),
         (f"{SITE}/apply?id=northwind", f"{SITE}/apply?id=northwind", False),
+        (f"{SITE}/apply?job=stage", f"{SITE}/apply?job=stage", False),
+        (f"{SITE}/apply?job=stage-6-mois", f"{SITE}/apply?job=stage-6-mois", False),
+        (f"{SITE}/apply?job=2026", f"{SITE}/apply?job=2026", False),
+        (f"{SITE}/apply?job=data-engineer", f"{SITE}/apply?job=data-engineer", True),
         (f"{SITE}/2026/12/step-2/apply", f"{SITE}/2026/12/step-2/apply", False),
         (f"{SITE}/northwind/apply", f"{SITE}/northwind/apply", False),
         (f"{SITE}/entreprise/4512/apply", f"{SITE}/entreprise/4512/apply", False),
@@ -309,6 +313,41 @@ def test_a_duplicate_is_rescued_only_once_the_kept_one_is_dropped_then_its_form_
     )
     assert agent_names(backend)[0] == "form_reader"
     assert (reversed_.status_code, _states(engine, kept)) == (409, ["dropped"])
+
+
+def test_a_tab_showing_another_form_than_the_one_stored_is_checked_too(
+    tmp_path: Path, engine: Engine
+):
+    kept, backend = _known(engine), Chrome()
+
+    with _client(tmp_path, backend) as client:
+        aid = accept_offer(client, engine, url=LINKEDIN)
+        assert _give_page(client, aid, BOARD) == 204
+        assert post_tab(client, aid).status_code == 202
+        answer = post_form(client, aid, url=JOB).json()["answer"]  # the site redirected there
+        row = _row(client, aid)
+
+    assert (answer, row["duplicate_of"]["id"], row["form_url"]) == ("done", kept, JOB)
+    assert (agent_names(backend), get_application(engine, aid).form_fields) == ([], None)
+
+
+@pytest.mark.parametrize("fields", [FIELDS, NO_FORM])
+def test_the_application_kept_stores_the_form_so_the_older_one_stays_dropped(
+    tmp_path: Path, engine: Engine, fields: Any
+):
+    older = _known(engine, "created", url=BOARD, form_url=JOB)
+
+    with _client(tmp_path) as client:
+        aid = accept_offer(client, engine, url=LINKEDIN)
+        path = f"/api/browser/apply-links/{aid}"  # no link: the tab opened on it shows the form
+        client.post(path, json={"html": ""}, headers=EXTENSION)
+        assert post_tab(client, aid).status_code == 202
+        post_form(client, aid, fields, url=JOB)
+        rescued = _rescue(client, older)
+
+    assert rescued.status_code == 409
+    assert rescued.json()["detail"]["duplicate"]["application_id"] == aid
+    assert get_application(engine, aid).form_url == JOB
 
 
 @pytest.mark.parametrize("copilot", [False, True])
