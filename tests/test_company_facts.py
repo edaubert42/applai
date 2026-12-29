@@ -367,7 +367,7 @@ LEVER = "https://jobs.lever.co/pivoine/0a1b2c3d-1111-4222-8333-444455556666"
         (f"{JOBS}/careers/internship/apply", f"{JOBS}/careers/internship", True),  # one job's name
         (f"{JOBS}/offres/stage/postuler", f"{JOBS}/offres/stage", True),
         (f"{JOBS}/offres/stage-recrutement/postuler", f"{JOBS}/offres/stage-recrutement", True),
-        (f"{JOBS}/jobs/recruitment-intern/apply", f"{JOBS}/jobs/recruitment-intern", True),
+        (f"{JOBS}/jobs/recruitment-internship/apply", f"{JOBS}/jobs/recruitment-internship", True),
         (f"{JOBS}/offres-de-stage/data/postuler", f"{JOBS}/offres-de-stage/data", True),
         (f"{JOBS}/offres-de-stage-2026/postuler", f"{JOBS}/offres-de-stage-2026", False),
         (f"{JOBS}/careers/internships/apply", f"{JOBS}/careers/internships", False),
