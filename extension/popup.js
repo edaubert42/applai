@@ -16,10 +16,11 @@ const photoName = (id) => lookup(`photo.${id}`) ?? id;
 const STEPS = ["read", "draft", "fill", "ready"]; // status.failed names one of the first three
 const TAB_CLOSED = "fill_lock_failed"; // the fill's error once the form's tab is gone
 const ORDER = ["created", "form_captured", "drafted", "answers_checked"]; // then filled and what follows
-// A code of Review's code, as the app words it (frontend/src/locales, message.*); else its own words.
-const worded = (message) => {
-  const [code, page] = message.split(":");
-  return code === "unread_field" && page ? t("message.unread_field", { detail: page }) : lookup(`message.${message}`) ?? message;
+// A code applAI recorded, as the app words it (frontend/src/locales, message.*), what follows its ":" being
+// a sentence of its own (judge_answer:opening_reused) or its {detail}; else its own words.
+export const worded = (message) => {
+  const [code, ...rest] = message.split(":"), own = lookup(`message.${message.replace(":", ".")}`);
+  return own ?? (rest.length ? lookup(`message.${code}`)?.replace("{detail}", rest.join(":")) : undefined) ?? message;
 };
 
 const view = document.getElementById("view");

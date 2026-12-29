@@ -122,6 +122,18 @@ describe("the Correct screen", () => {
     expect(notes("Disponibilité ?")).toEqual([]);
   });
 
+  it.each([
+    ["fr", "À vérifier : la lettre commence comme une autre de vos lettres."],
+    ["en", "To check: the letter opens like another of your letters."],
+  ] as const)("says in %s that a letter opens like another, and still lets the candidate accept it", async (language, said) => {
+    const letter = { ...second, warnings: ["judge_answer:opening_reused"] };
+    const { words } = await openCorrect({}, language, aDraft([letter]));
+
+    const shown = answerNamed("Lettre de motivation");
+    expect(shown.getByRole("note").textContent).toBe(said);
+    expect((shown.getByRole("button", { name: words["correct.accept"] }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
   it.each(["fr", "en"] as const)("marks an answer copied from a base answer, with no fact, editable, in %s", async (language) => {
     const salary = anAnswer({
       label: "Prétentions salariales",

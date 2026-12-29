@@ -139,7 +139,7 @@ Everything applAI knows about the candidate: identity, base answers, base letter
 _Avoid_: Account, CV, resume
 
 **Base letter** (« Lettre de base »):
-The candidate's own cover letter in one language, `letter/cover_letter_<lang>.md` in the data directory, that Drafting follows; it is not a fact.
+The candidate's own cover letter in one language, `letter/cover_letter_<lang>.md` in the data directory, that gives Drafting its tone and what the middle paragraph tells, never the opening nor the ending; it is not a fact.
 
 **Experience**:
 One job, internship or project in the candidate's past, detailed enough to answer questions about it.

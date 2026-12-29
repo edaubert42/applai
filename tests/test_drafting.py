@@ -232,8 +232,8 @@ def test_an_answer_citing_a_fact_it_may_not_use_is_refused_and_nothing_is_stored
         assert session.scalars(select(AgentRun.outcome)).one() != "ok"
 
 
-# Long enough for the letter's body to have 200 to 250 words (applai.texts.drafting.LETTER_WORDS).
-PIPELINE = "J'ai réduit le pipeline de nuit à 40 minutes" + " en continu" * 90
+# Long enough for the letter's body to have 250 to 300 words (draft.answer.LETTER_WORDS).
+PIPELINE = "J'ai réduit le pipeline de nuit à 40 minutes" + " en continu" * 115
 PARAGRAPHS = [  # the body of a letter in 3 paragraphs, each sentence citing a validated fact
     [{"text": "Le suivi des prêts de Pivoine Analytics m'intéresse.", "facts": ["F1"]}],
     [{"text": SENTENCE, "facts": ["F3"]}, {"text": f"{PIPELINE} (#F2).", "facts": ["F2"]}],
@@ -259,17 +259,17 @@ def _words(count: int, paragraphs: int = 3) -> list[list[dict[str, Any]]]:
 
 @pytest.mark.parametrize(
     ("body", "problem"),
-    [(_words(220, 2), "2 paragraphs, not 3"), (_words(220, 4), "4 paragraphs, not 3"),
-     (_words(179), "179 words, not 180 to 275"), (_words(276), "276 words, not 180 to 275")],
-    ids=["2-paragraphs", "4-paragraphs", "179-words", "276-words"],
+    [(_words(270, 2), "2 paragraphs, not 3"), (_words(270, 4), "4 paragraphs, not 3"),
+     (_words(224), "224 words, not 225 to 300"), (_words(301), "301 words, not 225 to 300")],
+    ids=["2-paragraphs", "4-paragraphs", "224-words", "301-words"],
 )  # fmt: skip
-def test_a_letter_not_in_3_paragraphs_of_200_to_250_words_give_or_take_10_percent_is_refused(
+def test_a_letter_not_in_3_paragraphs_of_250_to_300_words_or_10_percent_under_is_refused(
     engine: Engine, profile: Profile, body: list[list[dict[str, Any]]], problem: str
 ):
     application_id = _application(engine, [LETTER_FIELD])
     runner = AgentRunner(FakeBackend([
         _result({"answers": {}, "formal": False, "cover_letter": body}),
-        _result({"answers": {}, "formal": False, "cover_letter": _words(256)}), SUPPORTED_3,
+        _result({"answers": {}, "formal": False, "cover_letter": _words(225)}), SUPPORTED_3,
     ]))  # fmt: skip
 
     with pytest.raises(DraftingError, match=problem):
@@ -281,7 +281,7 @@ def test_a_letter_not_in_3_paragraphs_of_200_to_250_words_give_or_take_10_percen
     )  # fmt: skip
     with Session(engine) as session:
         assert session.scalars(select(AgentRun.outcome)).one() == "letter_structure"
-    # A retry drafts it once, with a letter of 256 words: over 250, within the 10 % margin.
+    # A retry drafts it once, with a letter of 225 words: under 250, within the 10 % margin.
     draft_application(runner, engine, application_id, profile)
     assert _get(engine, application_id).state == "drafted"
     assert [a.application_id for a in _answers(engine)] == [application_id]
@@ -299,7 +299,7 @@ def _base_letter_input(directory: Path, engine: Engine, letter: str | None) -> d
         (directory / "letter").mkdir()
         (directory / "letter" / "cover_letter_fr.md").write_text(letter, encoding="utf-8")
     backend = FakeBackend(
-        [_result({"answers": {}, "formal": False, "cover_letter": _words(220)}), SUPPORTED_3]
+        [_result({"answers": {}, "formal": False, "cover_letter": _words(270)}), SUPPORTED_3]
     )
     draft_application(AgentRunner(backend), engine, _application(engine, [LETTER_FIELD]),
                       load_profile(directory))  # fmt: skip
@@ -313,6 +313,7 @@ def test_the_base_letter_of_the_letters_language_is_sent_as_base_letter_and_none
     unchanged = _base_letter_input(tmp_path / "without", engine, None)
 
     assert sent.pop("base_letter") == BASE_LETTER.strip()
+    assert unchanged.pop("openings") == [_words(270)[0][0]["text"]]  # the first run's letter's
     assert sent == unchanged and "base_letter" not in unchanged
     # Only the letter's language: an English one is not sent with a French letter.
     english = tmp_path / "english"
@@ -322,7 +323,7 @@ def test_the_base_letter_of_the_letters_language_is_sent_as_base_letter_and_none
     write_profile_without_cv_sources(english)
     assert load_profile(english).base_letters.en == BASE_LETTER.strip()
     backend = FakeBackend(
-        [_result({"answers": {}, "formal": False, "cover_letter": _words(220)}), SUPPORTED_3]
+        [_result({"answers": {}, "formal": False, "cover_letter": _words(270)}), SUPPORTED_3]
     )
     draft_application(AgentRunner(backend), engine, _application(engine, [LETTER_FIELD]),
                       load_profile(english))  # fmt: skip
@@ -337,7 +338,7 @@ def test_a_sentence_taken_from_the_base_letter_with_no_valid_fact_is_refused(
     write_profile_without_cv_sources(tmp_path)
     (tmp_path / "letter").mkdir()
     (tmp_path / "letter" / "cover_letter_fr.md").write_text(BASE_LETTER, encoding="utf-8")
-    body = _words(220)
+    body = _words(270)
     body[0].insert(0, {"text": "Le suivi des prêts me passionne depuis longtemps.",
                        "facts": facts})  # fmt: skip
     application_id = _application(engine, [LETTER_FIELD])
@@ -379,9 +380,9 @@ def test_a_letter_is_stored_in_paragraphs_between_a_greeting_and_a_sign_off_in_t
     assert _get(engine, application_id).state == "drafted"
 
 
-def test_a_letter_of_250_words_the_most_allowed_is_stored(engine: Engine, profile: Profile):
+def test_a_letter_of_300_words_the_most_allowed_is_stored(engine: Engine, profile: Profile):
     application_id = _application(engine, [LETTER_FIELD])
-    drafted = _result({"answers": {}, "formal": False, "cover_letter": _words(250)})
+    drafted = _result({"answers": {}, "formal": False, "cover_letter": _words(300)})
     runner = AgentRunner(FakeBackend([drafted, SUPPORTED_3]))
 
     draft_application(runner, engine, application_id, profile)
@@ -389,7 +390,7 @@ def test_a_letter_of_250_words_the_most_allowed_is_stored(engine: Engine, profil
     assert _get(engine, application_id).state == "drafted"
 
 
-def test_a_rejected_letter_is_drafted_again_in_paragraphs_and_refused_over_275_words(
+def test_a_rejected_letter_is_drafted_again_in_paragraphs_and_refused_over_300_words(
     engine: Engine, profile: Profile
 ):
     application_id = _application(engine, [LETTER_FIELD])
@@ -399,11 +400,11 @@ def test_a_rejected_letter_is_drafted_again_in_paragraphs_and_refused_over_275_w
     with Session(engine) as session, session.begin():
         session.get_one(DraftAnswer, letter.id).status = "rejected"
     runner = AgentRunner(FakeBackend([
-        _result({"answers": {}, "formal": False, "cover_letter": _words(276)}),
+        _result({"answers": {}, "formal": False, "cover_letter": _words(301)}),
         _result({"answers": {}, "formal": False, "cover_letter": PARAGRAPHS[::-1]}), LETTER_JUDGED,
     ]))  # fmt: skip
 
-    with pytest.raises(DraftingError, match="276 words"):
+    with pytest.raises(DraftingError, match="301 words"):
         redraft_answer(runner, engine, letter.id, "Plus court.", profile)
     redraft_answer(runner, engine, letter.id, "Commence par la prévision.", profile)
 

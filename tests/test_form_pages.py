@@ -224,7 +224,7 @@ def test_a_later_pages_message_takes_the_letter_when_an_earlier_page_only_had_a_
     message = "Message au recruteur"
     fields = [*THREE_PAGES[:4], *_paged([_field("Autres documents", "file")], 2),
               *_paged([_field(message, "textarea")], 3)]  # fmt: skip
-    words = " ".join(["Le suivi des prêts de Pivoine Analytics m'intéresse."] * 9)  # 216 words
+    words = " ".join(["Le suivi des prêts de Pivoine Analytics m'intéresse."] * 11)  # 264 words
     paragraph = [{"text": words, "facts": ["F1"]}]
     output: dict[str, Any] = {"answers": {}, "formal": False, "cover_letter": [paragraph] * 3}
     drafted = AgentResult(output=output, usage=Usage(model="claude-opus-5-5"))

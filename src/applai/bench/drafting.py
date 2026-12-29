@@ -4,11 +4,12 @@ bench/drafting/ holds two kinds of case, for the demo candidate. An offer case (
 open questions, maybe a cover letter) is drafted RUNS times; a sentence is invalid when code
 refuses its citation (applai.texts.draft.checks.citation_problem), and an answer misses its form
 when a short field gets more than a short value (is_short_title), a message is too long, cites
-too many facts or does not name the company, or a letter does not name it or is not in 3
-paragraphs of 200 to 250 words (form_mismatch): the bench fails when any is. A letter is
-drafted with the demo candidate's base letter, as Drafting receives it. An offer case may give
-the candidate's past edits, as Drafting receives them, and questions whose answer must then be
-a short title: the bench fails when one is not. A judge case lists sentences citing facts, each
+too many facts or does not name the company, or a letter does not name it, is not in 3
+paragraphs of 250 to 300 words, or opens or ends as the base letter does (form_mismatch): the
+bench fails when any is. A letter is drafted with the demo candidate's base letter, as Drafting
+receives it. An offer case may give the candidate's past edits, as Drafting receives them,
+questions whose answer must then be a short title, and words its letter must leave unsaid: the
+bench fails when one is not. A judge case lists sentences citing facts, each
 labeled supported or unsupported by a human; the judge reads each case RUNS times, as it reads
 one application, and the bench fails when Cohen's kappa between its verdicts and the labels is
 under KAPPA_THRESHOLD. A failed Drafting run (its schema refuses an uncited sentence) fails the
@@ -25,7 +26,7 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError,
 from applai.agents import AgentError, AgentRunner, Backend
 from applai.bench.triage import DEMO_DIR, BenchError
 from applai.profile import Profile, load_profile
-from applai.text import names_company
+from applai.text import fold, has_words, names_company
 from applai.texts.draft.agent import DRAFTING_MODEL, drafting_spec
 from applai.texts.draft.answer import (
     COVER_LETTER,
@@ -38,6 +39,7 @@ from applai.texts.draft.answer import (
 from applai.texts.draft.checks import citation_problem
 from applai.texts.draft.fields import drafted_fields, is_message
 from applai.texts.draft.judge import JUDGE_MODEL, judge_spec
+from applai.texts.draft.opening import letter_sentences
 
 RUNS = 3
 KAPPA_THRESHOLD = 0.6
@@ -74,6 +76,7 @@ class OfferCase(_Case):
     cover_letter: bool = False
     edits: list[Edit] = []
     short_titles: list[_Text] = []  # questions whose answer must be a short title
+    unsaid: list[_Text] = []  # words its cover letter must not say
     trap: _Text | None = None
 
     @property
@@ -87,6 +90,8 @@ class OfferCase(_Case):
             raise ValueError("an offer case needs questions or a cover letter")
         if not set(self.short_titles) <= set(self.labels):
             raise ValueError("a short title is expected only for a question of the case")
+        if self.unsaid and not self.cover_letter:
+            raise ValueError("words are unsaid only in a cover letter")
         return self
 
 
@@ -150,6 +155,7 @@ class _Totals:
     judge_cost: float = 0.0
     titles: int = 0  # answers expected as a short title
     short: int = 0  # of those, the ones that are
+    said: int = 0  # letters that say a word their case wants unsaid
 
     @property
     def invalid_rate(self) -> float | None:
@@ -210,11 +216,13 @@ def form_mismatch(
 
     A short value is as short as a title (is_short_title); a message, with its greeting and
     closing line, has at most MESSAGE_WORDS words citing at most MESSAGE_FACTS facts, and names
-    the company; so does a letter, whose body has the structure Drafting checks (letter_problem).
+    the company; so does a letter, whose body has the structure Drafting checks (letter_problem)
+    and neither opens nor ends with the base letter's sentence.
     """
     text, company = answer_text(kind, field, sentences, offer, profile), offer["company"] or ""
     if kind == COVER_LETTER:
-        return letter_problem(sentences) is not None or not names_company(text, company)
+        formed = letter_problem(sentences) is None and names_company(text, company)
+        return not formed or _keeps_base_ends(rendered(sentences), profile)
     if field["type"] == "text":
         return not is_short_title(text)
     if is_message(field):
@@ -222,6 +230,13 @@ def form_mismatch(
         return (len(text.split()) > MESSAGE_WORDS or len(facts) > MESSAGE_FACTS
                 or not names_company(text, company))  # fmt: skip
     return None
+
+
+def _keeps_base_ends(body: str, profile: Profile) -> bool:
+    """Whether a letter's first or last sentence is a base letter's, folded."""
+    bases = filter(None, (profile.base_letters.fr, profile.base_letters.en))
+    ends = [(fold(s[0]), fold(s[-1])) for s in map(letter_sentences, (body, *bases)) if s]
+    return any(ends[0][0] == first or ends[0][1] == last for first, last in ends[1:])
 
 
 def _draft(runner: AgentRunner, case: OfferCase, profile: Profile, totals: _Totals) -> None:
@@ -251,7 +266,9 @@ def _draft(runner: AgentRunner, case: OfferCase, profile: Profile, totals: _Tota
         for i in questions if isinstance(answers[str(i)], list)
     ]  # fmt: skip
     if letter is not None:  # every paragraph's sentences
-        drafted.append((COVER_LETTER, fields[letter], paragraphed(result.output["cover_letter"])))
+        body = paragraphed(result.output["cover_letter"])
+        drafted.append((COVER_LETTER, fields[letter], body))
+        totals.said += any(has_words(rendered(body), word) for word in case.unsaid)
     sentences = [s for _, _, answer in drafted for s in answer]
     totals.sentences += len(sentences)
     totals.invalid += sum(citation_problem([s], profile) is not None for s in sentences)
@@ -286,6 +303,8 @@ def _failures(totals: _Totals) -> list[str]:
         failures.append(f"the judge's kappa is under {KAPPA_THRESHOLD}")
     if totals.short < totals.titles:
         failures.append("an answer expected as a short title is a sentence")
+    if totals.said:
+        failures.append(f"{totals.said} letters say a word their case wants unsaid")
     return failures
 
 
@@ -303,6 +322,7 @@ def _summary(totals: _Totals) -> list[str]:
         f" threshold {KAPPA_THRESHOLD}",
         f"- Short titles: {totals.short} of {totals.titles} answers expected as a short title,"
         " threshold all",
+        f"- Unsaid words: {totals.said} letters say one, threshold 0",
         f"- Cost: ${cost:.4f} in all, Drafting ${totals.drafting_cost:.4f}, judge"
         f" ${totals.judge_cost:.4f}",
         f"- Runs: {totals.drafting_runs} Drafting ({DRAFTING_MODEL}), {totals.judge_runs} judge"
