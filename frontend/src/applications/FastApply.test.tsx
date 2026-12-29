@@ -132,6 +132,7 @@ describe("a fast-apply application's card", () => {
   ])("hides the cancel once %s", async (_, overrides) => {
     const row = aRow({ fast_apply_at: "2026-12-03T09:30:00Z", ...overrides });
     fakeApi({ ...reviewRoutes(), ...applicationsRoutes(row.state === "sent" ? { sent: [row] } : { waiting: [row] }) });
+    if (row.state === "sent") localStorage.setItem("applai.toggle", "sent");
     render(<App />);
     fireEvent.click(screen.getByRole("button", { name: fr["nav.applications"] }));
     const card = within(await screen.findByRole("listitem"));
@@ -202,6 +203,7 @@ describe("a sent fast-apply application", () => {
       "GET /api/applications/1/review": sent("2026-12-03T09:30:00Z"),
       "GET /api/applications/2/review": { ...sent(null), application_id: 2, title: "Agent de transit" },
     });
+    localStorage.setItem("applai.toggle", "sent");
     render(<App />);
     fireEvent.click(screen.getByRole("button", { name: fr["nav.applications"] }));
     const open = async (index: number) =>
@@ -225,6 +227,7 @@ describe("a sent fast-apply application", () => {
       ...applicationsRoutes({ sent: [aRow({ state: "sent", ...taken })] }),
       "GET /api/applications/1/review": aFormReview({ application_id: 1, state: "sent", send_read_error: "send_not_read", ...taken }),
     });
+    localStorage.setItem("applai.toggle", "sent");
     render(<App />);
     fireEvent.click(screen.getByRole("button", { name: fr["nav.applications"] }));
     fireEvent.click(await screen.findByRole("button", { name: fr["validation.open_sent"] }));

@@ -66,14 +66,9 @@ _PARTS = re.compile(r"\s-|-\s|[\N{EN DASH}\N{EM DASH}()\[\]|:/,]")
 _STG_TITLE = re.compile(r"^\s*STG\s*[-\N{EN DASH}]\s", re.IGNORECASE)
 
 
-def _folded(text: str) -> str:
-    """fold drops a curly apostrophe, and would read « d'alternance » as one word."""
-    return fold(text.replace("\N{RIGHT SINGLE QUOTATION MARK}", " "))
-
-
 def _named_in(text: str, words: Mapping[str, str]) -> list[str]:
     """The contracts a text names, each once, in the order of words."""
-    folded = f" {' | '.join(map(_folded, _PARTS.split(text)))} "
+    folded = f" {' | '.join(map(fold, _PARTS.split(text)))} "
     folded = _NO_CONTRACT.sub(" ", folded)
     return list(dict.fromkeys(named for word, named in words.items() if f" {word} " in folded))
 
@@ -84,7 +79,7 @@ def _described(description: str) -> list[str]:
     word for a traineeship; else a traineeship by one of _DESCRIBED's phrases.
     « stage » is no such word in an English text (« at every stage of the process »)."""
     description = _AD_END.split(description, maxsplit=1)[0]
-    folded = _NO_CONTRACT.sub(" ", _folded(description))
+    folded = _NO_CONTRACT.sub(" ", fold(description))
     phrased = [contract for contract, phrase in _DESCRIBED.items() if phrase.search(folded)]
     if _LINKEDIN_TRAINEE.search(description):
         if "internship" not in phrased and _LABELLED_APPRENTICE.search(folded):

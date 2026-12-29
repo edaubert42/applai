@@ -11,9 +11,6 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const fill = (template: string, values: Record<string, string | number>) =>
-  template.replace(/\{(\w+)\}/g, (_, name: string) => String(values[name]));
-
 const groups = {
   in_progress: [aRow({ id: 3, offer_id: 3, title: "Assistant douane", state: "filled" })],
   waiting: [
@@ -48,6 +45,7 @@ describe("the Applications dashboard", () => {
   it("shows the board last read at once when its tab is opened again, then what changed since", async () => {
     let answer: (board: unknown) => void = () => {};
     let board: unknown = applicationsRoutes(groups)["GET /api/applications"];
+    localStorage.setItem("applai.toggle", "sent");
     await openScreen({ ...applicationsRoutes(groups), "GET /api/applications": () => board });
     fireEvent.click(screen.getByRole("button", { name: fr["nav.insights"] }));
     board = new Promise((resolve) => (answer = resolve));
@@ -64,14 +62,11 @@ describe("the Applications dashboard", () => {
   it.each([
     ["fr", fr],
     ["en", en],
-  ] as const)("lists the four groups with their rows, in %s", async (language, words) => {
+  ] as const)("shows each row of To finalize with its content, in %s", async (language, words) => {
     await openScreen(undefined, language);
 
-    for (const [group, count] of [["in_progress", 3], ["sent", 1], ["dropped", 0], ["archived", 0]] as const) {
-      expect(screen.getByRole("region", { name: fill(words[`applications.group.${group}`], { n: count }) })).toBeTruthy();
-    }
     expect(screen.queryByText(/^(En attente de vous|Waiting for you)/)).toBeNull();
-    const rows = groupNamed(fill(words["applications.group.in_progress"], { n: 3 })).getAllByRole("listitem");
+    const rows = groupNamed(words["applications.toggle.to_finalize"]).getAllByRole("listitem");
     expect(rows).toHaveLength(3);
     // the next-step label already says it is the owner's turn: no second mark
     expect(screen.queryByText(words["applications.your_turn"])).toBeNull();
@@ -86,7 +81,6 @@ describe("the Applications dashboard", () => {
       "https://jobs.example.org/brindille-logistique/chef-de-quai",
     );
     expect(within(rows[1] as HTMLElement).getByText(words["applications.state.form_checked"])).toBeTruthy();
-    expect(groupNamed(fill(words["applications.group.dropped"], { n: 0 })).getByText(words["applications.none"])).toBeTruthy();
   });
 
   it("lists in progress the latest change first, your turn or not", async () => {
@@ -95,7 +89,7 @@ describe("the Applications dashboard", () => {
       in_progress: [aRow({ id: 3, offer_id: 3, title: "Assistant douane", state: "filled", changed_at: "2026-11-22T10:00:00Z" })],
     }));
 
-    const rows = groupNamed(fill(fr["applications.group.in_progress"], { n: 3 })).getAllByRole("heading", { level: 3 });
+    const rows = groupNamed(fr["applications.toggle.to_finalize"]).getAllByRole("heading", { level: 3 });
     expect(rows.map((row) => row.textContent)).toEqual(["Assistant douane", "Chef de quai", "Analyste logistique"]);
   });
 
@@ -104,7 +98,7 @@ describe("the Applications dashboard", () => {
     ["en", en],
   ] as const)("shows the current step's action on the row and the other actions in a closed menu, in %s", async (language, words) => {
     await openScreen(undefined, language);
-    const waiting = groupNamed(fill(words["applications.group.in_progress"], { n: 3 }));
+    const waiting = groupNamed(words["applications.toggle.to_finalize"]);
     const [drafted, checked] = waiting.getAllByRole("listitem").map((row) => within(row as HTMLElement));
     const inMenu = (element: HTMLElement) => element.closest("li details");
 
@@ -125,7 +119,7 @@ describe("the Applications dashboard", () => {
   it("keeps the API's order inside a group", async () => {
     await openScreen();
 
-    const titles = groupNamed(fill(fr["applications.group.in_progress"], { n: 3 }))
+    const titles = groupNamed(fr["applications.toggle.to_finalize"])
       .getAllByRole("heading", { level: 3 })
       .map((heading) => heading.textContent);
 
@@ -139,23 +133,11 @@ describe("the Applications dashboard", () => {
     const blocked = aRow({ state: "drafted", cause: { code: "questions_missing", count: 2 } });
     await openScreen(applicationsRoutes({ waiting: [blocked], in_progress: groups.in_progress }), language);
 
-    const [mine, agents] = groupNamed(fill(words["applications.group.in_progress"], { n: 2 }))
+    const [mine, agents] = groupNamed(words["applications.toggle.to_finalize"])
       .getAllByRole("listitem")
       .map((row) => within(row as HTMLElement));
     expect(mine!.getByText(words["applications.your_turn"])).toBeTruthy();
     expect(agents!.queryByText(words["applications.your_turn"])).toBeNull();
-  });
-
-  it("keeps in progress, interviews, exchanges, sent and refused open, and folds dropped and archived", async () => {
-    await openScreen();
-
-    const open = Object.fromEntries(
-      screen.getAllByRole("region").map((region) => [region.getAttribute("aria-labelledby"), region.querySelector("details")?.open]),
-    );
-    expect(open).toEqual({
-      "group-in_progress": true, "group-interviews": true, "group-exchanges": true, "group-sent": true, "group-refused": true,
-      "group-dropped": false, "group-archived": false,
-    });
   });
 
   it.each([
@@ -186,12 +168,13 @@ describe("the Applications dashboard", () => {
     ];
     const shown = (title: string) => pills.filter((label) => row(title).queryByText(label) !== null);
 
-    expect(shown("Gestionnaire de flotte")).toEqual([words["applications.method.outside"]]);
-    expect(row("Gestionnaire de flotte").getByText("Candidature envoyée")).toBeTruthy();
-    expect(shown("Cariste")).toEqual([words["applications.method.outside"]]);
     expect(shown("Magasinier")).toEqual([words["applications.method.copilot"]]);
     expect(shown("Agent de transit")).toEqual([words["applications.fast_apply.mark"]]);
     expect(shown("Chef de quai")).toEqual([words["applications.method.applai"]]);
+    fireEvent.click(screen.getByRole("button", { name: `${words["applications.toggle.sent"]} 3` }));
+    expect(shown("Gestionnaire de flotte")).toEqual([words["applications.method.outside"]]);
+    expect(row("Gestionnaire de flotte").getByText("Candidature envoyée")).toBeTruthy();
+    expect(shown("Cariste")).toEqual([words["applications.method.outside"]]);
     expect(shown("Préparateur de commandes")).toEqual([words["applications.method.by_hand"]]);
   });
 
@@ -249,8 +232,9 @@ describe("the Applications dashboard", () => {
     await openScreen(applicationsRoutes({ sent: [withLogo], waiting: [without] }));
 
     const row = (title: string) => within(screen.getByText(title).closest("li") as HTMLElement);
-    expect(row("Chef de quai").getByRole("img").getAttribute("src")).toBe("/api/logos/brindille-logistique.png");
     expect(row("Magasinier").queryByRole("img")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: `${fr["applications.toggle.sent"]} 1` }));
+    expect(row("Chef de quai").getByRole("img").getAttribute("src")).toBe("/api/logos/brindille-logistique.png");
   });
 
   it.each([
@@ -369,7 +353,7 @@ describe("the Applications dashboard", () => {
       language,
     );
 
-    const rows = groupNamed(fill(words["applications.group.in_progress"], { n: 2 })).getAllByRole("listitem");
+    const rows = groupNamed(words["applications.toggle.to_finalize"]).getAllByRole("listitem");
     for (const row of rows) {
       const line = within(row as HTMLElement);
       expect(line.getByRole("alert").textContent).toBe(words["applications.cause.chrome"]);
@@ -404,7 +388,7 @@ describe("the Applications dashboard", () => {
     const unknown = aRow({ id: 3, offer_id: 3, title: "Cariste", state: "validated", tab_open: null });
     await openScreen(applicationsRoutes({ in_progress: [open], waiting: [closed, unknown] }), language);
 
-    const [closedRow, unknownRow, openRow] = groupNamed(fill(words["applications.group.in_progress"], { n: 3 }))
+    const [closedRow, unknownRow, openRow] = groupNamed(words["applications.toggle.to_finalize"])
       .getAllByRole("listitem")
       .map((row) => within(row as HTMLElement));
     expect(openRow!.getByText(words["applications.tab.open"])).toBeTruthy();
@@ -585,10 +569,12 @@ describe("the Applications dashboard", () => {
     fireEvent.click(row11.getByRole("button", { name: fr["applications.sent_outside.open"] }));
     expect(row11.getByText(fr["applications.sent_outside.question"])).toBeTruthy();
     fireEvent.click(row11.getByRole("button", { name: fr["applications.sent_outside.confirm"] }));
-    const sentGroup = within(await screen.findByRole("region", { name: fill(fr["applications.group.sent"], { n: 1 }) }));
+    fireEvent.click(await screen.findByRole("button", { name: `${fr["applications.toggle.sent"]} 1` }));
+    const sentGroup = groupNamed(fr["applications.toggle.sent"]);
     expect(sentGroup.getByRole("heading", { name: "Offre Brightlake" })).toBeTruthy();
     expect(calls.some((call) => call.method === "POST" && call.path === "/api/applications/11/sent-outside")).toBe(true);
 
+    fireEvent.click(screen.getByRole("button", { name: `${fr["applications.toggle.to_finalize"]} 1` }));
     const row12 = within(screen.getByRole("heading", { name: "Offre sans URL" }).closest("li") as HTMLElement);
     expect(row12.getByRole("alert").textContent).toBe(fr["applications.cause.no_form"]);
     expect(row12.queryByRole("link", { name: fr["applications.form"] })).toBeNull();
@@ -614,6 +600,7 @@ describe("board auto-refresh and menu placement", () => {
 
     board = applicationsRoutes({ sent: [aRow({ id: 1, offer_id: 1, state: "sent" })] })["GET /api/applications"];
     await act(() => vi.advanceTimersByTimeAsync(5_000));
+    fireEvent.click(screen.getByRole("button", { name: `${fr["applications.toggle.sent"]} 1` }));
     expect(screen.getByText(fr["applications.state.sent"])).toBeTruthy();
 
     const fetchesWhenTerminal = calls.filter((call) => call.path === "/api/applications").length;

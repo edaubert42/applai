@@ -100,7 +100,7 @@ _CONSENT = re.compile(
     r"|mes donnees|traitees|processed)\b"
 )
 # The candidate says yes, then their own CV or application is kept for a stated time, with no word
-# of refusal between the two. fold drops a curly apostrophe: jaccepte is a yes, wont a refusal.
+# of refusal between the two. Written without an apostrophe, jaccepte is a yes, wont a refusal.
 _AGREES = re.compile(
     r"\b(i ((hereby|also|expressly|explicitly|freely) )*(agree|accept|consent|authori[sz]e|allow)"
     r"|j ?(accepte|autorise)|je consens)\b"

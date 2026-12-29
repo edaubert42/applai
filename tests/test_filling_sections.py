@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from chrome_reading import Chrome
 from demo_cv import demo_cv_sources
 from demo_profile import profile_without_cv_sources
 from helpers import EXTENSION_ID, edit_cv_source
@@ -137,6 +138,25 @@ def test_section_fields_are_not_drafted_and_the_filling_agent_plans_them_from_th
     assert planned == EXPECTED and 5 not in planned  # « À » of the current job: no value
     assert no_run.specs == []  # without cv_sources the section fields stay empty
     assert stored_plan(engine, without_sources) == {0: ("fill", "Jeanne"), 11: ("fill", ANSWER)}
+
+
+def test_a_section_list_with_one_option_twice_is_planned_and_that_option_is_no_pick(
+    data_dir: Path, engine: Engine
+):
+    level = _in(SCHOOL, form_field("Niveau", "select", ["Licence", "Master", "Licence"]))
+    fields = [level if field["label"] == "Niveau" else field for field in FIELDS]
+    profile = load_profile(data_dir)
+    one_left = [STUDIES[0], _with(STUDIES[1], **{"2": None})]
+    planned, refused = answered_application(engine, fields), answered_application(engine, fields)
+
+    runner = AgentRunner(Chrome(_sections(JOBS, one_left)))
+    plan_fill(runner, engine, data_dir, planned, profile)
+    with pytest.raises(AgentError, match="schema_mismatch"):  # STUDIES picks « Licence »
+        runner = AgentRunner(Chrome(_sections(JOBS, STUDIES)))
+        plan_fill(runner, engine, data_dir, refused, profile)
+
+    assert stored_plan(engine, planned) == {i: a for i, a in EXPECTED.items() if i != 27}
+    assert stored_application(engine, refused).fill_plan is None
 
 
 def test_a_workday_yaml_without_schools_leaves_the_schools_to_the_cv_plan(

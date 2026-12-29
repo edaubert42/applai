@@ -39,6 +39,7 @@ from sqlalchemy.orm import Session
 
 from applai.database import hold_write_lock
 from applai.models import Application, Offer
+from applai.offers.duplicates import go_on
 from applai.text import fold
 from applai.watch.details import (
     PageError,
@@ -144,7 +145,8 @@ def find_form(engine: Engine, application_id: int, http: httpx2.Client) -> None:
     """Record on the application its form's URL, or why it was not found; commits.
 
     A URL the candidate pasted while the page was read is kept, and nothing is written on an
-    application taken over by hand meanwhile (applai.apply.by_hand).
+    application taken over by hand meanwhile (applai.apply.by_hand). A form that is another
+    application's drops one of the two (applai.offers.duplicates).
     """
     with Session(engine, expire_on_commit=False) as session:
         application = session.get_one(Application, application_id)
@@ -155,6 +157,7 @@ def find_form(engine: Engine, application_id: int, http: httpx2.Client) -> None:
         session.refresh(application)
         if application.form_url is None and application.by_hand_at is None:
             application.form_url, application.form_url_error = found, error
+            go_on(session, application, found)
         session.commit()
 
 

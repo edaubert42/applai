@@ -20,7 +20,16 @@ from helpers import EXTENSION_ID
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
-from applai.agents import AgentResult, AgentRunner, AgentSpec, Backend, FakeBackend, Usage
+from applai.agents import (
+    AgentError,
+    AgentResult,
+    AgentRunner,
+    AgentSpec,
+    Backend,
+    FailureKind,
+    FakeBackend,
+    Usage,
+)
 from applai.app import create_app
 from applai.models import Application, Offer
 from applai.watch.scan import Clock, Watch, local_now
@@ -48,14 +57,27 @@ def form_read(
     return AgentResult(output=output, usage=usage)
 
 
+def _cli_refuses(schema: dict[str, Any]) -> bool:
+    """Whether `claude -p` exits before any model call: an enum is empty or has an item twice."""
+    enums = list[Any]()
+    json.loads(json.dumps(schema), object_hook=lambda node: enums.append(node.get("enum")))
+    return any(e is not None and (not e or len(set(e)) < len(e)) for e in enums)
+
+
 class Chrome(FakeBackend):
-    """The models: each run in Chrome keeps the hook's settings and state it was given."""
+    """The models: each run in Chrome keeps the hook's settings and state it was given. A run
+    whose schema the CLI refuses fails."""
 
     def __init__(
         self, *results: AgentResult | Exception, during: Callable[[Path], None] | None = None
     ):
         super().__init__(results)
         self.during, self.hooks = during, list[dict[str, Any]]()
+
+    def run(self, spec: AgentSpec) -> AgentResult:
+        if _cli_refuses(spec.json_schema):
+            raise AgentError(spec.name, FailureKind.UNKNOWN, "code 1")
+        return super().run(spec)
 
     def run_in_chrome(
         self, spec: AgentSpec, settings: Path, cwd: Path | None = None
@@ -113,9 +135,9 @@ def get_application(engine: Engine, application_id: int) -> Application:
         return session.get_one(Application, application_id)
 
 
-def read_now(client: TestClient, application_id: int) -> None:
+def read_now(client: TestClient, application_id: int, url: str = FORM) -> None:
     """The candidate pastes the form's URL: the form_reader agent reads it at once."""
-    pasted = client.put(f"/api/applications/{application_id}/form-url", json={"url": FORM})
+    pasted = client.put(f"/api/applications/{application_id}/form-url", json={"url": url})
     assert pasted.status_code == 200
 
 

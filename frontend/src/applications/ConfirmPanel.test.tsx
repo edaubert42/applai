@@ -14,6 +14,10 @@ afterEach(() => {
 const fill = (template: string, values: Record<string, string | number>) =>
   template.replace(/\{(\w+)\}/g, (_, name: string) => String(values[name]));
 
+/** Choose a toggle once it holds its one application. */
+const choose = async (name: "to_finalize" | "sent" | "ended", words = fr) =>
+  fireEvent.click(await screen.findByRole("button", { name: `${words[`applications.toggle.${name}`]} 1` }));
+
 describe("recording a send made outside applAI", () => {
   const states = ["created", "form_captured", "drafted", "answers_checked", "filled", "reviewed", "form_checked", "validated"];
   const open = states.map((state, i) => aRow({ id: i + 1, offer_id: i + 1, title: `Poste ${state}`, state }));
@@ -43,9 +47,12 @@ describe("recording a send made outside applAI", () => {
     for (const state of states) {
       expect(rowOf(`Poste ${state}`).getByRole("button", { name: words["applications.sent_outside.open"] })).toBeTruthy();
     }
-    for (const title of ["Envoyée", "Abandonnée", "Ancienne"]) {
-      expect(rowOf(title).queryByRole("button", { name: words["applications.sent_outside.open"] })).toBeNull();
-    }
+    const none = (title: string) => expect(rowOf(title).queryByRole("button", { name: words["applications.sent_outside.open"] })).toBeNull();
+    none("Ancienne");
+    await choose("sent", words);
+    none("Envoyée");
+    await choose("ended", words);
+    none("Abandonnée");
   });
 
   it("asks for confirmation, is cancelled without a call, then lists the row under Sent", async () => {
@@ -69,7 +76,8 @@ describe("recording a send made outside applAI", () => {
     open();
     fireEvent.click(screen.getByRole("button", { name: fr["applications.sent_outside.confirm"] }));
 
-    const sentGroup = within(await screen.findByRole("region", { name: fill(fr["applications.group.sent"], { n: 1 }) }));
+    await choose("sent");
+    const sentGroup = within(screen.getByRole("region", { name: fr["applications.toggle.sent"] }));
     expect(sentGroup.getByText(fr["applications.state.sent"])).toBeTruthy();
     expect(sentGroup.queryByRole("button", { name: fr["applications.sent_outside.open"] })).toBeNull();
     expect(posts(calls)).toEqual(["/api/applications/5/sent-outside"]);
@@ -95,7 +103,8 @@ describe("recording a send made outside applAI", () => {
 
     fails = false;
     fireEvent.click(screen.getByRole("button", { name: fr["applications.sent_outside.confirm"] }));
-    expect(await screen.findByText(fr["applications.state.sent"])).toBeTruthy();
+    await choose("sent");
+    expect(screen.getByText(fr["applications.state.sent"])).toBeTruthy();
     expect(posts(calls)).toEqual(["/api/applications/1/sent-outside", "/api/applications/1/sent-outside"]);
   });
 
@@ -111,7 +120,8 @@ describe("recording a send made outside applAI", () => {
     fireEvent.click(screen.getByRole("button", { name: fr["applications.sent_outside.open"] }));
     fireEvent.click(screen.getByRole("button", { name: fr["applications.sent_outside.confirm"] }));
 
-    expect(await screen.findByText(fr["applications.state.dropped"])).toBeTruthy();
+    await choose("ended");
+    expect(screen.getByText(fr["applications.state.dropped"])).toBeTruthy();
     expect(screen.queryByRole("alert")).toBeNull();
   });
 });
@@ -125,6 +135,7 @@ describe("rescuing a dropped application", () => {
   async function openBoard(routes: Record<string, unknown>, language: "fr" | "en" = "fr") {
     const calls = fakeApi({ ...reviewRoutes(), ...applicationsRoutes(), ...routes });
     if (language === "en") localStorage.setItem("applai.language", "en");
+    localStorage.setItem("applai.toggle", "ended");
     render(<App />);
     const words = language === "en" ? en : fr;
     fireEvent.click(screen.getByRole("button", { name: words["nav.applications"] }));
@@ -140,7 +151,8 @@ describe("rescuing a dropped application", () => {
     await openBoard(applicationsRoutes({ waiting: [aRow()], sent: [sent], dropped: [dropped] }), language);
 
     expect(rowOf(dropped.title).getByRole("button", { name: words["applications.rescue.open"] })).toBeTruthy();
-    for (const title of [aRow().title, "Envoyée"]) {
+    for (const [toggle, title] of [["to_finalize", aRow().title], ["sent", "Envoyée"]] as const) {
+      await choose(toggle, words);
       expect(rowOf(title).queryByRole("button", { name: words["applications.rescue.open"] })).toBeNull();
     }
   });
@@ -165,7 +177,8 @@ describe("rescuing a dropped application", () => {
     open();
     fireEvent.click(screen.getByRole("button", { name: fr["applications.rescue.confirm"] }));
 
-    const inProgress = within(await screen.findByRole("region", { name: fill(fr["applications.group.in_progress"], { n: 1 }) }));
+    await choose("to_finalize");
+    const inProgress = within(screen.getByRole("region", { name: fr["applications.toggle.to_finalize"] }));
     expect(inProgress.getByText(fr["applications.state.drafted"])).toBeTruthy();
     expect(inProgress.queryByRole("button", { name: fr["applications.rescue.open"] })).toBeNull();
     expect(posts(calls)).toEqual(["/api/applications/21/rescue"]);
@@ -190,8 +203,37 @@ describe("rescuing a dropped application", () => {
 
     fails = false;
     fireEvent.click(screen.getByRole("button", { name: fr["applications.rescue.confirm"] }));
-    expect(await screen.findByText(fr["applications.state.drafted"])).toBeTruthy();
+    await choose("to_finalize");
+    expect(screen.getByText(fr["applications.state.drafted"])).toBeTruthy();
     expect(posts(calls)).toEqual(["/api/applications/21/rescue", "/api/applications/21/rescue"]);
+  });
+
+  it.each([
+    ["fr", fr, false],
+    ["fr", fr, true],
+    ["en", en, false],
+    ["en", en, true],
+  ] as const)("names the application a duplicate was dropped for, and why its rescue is refused, in %s", async (language, words, sent) => {
+    const kept = { title: "Agent de quai", company: "Brindille Logistique" };
+    const duplicate = aRow({ ...dropped, reasons: ["duplicate"], duplicate_of: { id: 4, ...kept } });
+    const calls = await openBoard(
+      {
+        ...applicationsRoutes({ dropped: [duplicate] }),
+        "POST /api/applications/21/rescue": () => Response.json({ detail: { duplicate: { application_id: 4, sent, ...kept } } }, { status: 409 }),
+      },
+      language,
+    );
+    await choose("ended", words);
+    expect(rowOf(dropped.title).getByText(words["reason.duplicate"])).toBeTruthy();
+    expect(rowOf(dropped.title).getByText(fill(words["applications.duplicate_of"], kept))).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: words["applications.rescue.open"] }));
+    fireEvent.click(screen.getByRole("button", { name: words["applications.rescue.confirm"] }));
+
+    const why = words[sent ? "applications.rescue.duplicate_sent" : "applications.rescue.duplicate_open"];
+    expect((await screen.findByRole("alert")).textContent).toBe(fill(why, kept));
+    expect(rowOf(dropped.title).getByText(words["applications.state.dropped"])).toBeTruthy();
+    expect(posts(calls)).toEqual(["/api/applications/21/rescue"]);
   });
 
   it("loads the board again when another tab rescued it first", async () => {
@@ -206,7 +248,8 @@ describe("rescuing a dropped application", () => {
     fireEvent.click(screen.getByRole("button", { name: fr["applications.rescue.open"] }));
     fireEvent.click(screen.getByRole("button", { name: fr["applications.rescue.confirm"] }));
 
-    expect(await screen.findByText(fr["applications.state.drafted"])).toBeTruthy();
+    await choose("to_finalize");
+    expect(screen.getByText(fr["applications.state.drafted"])).toBeTruthy();
     expect(screen.queryByRole("alert")).toBeNull();
   });
 });

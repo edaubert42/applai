@@ -31,6 +31,7 @@ export default function ApplicationRow({
   onTrace,
   onStale,
   dropping,
+  away,
   onDrop,
   onDropEnd,
 }: {
@@ -44,6 +45,8 @@ export default function ApplicationRow({
   onTrace: (row: Row) => void;
   onStale: () => void;
   dropping: boolean;
+  /** The row is under a toggle that is not chosen. */
+  away: boolean;
   onDrop: () => void;
   /** The panel closes: dropped is true once the application moved, the board loads again. */
   onDropEnd: (dropped: boolean) => void;
@@ -266,6 +269,11 @@ export default function ApplicationRow({
         <p className="basis-full text-sm text-muted">{t("applications.interviewed", { day: day(row.interview_at) })}</p>
       )}
       <RefusalNote row={row} onDone={onStale} />
+      {row.duplicate_of && (
+        <p className="basis-full text-sm text-muted">
+          {t("applications.duplicate_of", { title: row.duplicate_of.title, company: row.duplicate_of.company })}
+        </p>
+      )}
       {causeLine && (
         <p role={cause === "cap" ? "status" : "alert"} className={`basis-full text-sm ${cause === "cap" ? "text-muted" : "text-minus"}`}>
           {causeLine}
@@ -374,7 +382,7 @@ export default function ApplicationRow({
           )}
         </MoreMenu>
       </div>
-      {canDrop && dropping && <DropPanel id={id} offerClosed={row.offer_closed} onEnd={onDropEnd} />}
+      {canDrop && dropping && <DropPanel id={id} offerClosed={row.offer_closed} away={away} onEnd={onDropEnd} />}
       {cancelFailed && (
         <p role="alert" className="basis-full text-sm text-minus">
           {t("decision.error")}

@@ -52,7 +52,10 @@ from sqlalchemy.orm import Session
 from starlette.datastructures import State
 
 from applai import models
-from applai.api.form import _run_gate  # pyright: ignore[reportPrivateUsage]
+from applai.api.form import (
+    _read_in_chrome,  # pyright: ignore[reportPrivateUsage]
+    _run_gate,  # pyright: ignore[reportPrivateUsage]
+)
 from applai.apply import apply_page
 from applai.chrome import send_lock
 from applai.chrome.extension import (
@@ -312,18 +315,6 @@ def _http(state: State) -> httpx2.Client | None:
     """The watch's HTTP client, none without the watch."""
     watch: Watch | None = state.watch
     return watch and watch.http
-
-
-def _read_in_chrome(request: Request, later: BackgroundTasks, application_id: int) -> None:
-    """Once a route ended the form's URL step, start the form_reader agent in the background;
-    not in the demo, nor without the watch or applAI's address, nor on copilot (code_fill's)."""
-    state = request.app.state
-    with Session(state.engine) as session:
-        a = session.get_one(Application, application_id)
-    if state.watch is None or state.address is None or not form_reader.to_read(a) or a.copilot_at:
-        return
-    later.add_task(form_reader.read_in_chrome, state.engine, state.data_dir, state.watch.runner,
-                   application_id, state.address, state.clock, state.draft)  # fmt: skip
 
 
 @router.post("/signed-in/{application_id}", status_code=204)

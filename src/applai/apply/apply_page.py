@@ -22,8 +22,10 @@ import httpx2
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
+from applai.database import hold_write_lock
 from applai.models import LOCAL_USER_ID, Application, Offer
 from applai.offers import closed
+from applai.offers.duplicates import go_on
 from applai.orchestrator import ApplicationState
 from applai.texts.capture import (
     GOOGLE_WAITING,
@@ -106,6 +108,16 @@ def _search_waits(engine: Engine, application_id: int) -> bool:
         return _waiting(session, application_id).form_url_error == GOOGLE_WAITING
 
 
+def _record(
+    session: Session, application: Application, found: str | None, error: str | None
+) -> None:
+    """Record the form's URL, or why there is none, and commit; a form that is another
+    application's drops one of the two (applai.offers.duplicates)."""
+    application.form_url, application.form_url_error = found, error
+    go_on(session, application, found)
+    session.commit()
+
+
 def _searched(
     engine: Engine, application_id: int, html: str | None, http: httpx2.Client | None
 ) -> None:
@@ -119,9 +131,8 @@ def _searched(
     # Read and followed outside any session: a slow page holds no database lock.
     found, error = found_by_search(offer, html, http)
     with Session(engine) as session:
-        application = _waiting_search(session, application_id)
-        application.form_url, application.form_url_error = found, error
-        session.commit()
+        hold_write_lock(session)
+        _record(session, _waiting_search(session, application_id), found, error)
 
 
 def received(
@@ -155,9 +166,8 @@ def received(
     except FormNotFound as not_found:
         found, error = None, str(not_found)
     with Session(engine) as session:
-        application = _waiting(session, application_id)
-        application.form_url, application.form_url_error = found, error
-        session.commit()
+        hold_write_lock(session)
+        _record(session, _waiting(session, application_id), found, error)
     return True
 
 

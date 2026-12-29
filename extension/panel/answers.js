@@ -14,7 +14,7 @@
 // false), only a fill again puts the new text there (putBy): else the candidate is told to copy it, or
 // to attach the letter's new PDF, no loop is woken and what the page holds is never said replaced.
 import { readForm } from "../forms.js";
-import { button, h, head, segmented } from "../popup.js";
+import { button, h, head, segmented, worded } from "../popup.js";
 import { isOne, lookup, t } from "../texts.js";
 import { refusalOf } from "./lock.js";
 import { markSlot } from "./page.js";
@@ -180,7 +180,7 @@ export function answersSection({ applicationId: id, tabId, call, redraw, current
       h("p", {}, t("answers.hand.help")),
       h("div", { class: "actions" }, button(t("answers.hand.replace"), () => again()))),
     versions && h("div", { class: "variants" }, versions.map((version, n) => h("div", { class: "block" },
-      h("p", { class: "text" }, version.text), version.warnings.map((warning) => h("p", { class: "note" }, warning)),
+      h("p", { class: "text" }, version.text), version.warnings.map((warning) => h("p", { class: "note" }, worded(warning))),
       h("div", { class: "actions" }, button(t("answers.choose"), () => choose(answer, n), "start")))),
       h("div", { class: "actions" }, button(t("answers.keep_current"), () => { versions = null; redraw(); }))),
     toReplace(answer),

@@ -92,9 +92,10 @@ def _check_structure(
     database: Engine, run_id: int, letter: list[dict[str, Any]], words: tuple[int, int]
 ) -> None:
     """Refuse the run if its letter's body misses its structure (letter_problem), its words
-    given WORDS_MARGIN on each side; the bench keeps the range itself."""
+    given WORDS_MARGIN on each side but none over LETTER_WORDS; the bench keeps the range
+    itself."""
     low, high = round(words[0] * (1 - WORDS_MARGIN)), round(words[1] * (1 + WORDS_MARGIN))
-    if problem := letter_problem(letter, (low, high)):
+    if problem := letter_problem(letter, (low, min(high, LETTER_WORDS[1]))):
         _refuse(database, run_id, LETTER_STRUCTURE, problem)
 
 

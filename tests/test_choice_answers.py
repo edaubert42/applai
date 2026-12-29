@@ -80,6 +80,36 @@ def test_a_required_choice_left_blank_is_asked_in_review_with_its_options_and_bl
     assert (refused.status_code, refused.json()["detail"]) == (409, "validation_required_empty")
 
 
+def test_a_country_list_with_one_country_twice_is_filled_and_asked_with_each_country_once(
+    tmp_path: Path, engine: Engine
+):
+    country = {**CONTRACT, "label": "Pays", "options": ["Belgique", "Samoa", "France", "Samoa"]}
+    first, second = _asking(engine, [NAME, CV, country]), _asking(engine, [NAME, CV, country])
+    france, samoa = ({"2": {"options": [name], "rests_on": "city"}} for name in ("France", "Samoa"))
+    results = [_page({"2": BLANK}, at=2), REVIEWED, _page(france, "France", at=2), REVIEWED]
+    backend = Chrome(*results, during=opens_its_tab(engine))
+    picks_samoa = Chrome(_page(samoa, "Samoa", at=2), during=opens_its_tab(engine))
+
+    with fill_client(tmp_path, backend) as client:
+        plan_fill(client, first)
+        ask_for_fills(client)
+        asked = client.get(f"/api/applications/{first}/review").json()
+        plan_fill(client, second)
+        ask_for_fills(client)
+        filled = client.get(f"/api/applications/{second}/review").json()
+    third = _asking(engine, [NAME, CV, country])
+    with fill_client(tmp_path, picks_samoa) as client:
+        plan_fill(client, third)
+        ask_for_fills(client)
+
+    assert asked["choices"][0]["asked"] == ["Belgique", "Samoa", "France"]
+    assert [p["field"] for p in asked["problems"]] == ["Pays"]
+    assert (filled["choices"][0]["options"], filled["problems"]) == (["France"], [])
+    refused = get_application(engine, third)
+    assert (refused.state, refused.fill_error) == ("answers_checked", "fill_agent_unreadable")
+    assert (refused.filled_fields, refused.fill_choices) == (None, None)
+
+
 def test_the_answer_fills_its_field_on_fill_again_and_unblocks_the_form(
     tmp_path: Path, engine: Engine
 ):
@@ -133,6 +163,49 @@ def test_the_answer_is_a_base_answer_the_next_form_with_the_same_question_cites(
     [choice] = get_application(engine, other).fill_choices or []
     assert (choice["options"], choice["rests_on"]) == (REFUSE, "base_answers")
     assert json.loads(choice["text"])[CONSENT["label"]] == REFUSE  # cited as sent
+
+
+def test_an_answer_kept_when_a_curly_apostrophe_was_dropped_is_still_given_and_replaced(
+    tmp_path: Path, engine: Engine
+):
+    label = "Un outil d\N{RIGHT SINGLE QUOTATION MARK}IA assiste le recruteur"
+    old = "un outil dia assiste le recruteur"  # the folded label as it was then written
+    with Session(engine) as session, session.begin():
+        session.add(ChoiceAnswer(user_id=1, label=label, folded=old, options=["J'accepte"]))
+    application_id = _asking(engine)
+    backend = Chrome(_page(PICKS), REVIEWED, during=opens_its_tab(engine))
+
+    with fill_client(tmp_path, backend) as client:
+        plan_fill(client, application_id)
+        ask_for_fills(client)
+        answered = _answer(client, application_id, 3, REFUSE)
+
+    assert json.loads(backend.specs[0].input)["base_answers"][label] == ["J'accepte"]
+    assert (answered, _answers(engine)) == (204, [(CONSENT["label"], REFUSE)])
+
+
+def test_two_kept_answers_that_disagree_fill_nothing_until_one_new_answer_replaces_both(
+    tmp_path: Path, engine: Engine
+):
+    label = "Un outil d\N{RIGHT SINGLE QUOTATION MARK}IA assiste le recruteur"
+    rows = [  # the folded labels as then written; which was answered last is not recorded
+        (label, "un outil dia assiste le recruteur", REFUSE),
+        (CONSENT["label"], "un outil d ia assiste le recruteur", ["J'accepte"]),
+    ]
+    with Session(engine) as session, session.begin():
+        for written, folded, options in rows:
+            session.add(ChoiceAnswer(user_id=1, label=written, folded=folded, options=options))
+    application_id = _asking(engine)
+    backend = Chrome(_page(PICKS), REVIEWED, during=opens_its_tab(engine))
+
+    with fill_client(tmp_path, backend) as client:
+        plan_fill(client, application_id)
+        ask_for_fills(client)
+        answered = _answer(client, application_id, 3, REFUSE)
+
+    sent = json.loads(backend.specs[0].input)["base_answers"]
+    assert not {label, CONSENT["label"]} & sent.keys()
+    assert (answered, _answers(engine)) == (204, [(CONSENT["label"], REFUSE)] * 2)
 
 
 @pytest.mark.parametrize("options", [["Peut-être"], ["J'accepte", "Je refuse"], []])

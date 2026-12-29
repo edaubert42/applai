@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { DropReason, Reason } from "../api";
 import { useSettings } from "./lib/settings";
 
@@ -49,6 +49,7 @@ export default function DeclinePanel<R extends Reason | DropReason>({
   const words = WORDS[kind];
   const noteId = useId();
   const hintId = useId();
+  const panel = useRef<HTMLDivElement>(null);
   const [chosen, setChosen] = useState<readonly R[]>(initial);
   const [note, setNote] = useState("");
   // The reasons stay in the order of the list, whatever the order they were chosen in.
@@ -64,6 +65,7 @@ export default function DeclinePanel<R extends Reason | DropReason>({
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
       if (event.ctrlKey || event.metaKey || event.altKey) return;
+      if (panel.current?.closest("[hidden]")) return; // off screen
       const target = event.target instanceof HTMLElement ? event.target : null;
       if (target?.tagName === "INPUT") return;
       const typing = target?.tagName === "TEXTAREA";
@@ -82,7 +84,7 @@ export default function DeclinePanel<R extends Reason | DropReason>({
   });
 
   return (
-    <div className="space-y-4">
+    <div ref={panel} className="space-y-4">
       <h3 className="text-xl font-semibold">{t(words.title)}</h3>
       <p className="text-muted">{t(words.hint)}</p>
       <div className="flex flex-wrap gap-2">

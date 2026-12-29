@@ -18,7 +18,8 @@ within FormField's limits (else 422, nothing stored). The extension's origin onl
   step once, the tab locked (applai.apply.code_step); a page read with no field at all waits up
   to 20 s after the click, or after that step, for the site to draw them; else the
   form_reader reads that tab (applai.texts.form_reader): its form, read now or before, is agent.
-  A read with a field that has no name yet (unnamed), a form's too, waits the same way.
+  A read with a field that has no name yet (unnamed), a form's too, waits the same way. A page
+  that is another application's form is answered done (applai.offers.duplicates).
 
 Round two: once the form code read is planned (applai.form.filling), its actions are the plan's,
 at their index in the fields to fill, a block the plan added included (the extension adds it to
@@ -76,13 +77,12 @@ from starlette.datastructures import State
 
 from applai.apply import code_step
 from applai.apply.by_hand import BY_HAND
-from applai.apply.code_after import after_read
+from applai.apply.code_after import after_read, filled_fields
 from applai.apply.copilot import TAKEN
 from applai.chrome.extension import BROWSER_PREFIX, LockedTab, record_extension_version
 from applai.chrome.send_lock import LOCK_FAILED, TAB_LEFT, assign_tab
 from applai.database import hold_write_lock
 from applai.form.code_fields import FillAction, by_code, listed_fields
-from applai.form.fill_files import file_path, letter_language
 from applai.form.fill_queue import (
     FORM_FILLER,
     NEW_FILE,
@@ -90,7 +90,6 @@ from applai.form.fill_queue import (
     code_fills_first,
     form_filled,
     left_to_agent,
-    option_missing,
     page_keys,
     waiting,
 )
@@ -98,6 +97,7 @@ from applai.form.filling import flat_actions
 from applai.form.workday import workday_rows
 from applai.models import LOCAL_USER_ID, Application, Offer
 from applai.models.base import utc
+from applai.offers.duplicates import go_on
 from applai.orchestrator import ENDED_STATES, Actor, ApplicationState, move
 from applai.profile import Profile, ProfileError, load_profile
 from applai.texts import form_reader
@@ -174,8 +174,9 @@ def code_fill(
                 if _drawing(session, app, body, utc(s.clock())):  # its names are not drawn yet
                     assign_tab(app, body.tab_id)
                     answer = CodeFill(answer="wait")
+                elif not _capture(session, app, body):
+                    answer = CodeFill(answer="done")
                 else:
-                    _capture(session, app, body)
                     actions = known_actions(session, app, profile, s.data_dir)
                     answer, then = CodeFill(answer="fill", actions=actions), "draft"
             elif not reading and created:
@@ -227,7 +228,7 @@ def code_filled(
             app.code_fill_reports = old | reports
             filled = not filling and _filled_whole(app)
             if filled:
-                app.filled_fields = _filled(session, app, s.data_dir)
+                app.filled_fields = filled_fields(session, app, s.data_dir)
                 form_filled(session, app)
     except ProfileError as error:  # its message quotes no value of the profile
         raise HTTPException(500, str(error)) from None
@@ -284,14 +285,14 @@ def _step(session: Session, app: Application, read: PageRead, now: datetime) -> 
         assign_tab(app, read.tab_id)
     if code_step.waits(app):
         return CodeFill(answer="wait")
-    if read.file_beside_sign_in:  # the form is on this page: no step to follow
-        return CodeFill(answer="agent")
-    url = code_step.step(session, app, read.url, read.apply_href, now)
-    if url is not None:
-        assign_tab(app, read.tab_id)
-    elif _drawing(session, app, read, now):
-        return CodeFill(answer="wait")
-    return CodeFill(answer="agent" if url is None else "follow", url=url)
+    if not read.file_beside_sign_in:  # else the form is on this page: no step to follow
+        url = code_step.step(session, app, read.url, read.apply_href, now)
+        if url is not None:
+            assign_tab(app, read.tab_id)
+            return CodeFill(answer="follow", url=url)
+        if _drawing(session, app, read, now):
+            return CodeFill(answer="wait")
+    return CodeFill(answer="agent" if go_on(session, app, read.url) else "done")
 
 
 def _drawing(session: Session, app: Application, read: PageRead, now: datetime) -> bool:
@@ -318,7 +319,7 @@ def _next(
     done = answer.answer == "done" and read.send and app.fill_error is None
     filling = state.watch.runner.running().get(app.id) == FORM_FILLER
     if done and not filling and code_turns(app) and not code_step.skipped(app):
-        app.filled_fields = _filled(session, app, state.data_dir)
+        app.filled_fields = filled_fields(session, app, state.data_dir)
         form_filled(session, app)
         return answer, "review"
     return answer, "draft" if joined else None
@@ -425,16 +426,21 @@ def _holds_form(read: PageRead) -> bool:
     return "password" not in kinds and ("file" in kinds or workday)
 
 
-def _capture(session: Session, app: Application, read: PageRead) -> None:
+def _capture(session: Session, app: Application, read: PageRead) -> bool:
     """Store the read as the form_reader stores its own, read_in_chrome_at left null, and lock
     the tab, in the caller's session. The form's URL is the tab's when the start's find_form
-    found none, or once code followed its step (applai.apply.code_step)."""
-    app.form_fields = [field.model_dump(exclude_none=True) for field in read.fields]
+    found none, or once code followed its step (applai.apply.code_step). False, nothing stored,
+    when the form is another application's, which this one is dropped for."""
     app.form_url = read.url if app.copilot_step_at else app.form_url or read.url
+    for url in (app.form_url, read.url):  # the tab may show another address than the stored one
+        if not go_on(session, app, url):
+            return False
+    app.form_fields = [field.model_dump(exclude_none=True) for field in read.fields]
     app.form_url_error = app.form_agent_error = app.form_agent_reason = None
     app.code_fill_reports = dict()  # marks the form code read
     assign_tab(app, read.tab_id)
     move(session, app, ApplicationState.FORM_CAPTURED, Actor.FORM_CAPTURE)
+    return True
 
 
 def known_actions(
@@ -479,22 +485,3 @@ def _whole(app: Application) -> bool:
     last page held, and no choice field is left for the form_filler to pick."""
     whole = not left_to_agent(app) and not choices_left(app)
     return code_fills_first(app) and whole
-
-
-def _filled(session: Session, app: Application, data_dir: Path) -> list[dict[str, Any]]:
-    """The fields code filled, as the form_filler stores them (applai.form.form_filler): a text,
-    the option a select or radio shows (a checkbox's, or several rows, as a list), the files."""
-    fields, filled = app.fields_to_fill, dict[int, dict[str, Any]]()
-    lang = letter_language(session.get_one(Offer, app.offer_id), app)
-    for action in app.fill_plan or []:
-        i, value = action["field"], action["value"]
-        entry = filled.setdefault(i, {"field": i, "value": None, "file": None, "unfilled": None})
-        if action["kind"] == "attach":
-            found = file_path(data_dir, app.id, value, lang)  # served, as the report says
-            entry["file"] = [*(entry["file"] or []), found[1] if found else value]
-        elif action["kind"] == "choose" and fields[i]["type"] in ("select", "radio"):
-            entry["value"] = value[0] if len(value) == 1 else value  # a list of rows: each one
-        else:
-            entry["value"] = value
-    gone = {a["field"]: {"value": None, "unfilled": "option_missing"} for a in option_missing(app)}
-    return sorted((e | gone.get(e["field"], {}) for e in filled.values()), key=lambda e: e["field"])

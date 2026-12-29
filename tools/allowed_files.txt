@@ -7,7 +7,7 @@ docs/screenshots/trace.png
 docs/screenshots/insights.png
 demo/candidate/cv/photo.jpg
 demo/fills/2b66cc80a72a8479a2eaf3220a14304e577d5403bcc0b4efd34c3e50fc54fb1d.png
-demo/fills/24e38af4ea160ded3e01a4d96e4f66b90afeb39122a7a9cb15d07d03f1945e7e.png
+demo/fills/1e30ef54a1740507a10a8e9a3e48921e3d52326ea840b6764c7034c98f617baa.png
 demo/fills/6dff03df504be45660247871e52e5c54e5467d840abf13aeff9edcc6d9dc415f.png
 demo/fills/e2cb4c369e95fd0ae92e61047f3151c37d4f0296e5b622bfdd63e3eea7579687.png
 frontend/src/service-logos/chrome.png

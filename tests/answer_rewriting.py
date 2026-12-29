@@ -27,10 +27,10 @@ LETTER = read_field("Lettre de motivation", "textarea")
 
 
 def paragraph(n: int) -> list[str]:
-    """A letter's paragraph of 5 sentences, 70 words: 3 of them make a letter's body."""
+    """A letter's paragraph of 6 sentences, 84 words: 3 of them make a letter's body."""
     return [
         f"Chez Northwind, le projet {n}{k} a réduit de {k} jours les délais de livraison mesurés."
-        for k in range(1, 6)
+        for k in range(1, 7)
     ]
 
 

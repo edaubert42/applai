@@ -53,7 +53,7 @@ FILED = [*PLANNED, read_field("Lettre de motivation", "file")]
 OLD = " ".join(paragraph(2))  # the drafted letter's second paragraph, which the remark is on
 NEW = [paragraph(n) for n in (4, 5, 6)]
 PRINT = "applai.texts.letter.print_pdf"
-LONG = [[" ".join(["anticonstitutionnellement" * 2] * 70) + "."]] * 3  # 210 words, over one page
+LONG = [[" ".join(["anticonstitutionnellement" * 2] * 84) + "."]] * 3  # 252 words, over one page
 NOTHING: dict[str, Any] = {"answer": "done", "actions": []}
 
 

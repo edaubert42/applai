@@ -47,6 +47,7 @@ from applai.texts.draft.answer import (
 )
 from applai.texts.draft.checks import DraftingError, _run_id, check
 from applai.texts.draft.judge import judge_answers
+from applai.texts.draft.opening import flag_opening, prompt_openings
 from applai.texts.gate.decision import CitedFact, GateRefused, NotFound, owned_application
 from applai.texts.gate.rewrite import answer_label
 
@@ -164,10 +165,11 @@ def _drafted(
         lang, formal = application.copilot_language, answer.formal
         by_hand = application.by_hand_at is not None  # as a rewrite's
         written = prompt_written(session, application.id, index) if by_hand else None
+        openings = prompt_openings(session, application.id, kind == COVER_LETTER)
     letter, ids = kind == COVER_LETTER, (offer.id, on.application_id)
-    questions, letter_at = ([], index) if letter else ([index], None)
+    questions, at = ([], index) if letter else ([index], None)
     spec = drafting_spec(
-        sent, fields, questions, letter_at, profile, None, None, rules, edits, lang, written
+        sent, fields, questions, at, profile, None, None, rules, edits, lang, written, openings
     )
     spec = _spec(spec, letter, asked)
     result = runner.run_agent(spec, database=database, offer_id=ids[0], application_id=ids[1])
@@ -181,13 +183,18 @@ def _drafted(
         except DraftingError as error:
             dropped.append(f"variant {n}: {error}")
             continue
-        kept.append(DraftAnswer(sentences=sentences, kind=kind, field_index=index, text=text))
+        row = DraftAnswer(application_id=on.application_id, sentences=sentences, kind=kind)
+        row.field_index, row.text = index, text
+        kept.append(row)
     if len(kept) < KEPT:
         raise DraftingError("; ".join(dropped))
     if dropped:  # the run kept the rest: a part refused, as CV tailoring's
         with Session(database) as session, session.begin():
             session.get_one(AgentRun, run_id).outcome = f"{REFUSED}: " + "; ".join(dropped)
     judge_answers(runner, database, *ids, kept, profile, fields, sent["company"] or "")
+    with Session(database) as session:  # as shown now; the one picked is read again
+        for row in kept:
+            flag_opening(session, row, profile)
     versions = [
         {"text": v.text, "sentences": v.sentences, "judge_issues": v.judge_issues} for v in kept
     ]
@@ -264,6 +271,7 @@ def _store_picked(
         answer.status, answer.edited_text = AnswerStatus.PENDING, None
         answer.missing = answer.base_answer = None
         refill(session, application, answer)  # first write: it may take the write lock
+        flag_opening(session, answer, profile)
         label = answer_label(
             application, answer.id, before, AnswerStatus.REJECTED, stored["instruction"]
         )

@@ -3,7 +3,7 @@
 import { afterEach, expect, test, vi } from "vitest";
 
 import { openPanel } from "../../extension/panel.js";
-import { answer, DRAFT, LETTER, SECOND, settle, setup, STATUS, TEAM, VARIANTS, WHY } from "./tests/extension-panel-fakes";
+import { answer, DRAFT, LETTER, SECOND, settle, setup, STATUS, TEAM, variant, VARIANTS, WHY } from "./tests/extension-panel-fakes";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -162,6 +162,17 @@ test.each(LANGUAGES)("in %s, the variants", async (language) => {
   await click(tab, W[language].variants);
   const [short, warm, exact] = VARIANTS.map((v) => v.text);
   expect(words(tab.view.querySelector(".variants") as HTMLElement)).toEqual([short, w[0], warm, VARIANTS[1]?.warnings[0], exact, w[1]]);
+});
+
+test.each(LANGUAGES)("in %s, a variant's warnings read as sentences, an agent's own words as they are", async (language) => {
+  const w = {
+    fr: ["la lettre commence comme une autre de vos lettres.", "la lettre ou le message ne nomme pas l'entreprise.", "phrase 2 — « $&, $', $$ »", "le contrôle de la rédaction n'a pas relu cette réponse."],
+    en: ["the letter opens like another of your letters.", "the letter or message does not name the company.", "sentence 2 — « $&, $', $$ »", "the drafting check did not read this answer."],
+  }[language];
+  const warnings = ["judge_answer:opening_reused", "judge_answer:company_not_named", "judge_sentence:2 — « $&, $', $$ »", "not_judged", "Un chiffre : sans source."];
+  const tab = await opened(language, LETTER_LABEL, { asks: [{ status: 200, body: [variant("Une autre lettre.", warnings), variant("Une lettre.")] }] });
+  await click(tab, W[language].variants);
+  expect(texts(tab.view, ".variants .note")).toEqual([...w, "Un chiffre : sans source."]);
 });
 
 test.each(LANGUAGES)("in %s, a quick remark is posted as its button reads, once", async (language) => {
