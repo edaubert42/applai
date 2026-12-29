@@ -174,6 +174,18 @@ def test_a_page_adds_each_unknown_offer_whose_title_holds_a_word_and_screens_it(
         assert offer and (offer.source, offer.location) == ("search_linkedin", "Paris")
 
 
+def test_a_title_word_after_a_curly_apostrophe_keeps_the_offer(
+    data_dir: Path, engine: Engine, linkedin: LinkedIn, tick: Tick
+):
+    _write_profile(data_dir, AI, words=["IA"])
+    title = "Automatisation des processus par l\N{RIGHT SINGLE QUOTATION MARK}IA"
+    linkedin.answers = [_page(_card(4100000001, title))]
+
+    tick()
+
+    assert [(found, state) for _, found, _, state in _offers(engine)] == [(title, "triaged")]
+
+
 def test_without_words_every_title_is_kept_but_no_offer_already_known(
     data_dir: Path, engine: Engine, linkedin: LinkedIn, tick: Tick
 ):
