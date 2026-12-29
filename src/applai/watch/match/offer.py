@@ -180,8 +180,8 @@ def _job_page(url: str) -> tuple[object, ...] | None:
 def _names_a_job(url: str, offers: tuple[Offer, Offer]) -> bool:
     """Whether url names one job, not a page a site shares between several (/apply): an ATS offer's
     address, an identifier in its path or in a job's parameter, or one part of its path or that
-    parameter with two words of both offers' titles. Company, contract and place words name none;
-    unsure, it does not."""
+    parameter with two words of both offers' titles. Company, contract and place words or numbers
+    name none; unsure, it does not."""
     if ats_offer(url.replace("/apply/applyManually", "/apply")):
         return True
     parts = urlsplit(url)
@@ -195,7 +195,9 @@ def _names_a_job(url: str, offers: tuple[Offer, Offer]) -> bool:
         return True
     for name, value in parse_qsl(parts.query):
         name, words = re.sub(r"[^a-z]", "", name.lower()), _words(value) - others
-        if name not in _JOB_PARAMS:
+        # the number of the company (Northwind 360), the place or the title (24 h) is no job's id
+        in_title = len(value) < 4 and value in _words(*(offer.title for offer in offers))
+        if name not in _JOB_PARAMS or value in others or in_title:
             continue
         if _JOB_UUID.search(value.lower()) or any(map(_JOB_NUMBER.fullmatch, words)):
             return True

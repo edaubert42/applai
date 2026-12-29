@@ -42,11 +42,18 @@ def _client(tmp_path: Path, backend: Chrome | None = None, **pages: str) -> Test
 
 
 def _known(
-    engine: Engine, state: str = "sent", url: str = JOB, title: str = "Data engineer", **values: Any
+    engine: Engine,
+    state: str = "sent",
+    url: str = JOB,
+    title: str = "Data engineer",
+    company: str = "Northwind",
+    location: str | None = None,
+    **values: Any,
 ) -> int:
     """An application applAI already has, of the company's own offer."""
+    named = {"title": title, "company": company, "location": location}
     with Session(engine) as session, session.begin():
-        offer = Offer(user_id=1, url=url, title=title, company="Northwind", state="accepted")
+        offer = Offer(user_id=1, url=url, state="accepted", **named)
         session.add(offer)
         session.flush()
         application = Application(user_id=1, offer_id=offer.id, state=state, **values)
@@ -212,6 +219,24 @@ def test_one_form_is_one_page_that_names_a_job_whatever_site_the_visitor_comes_f
 ):
     title = "Stage ML scientist" if "scientist" in form else "Stage data engineer (F/H)"
     kept = _known(engine, title=title, url=BOARD, form_url=known)
+
+    with _client(tmp_path) as client:
+        aid = accept_offer(client, engine, url=LINKEDIN)
+        assert _give_page(client, aid, form) == 204
+
+    assert _states(engine, kept, aid) == ["sent", "dropped" if same else "created"]
+
+
+@pytest.mark.parametrize(
+    ("number", "same"),
+    [("360", False), ("1789", False), ("69", False), ("24", False), ("365", False), ("36", True)],
+)
+def test_a_number_of_the_company_the_place_or_the_title_names_no_job(
+    tmp_path: Path, engine: Engine, number: str, same: bool
+):
+    form, title = f"{SITE}/apply?id={number}", "Data engineer 24 h, Vision 365"
+    company, place = "Northwind 360 (groupe 1789)", "Lyon (69)"
+    kept = _known(engine, url=BOARD, title=title, company=company, location=place, form_url=form)
 
     with _client(tmp_path) as client:
         aid = accept_offer(client, engine, url=LINKEDIN)
