@@ -26,8 +26,9 @@ export const fieldOf = (answer, fields) => fields.filter((f) => f.label === (ans
 export const same = (a, b) => a.replace(/\s+/g, " ").trim() === b.replace(/\s+/g, " ").trim();
 
 // Who puts a new text in the page: "applai", code or the fill still to plan; in a page an agent fills,
-// "agent" while its fill is asked or runs, "stopped" once that one failed, else "candidate".
-export const putBy = ({ by_code: byCode, state, filling_again: again, by_hand: byHand, fill_error: failed }) => {
+// "agent" while its fill is asked or runs, "stopped" once that one failed, else "candidate", as in one taken over.
+export const putBy = ({ by_code: byCode, state, filling_again: again, by_hand: byHand, fill_error: failed, taken_over: taken }) => {
+  if (taken && !again) return "candidate";
   if (byCode !== false || ["created", "form_captured", "drafted"].includes(state)) return "applai";
   if (!again && (state !== "answers_checked" || byHand)) return "candidate";
   return failed ? "stopped" : "agent";

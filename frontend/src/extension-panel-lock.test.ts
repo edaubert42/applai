@@ -1,5 +1,5 @@
 // The side panel on a tab an agent reads, fills or filled (extension/panel/lock.js): why its send is
-// locked, « Débloquer l'envoi », and copilot's panel after it, beside a fictional Northwind tab.
+// locked, « Reprendre la main », and copilot's panel after it, beside a fictional Northwind tab.
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
@@ -26,7 +26,7 @@ const REVIEW = {
 const AGENTS = { ...STATUS, state: "reviewed", language: null, photo: null, by_code: false, review: null, problems: [] }; // copilot's status of it
 const TAKEN = { ...AGENTS, state: "filled", language: "fr", photo: "auto", review: "done" };
 const SET = { status: "set", tab_id: TAB };
-const UNLOCK = "Débloquer l'envoi", UNLOCKED = "Envoi débloqué : clique toi-même sur le bouton d'envoi du site.";
+const UNLOCK = "Reprendre la main", UNLOCKED = "Envoi débloqué : clique toi-même sur le bouton d'envoi du site.";
 const OLD = "Cet onglet est un ancien remplissage : ferme-le. La candidature est dans un autre onglet.";
 const STOPPED = "Envoi bloqué : le remplissage s'est arrêté. Relance-le dans applAI.";
 const LATER = "Envoi bloqué : applAI remplira ce formulaire dans un autre onglet.";
@@ -38,8 +38,8 @@ const ENGLISH: Record<string, string> = {
   "Envoi bloqué : relecture en cours.": "Sending locked: review in progress.",
   "Envoi bloqué : applAI remplit de nouveau ce formulaire dans un autre onglet.": "Sending locked: applAI is filling this form again in another tab.",
   "Envoi bloqué : applAI relit ce formulaire dans un autre onglet.": "Sending locked: applAI is reading this form again in another tab.",
-  "Envoi bloqué jusqu'à ta vérification : relis la page, puis débloque.": "Sending locked until you check: read the page again, then take over.",
-  "La relecture a échoué : relis la page toi-même, puis débloque.": "The review failed: read the page yourself, then take over.",
+  "Envoi bloqué jusqu'à ta vérification : relis la page, puis reprends la main.": "Sending locked until you check: read the page again, then take over.",
+  "La relecture a échoué : relis la page toi-même, puis reprends la main.": "The review failed: read the page yourself, then take over.",
   [OLD]: "This tab is an old filling: close it. The application is in another tab.",
   "Envoi bloqué : applAI ne suit plus cet onglet. « Reprendre la candidature » dans applAI remplit le formulaire de nouveau.": "Sending locked: applAI no longer follows this tab. “Resume the application” in applAI fills the form in again.",
   [UNLOCKED]: "Sending unlocked: click the site's send button yourself.",
@@ -93,24 +93,25 @@ const AGAIN = { fill_again: true }, ELSEWHERE = { lock: { status: "set", tab_id:
 const lifted = (review: object, tab: number | null = TAB) => ({ entry: LIFTED, lock: { status: "lifted", tab_id: tab }, review: { state: "validated", ...review } });
 const working = (tab: number | null) => ({ lock: { status: "set", tab_id: tab, working: true } });
 
-test.each<[string, Now, string, ("unlock" | "link")?]>([
-  ["an agent reads", { review: { state: "created" }, ...working(TAB) }, "Envoi bloqué : applAI travaille dans cet onglet."],
-  ["an agent fills again, in its new tab", { review: AGAIN, ...working(TAB) }, "Envoi bloqué : applAI travaille dans cet onglet."],
-  ["the reading failed", { review: { state: "created" }, status: { state: "created", failed: "read" } }, "Envoi bloqué : la lecture du formulaire s'est arrêtée. Relance-la dans applAI.", "link"],
-  ["read, not filled yet", { review: { state: "drafted" }, lock: { status: "pending", tab_id: null } }, LATER],
-  ["read, being filled in another tab", { review: { state: "answers_checked" }, ...working(OTHER) }, LATER],
-  ["the fill failed before the form was filled", { review: { state: "answers_checked", fill_error: "fill_agent_failed" } }, STOPPED, "link"],
-  ["the first review runs", { review: { state: "filled", problems: null }, status: { state: "filled", review: "running" } }, "Envoi bloqué : relecture en cours."],
-  ["the review of a form filled again runs", { review: { problems: null } }, "Envoi bloqué : relecture en cours."],
-  ["a fill again is asked", { review: AGAIN }, "Envoi bloqué : applAI remplit de nouveau ce formulaire dans un autre onglet."],
-  ["a fill again failed", { review: { ...AGAIN, fill_error: "fill_agent_failed" } }, STOPPED, "link"],
-  ["read again in another tab", working(OTHER), "Envoi bloqué : applAI relit ce formulaire dans un autre onglet."],
-  ["read again, that tab not open yet", working(null), "Envoi bloqué : applAI relit ce formulaire dans un autre onglet."],
-  ["reviewed", {}, "Envoi bloqué jusqu'à ta vérification : relis la page, puis débloque.", "unlock"],
-  ["checked in applAI", { review: { state: "form_checked" } }, "Envoi bloqué jusqu'à ta vérification : relis la page, puis débloque.", "unlock"],
-  ["filled before Review ran on it", { review: { state: "filled", problems: null }, status: { state: "filled" } }, "Envoi bloqué jusqu'à ta vérification : relis la page, puis débloque.", "unlock"],
-  ["the review failed", { review: { state: "filled", problems: null, review_error: "timeout" }, status: { state: "filled", review: "failed" } }, "La relecture a échoué : relis la page toi-même, puis débloque.", "unlock"],
+test.each<[string, Now, string, ("unlock" | "link" | "both")?]>([
+  ["an agent reads", { review: { state: "created" }, ...working(TAB) }, "Envoi bloqué : applAI travaille dans cet onglet.", "unlock"],
+  ["an agent fills again, in its new tab", { review: AGAIN, ...working(TAB) }, "Envoi bloqué : applAI travaille dans cet onglet.", "unlock"],
+  ["the reading failed", { review: { state: "created" }, status: { state: "created", failed: "read" } }, "Envoi bloqué : la lecture du formulaire s'est arrêtée. Relance-la dans applAI.", "both"],
+  ["read, not filled yet", { review: { state: "drafted" }, lock: { status: "pending", tab_id: null } }, LATER, "unlock"],
+  ["read, being filled in another tab", { review: { state: "answers_checked" }, ...working(OTHER) }, LATER, "unlock"],
+  ["the fill failed before the form was filled", { review: { state: "answers_checked", fill_error: "fill_agent_failed" } }, STOPPED, "both"],
+  ["the first review runs", { review: { state: "filled", problems: null }, status: { state: "filled", review: "running" } }, "Envoi bloqué : relecture en cours.", "unlock"],
+  ["the review of a form filled again runs", { review: { problems: null } }, "Envoi bloqué : relecture en cours.", "unlock"],
+  ["a fill again is asked", { review: AGAIN }, "Envoi bloqué : applAI remplit de nouveau ce formulaire dans un autre onglet.", "unlock"],
+  ["a fill again failed", { review: { ...AGAIN, fill_error: "fill_agent_failed" } }, STOPPED, "both"],
+  ["read again in another tab", working(OTHER), "Envoi bloqué : applAI relit ce formulaire dans un autre onglet.", "unlock"],
+  ["read again, that tab not open yet", working(null), "Envoi bloqué : applAI relit ce formulaire dans un autre onglet.", "unlock"],
+  ["reviewed", {}, "Envoi bloqué jusqu'à ta vérification : relis la page, puis reprends la main.", "unlock"],
+  ["checked in applAI", { review: { state: "form_checked" } }, "Envoi bloqué jusqu'à ta vérification : relis la page, puis reprends la main.", "unlock"],
+  ["filled before Review ran on it", { review: { state: "filled", problems: null }, status: { state: "filled" } }, "Envoi bloqué jusqu'à ta vérification : relis la page, puis reprends la main.", "unlock"],
+  ["the review failed", { review: { state: "filled", problems: null, review_error: "timeout" }, status: { state: "filled", review: "failed" } }, "La relecture a échoué : relis la page toi-même, puis reprends la main.", "unlock"],
   ["a later fill took another tab", ELSEWHERE, OLD],
+  ["taken over in another tab before it was filled", { ...ELSEWHERE, review: { state: "answers_checked" }, status: { state: "answers_checked", language: "fr", taken_over: true } }, OLD],
   ["its lock lost", { ...LOST, review: { fill_error: "fill_lock_failed" } }, "Envoi bloqué : applAI ne suit plus cet onglet. « Reprendre la candidature » dans applAI remplit le formulaire de nouveau.", "link"],
   ["validated, no send asked", lifted({}), UNLOCKED],
   ["validated, the lock not lifted yet", { ...lifted({}), entry: ENTRY }, "Déblocage…"],
@@ -124,6 +125,7 @@ test.each<[string, Now, string, ("unlock" | "link")?]>([
   ["a fill again failed once validated", lifted({ ...AGAIN, fill_error: "fill_agent_failed" }), "Cet onglet n'est plus à jour : n'envoie pas depuis celui-ci. Suis la candidature dans applAI.", "link"],
   ["filled again since it was validated", { entry: LIFTED, ...ELSEWHERE }, OLD],
   ["reopened since it was validated", { entry: LIFTED, ...LOST, review: { state: "drafted" } }, "Cet onglet n'est plus à jour : n'envoie pas depuis celui-ci. Suis la candidature dans applAI.", "link"],
+  ["filled again since it was validated, by an agent at work", { review: { state: "validated", ...AGAIN }, ...working(TAB) }, "Envoi bloqué : applAI travaille dans cet onglet."],
   ["sent", { review: { state: "sent" }, lock: { status: "lifted", tab_id: null, ended: true } }, "Candidature envoyée."],
   ["refused by the company", { review: { state: "refused" }, lock: { status: "lifted", tab_id: null, ended: true } }, "L'entreprise a refusé cette candidature."],
   ["dropped", { review: { state: "dropped" }, lock: { status: "lifted", tab_id: null, ended: true } }, "Candidature abandonnée."],
@@ -134,9 +136,9 @@ test.each<[string, Now, string, ("unlock" | "link")?]>([
 
     expect(line(tab)).toBe(said);
     expect(tab.view.querySelector(".offer .company")?.textContent).toBe("Northwind");
-    expect(tab.buttons(takeOver)).toHaveLength(gives === "unlock" ? 1 : 0);
-    expect(tab.view.querySelector<HTMLAnchorElement>("a")?.href).toBe(gives === "link" ? "http://127.0.0.1:8000/" : undefined);
-    expect(tab.view.querySelector("a")?.textContent).toBe(gives === "link" ? open : undefined);
+    expect(tab.buttons(takeOver)).toHaveLength(["unlock", "both"].includes(gives ?? "") ? 1 : 0);
+    expect(tab.view.querySelector<HTMLAnchorElement>("a")?.href).toBe(["link", "both"].includes(gives ?? "") ? "http://127.0.0.1:8000/" : undefined);
+    expect(tab.view.querySelector("a")?.textContent).toBe(["link", "both"].includes(gives ?? "") ? open : undefined);
     expect(tab.fetch.mock.calls.some(([url]) => url.endsWith("/api/browser/locks"))).toBe(false); // it hands out the agents' groups
 
     // The extension's window on the same tab: the card, the sentence, the panel's button, nothing posted.
@@ -230,7 +232,7 @@ function withWorker(tab: ReturnType<typeof agentTab>) {
 }
 const listed = (send: object) => ({ status: 200, body: [{ application_id: 42, tab_id: TAB, set: true, allowed_hosts: ["jobs.example.org"], ...send }] });
 
-test("« Débloquer l'envoi »: one takeover of that tab, « Déblocage… » until its lock lets the send through; the site's click is cancelled before, not after", async () => {
+test("« Reprendre la main »: one takeover of that tab, « Déblocage… » until its lock lets the send through; the site's click is cancelled before, not after", async () => {
   let answer: (reply: { status: number; body: unknown }) => void = () => {};
   let send = {};
   const tab = agentTab({ takes: [new Promise((resolve) => { answer = resolve; })], route: (path) => (path === "/api/browser/locks" ? listed(send) : undefined) });
@@ -395,6 +397,75 @@ test("after the takeover, a send confirmed shows « Candidature envoyée. »; an
   [tab.now.status, tab.now.review] = [{ ...TAKEN, state: "sent" }, { ...REVIEW, state: "sent" }];
   await later(2000);
   expect(line(tab)).toBe("Candidature envoyée.");
+});
+
+const AT_WORK = { ...ENTRY, copilot: true, working: true }, HANDED = { ...TAKEN, state: "created", filled: null, review: null, files: [], taken_over: true };
+const STUCK = "L'agent ne s'est pas encore arrêté : l'onglet reste bloqué. Réessaie.";
+test("in a copilot tab an agent works in: Take over above the answers, refused while the agent goes on, then the page is told the candidate's clicks pass", async () => {
+  let send: object = { copilot: true, working: true };
+  const tab = agentTab({
+    entry: AT_WORK, status: { ...TAKEN, state: "created", filled: null, review: null, by_code: true }, review: { state: "created" }, lock: { ...SET, working: true },
+    takes: [{ status: 409, body: { detail: STUCK } }, "unreachable"], route: (path) => (path === "/api/browser/locks" ? listed(send) : undefined),
+  });
+  const { clicks, send: click, sync } = withWorker(tab);
+  await sync();
+  await opened(tab);
+  expect(await lockAnswer(TAB, tab.chrome, tab.known)).not.toHaveProperty("copilot");
+  expect([line(tab), tab.view.querySelectorAll(".answers").length > 0]).toEqual(["Envoi bloqué : applAI travaille dans cet onglet.", true]);
+  for (const said of [STUCK, "applAI ne répond pas : rien n'est débloqué."]) {
+    tab.pick(UNLOCK);
+    await drawn();
+    expect(tab.view.textContent).toContain(said);
+    click();
+    expect([tab.buttons(UNLOCK).length, clicks, wakes(tab)]).toEqual([1, [], []]);
+  }
+
+  tab.now.status = HANDED;
+  const unlock = tab.buttons(UNLOCK)[0];
+  unlock?.click();
+  unlock?.click();
+  await drawn();
+  expect([line(tab), tab.buttons(UNLOCK), tab.taken.length, wakes(tab).length]).toEqual(["Déblocage…", [], 3, 1]);
+  send = { copilot: true };
+  tab.now.lock = SET;
+  await sync(); // the worker, woken
+  await drawn();
+  expect(await lockAnswer(TAB, tab.chrome, tab.known)).toMatchObject({ locked: true, copilot: true }); // ADR 0024
+  expect([line(tab), tab.view.textContent?.includes(STUCK)]).toEqual([UNLOCKED, false]);
+  expect(tab.view.textContent).toContain("Aucun fichier préparé : tu as repris la main avant qu'applAI les fasse.");
+  expect(tab.view.textContent).not.toContain("Clic droit"); // code writes no answer there
+});
+
+test("an agent that starts, then ends by itself in the open panel's tab: Take over comes, then goes", async () => {
+  const tab = agentTab({ entry: { ...AT_WORK, working: undefined }, status: { ...TAKEN, state: "answers_checked" }, review: { state: "answers_checked" } });
+  await opened(tab);
+  expect(tab.buttons(UNLOCK)).toEqual([]);
+  await tab.relock(AT_WORK);
+  await drawn();
+  expect(tab.buttons(UNLOCK)).toHaveLength(1);
+  await tab.relock(MINE);
+  await drawn();
+  expect([tab.buttons(UNLOCK), line(tab)]).toEqual([[], UNLOCKED]);
+});
+
+test.each(["created", "form_captured", "drafted", "answers_checked"])("taken over at %s: an answer adjusted is the candidate's to copy, and the window says no agent goes on", async (state) => {
+  const tab = agentTab({ entry: EARLY, status: { ...HANDED, state }, review: { state }, rewrites: [{ status: 200, body: NEW }] });
+  await opened(tab);
+  expect(line(tab)).toBe(UNLOCKED);
+  tab.pick("Pourquoi Northwind ?");
+  tab.pick("Plus court");
+  await drawn();
+  expect(tab.view.textContent).toContain("Réponse ajustée : copie-la dans la page.");
+  const view = await openWindow();
+  expect(view.querySelector(".block strong")?.textContent).toBe("Tu as repris la main");
+  expect(view.querySelector('[data-state="running"], [data-state="error"]')).toBeNull();
+});
+
+test("a Review the takeover ended is said stopped in the window, not failed, and can be run again", async () => {
+  agentTab({ entry: MINE, status: { ...TAKEN, review: "stopped", taken_over: true }, review: { state: "filled" } });
+  const review = (await openWindow()).querySelector(".review");
+  expect([review?.className, review?.querySelector("strong")?.textContent]).toEqual(["block review", "Relecture arrêtée : tu as repris la main"]);
+  expect(review?.querySelector("button")?.textContent).toBe("Relancer la relecture");
 });
 
 const EARLY = { ...MINE, reads: false }, BEFORE = { ...TAKEN, state: "created", filled: null, review: null, by_code: true };

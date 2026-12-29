@@ -154,6 +154,8 @@ def _draft_application(
         application = session.get_one(Application, application_id)
         if application.state != ApplicationState.FORM_CAPTURED:
             raise DraftingError(f"application {application_id} is {application.state}")
+        if application.copilot_taken_over_at is not None:  # queued before: no agent starts on it
+            raise DraftingError(f"application {application_id} was taken over")
         offer = session.get_one(Offer, application.offer_id)
         sent = {"title": offer.title, "company": offer.company, "description": offer.description}
         offer_id, fields = offer.id, application.form_fields or []

@@ -184,6 +184,8 @@ def plan_fill(
         application = session.get_one(Application, application_id)
         if application.state != ApplicationState.ANSWERS_CHECKED:
             raise FillingError(f"Application {application_id} is {application.state}.")
+        if application.copilot_taken_over_at is not None:  # the candidate alone fills it
+            raise FillingError(f"Application {application_id} was taken over.")
         fields, offer_id = application.form_fields or [], application.offer_id
         offer = session.get_one(Offer, offer_id)
         offer_text = (offer.title, offer.description, offer.contract)
@@ -255,6 +257,7 @@ def plan_fill(
     except Exception as error:  # these messages hold no candidate data
         known = isinstance(error, AgentError | FillingError | CvError | ProfileError)
         with Session(database) as session, session.begin():
+            hold_write_lock(session)  # a takeover that ended this plan is read, not written over
             if _last_move(session, application_id) == read_at:  # else a newer plan owns it
                 why = error.code if isinstance(error, _CvChecksFailed) else str(error)
                 _keep_failure(session, application_id, why if known else type(error).__name__)
@@ -301,7 +304,8 @@ def record_failure(database: Engine, application_id: int, error: str) -> None:
 
 def _keep_failure(session: Session, application_id: int, error: str) -> None:
     application = session.get_one(Application, application_id)
-    if application.state == ApplicationState.ANSWERS_CHECKED:
+    taken = application.copilot_taken_over_at is not None  # it ended the plan: no failure
+    if application.state == ApplicationState.ANSWERS_CHECKED and not taken:
         application.fill_error = error
         application.fill_plan = None  # an old plan is not offered after a failed re-plan
         application.fill_fields = None

@@ -15,5 +15,5 @@ On 28 December 2026, on a site whose form applAI had not read, the lock (ADR 001
 
 ## Consequences
 
-- While an agent works in the tab, the candidate still waits: giving them a way out is another decision.
+- While an agent works in the tab, the candidate's clicks are cancelled: `Take over` is their way out ([ADR 0025](0025-a-takeover-ends-the-agents-run-at-any-moment.md)).
 - A site that sends more than a minute after the click, or from another form than the button's, has its send cancelled.

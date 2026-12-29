@@ -22,7 +22,15 @@ from applai.chrome.send_lock import TAB_LEFT
 from applai.control.supervisor import Blocked
 from applai.form.fill_queue import FORM_FILLER, TO_VALIDATE, FillWait, waiting
 from applai.form.review.problems import lists_without_choices
-from applai.models import Application, DraftAnswer, Label, Offer, OfferOrigin, StateChange
+from applai.models import (
+    REVIEW_STOPPED,
+    Application,
+    DraftAnswer,
+    Label,
+    Offer,
+    OfferOrigin,
+    StateChange,
+)
 from applai.offers.contract import offer_contract_type
 from applai.offers.quota import became_sent
 from applai.orchestrator import ENDED_STATES, ApplicationState
@@ -242,7 +250,7 @@ def _cause(
         (created and a.form_agent_error)
         or a.draft_error
         or (a.state in (_S.FORM_CAPTURED, _S.ANSWERS_CHECKED) and (a.fill_error or form))
-        or (a.state == _S.FILLED and a.review_error)
+        or (a.state == _S.FILLED and a.review_error not in (None, REVIEW_STOPPED))
         or (a.state == _S.VALIDATED and a.send_error)
     )
     return Cause(code="step_failed") if failed else None

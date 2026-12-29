@@ -29,7 +29,7 @@ from applai.form.review.problems import (
     merged_fields,
 )
 from applai.form.unread_fields import join, joining
-from applai.models import Application, DraftAnswer, Offer
+from applai.models import REVIEW_STOPPED, Application, DraftAnswer, Offer
 from applai.offers.triage import prompt_facts
 from applai.orchestrator import SENT_STATES, Actor, ApplicationState, move
 from applai.profile import Profile
@@ -72,7 +72,10 @@ def review_form(
     handed in, then drafts it. Nothing else follows (ADR 0018)."""
     with Session(database) as session:
         app = session.get_one(Application, application_id)
-        if app.state not in (ApplicationState.FILLED, ApplicationState.REVIEWED):
+        stopped = (
+            app.review_error == REVIEW_STOPPED
+        )  # queued before the takeover: a retry clears it
+        if stopped or app.state not in (ApplicationState.FILLED, ApplicationState.REVIEWED):
             raise ReviewError(f"Application {application_id} is {app.state}.")
         reviewed = _fill(app)
         offer = session.get_one(Offer, app.offer_id)
@@ -144,10 +147,10 @@ def review_form(
 
 def _fill(app: Application) -> tuple[Any, ...]:
     """The fill Review reads: its state, fields and count (applai.form.fill_queue.form_filled). A
-    copilot application's send does not make it another fill; its drop does."""
+    copilot application's send does not make it another fill; its drop and its takeover do."""
     copilot = app.copilot_at is not None
     state = None if copilot and app.state in _COPILOT_REVIEWED else app.state
-    return state, app.filled_fields, app.unread_fields, app.fill_count
+    return state, app.filled_fields, app.unread_fields, app.fill_count, app.copilot_taken_over_at
 
 
 _COPILOT_REVIEWED = (ApplicationState.FILLED, *SENT_STATES)
@@ -160,6 +163,7 @@ def _record(
     its message when it holds no candidate data, else its type's name."""
     known = isinstance(error, AgentError | ReviewError | CvError)
     with Session(database) as session, session.begin():
+        hold_write_lock(session)  # a takeover that ended this run is read, not written over
         app = session.get_one(Application, application_id)
         if _fill(app) == reviewed:
             app.review_error = str(error) if known else type(error).__name__

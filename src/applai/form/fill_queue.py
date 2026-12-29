@@ -41,10 +41,12 @@ class FillWait(BaseModel):
 def waiting(application: Application) -> bool:
     """Whether the form_filler agent is to fill the application, whoever read its form (ADR
     0013): planned, and no failure since; answers_checked, or filled once and asked to fill
-    again (FILL_AGAIN_STATES); a form code read, once code reported its plan (ADR 0019)."""
+    again (FILL_AGAIN_STATES); a form code read, once code reported its plan (ADR 0019); one the
+    candidate took over, only at their ask to fill again (ADR 0025)."""
     again = application.state in FILL_AGAIN_STATES and application.fill_again_at is not None
+    checked = application.state == ApplicationState.ANSWERS_CHECKED
     return (
-        (application.state == ApplicationState.ANSWERS_CHECKED or again)
+        ((checked and application.copilot_taken_over_at is None) or again)
         and application.fill_plan is not None
         and application.fill_error is None
         and not (application.copilot_at is not None and application.copilot_tab_id is None)

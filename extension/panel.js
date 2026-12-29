@@ -7,7 +7,7 @@
 // screen: title line, intro, what changed), files.js (« Joindre ici »), preview.js (a
 // file's PDF in its screen), infos.js (« Mes infos »: the profile's values to copy),
 // question.js (« Nouvelle réponse », which the menu's click on a box opens it on: background/menu.js),
-// lock.js (an agent's tab: why its send is locked, « Débloquer l'envoi »), offer.js (an accepted
+// lock.js (an agent's tab: why its send is locked, Take over), offer.js (an accepted
 // offer's page, before copilot takes its application);
 // page.js holds what runs in the page. This module opens the panel, follows the tab's lock, reads the
 // status again while something is missing, and draws the sections one under the other. It sends nothing (ADR 0003).
@@ -153,8 +153,8 @@ async function followLock(current, lock) {
 }
 
 // Whether nothing more will arrive: the files and answers are all there (the fill is planned), a step
-// failed, or the application is sent or dropped.
-const settled = (status) => status.state in ENDED || status.failed != null || status.filled != null;
+// failed, the candidate took over, or the application is sent or dropped.
+const settled = (status) => status.state in ENDED || status.failed != null || status.filled != null || status.taken_over === true;
 
 // Reads the status again every POLL_MS while the files or the answers are not all there, or a page an
 // agent fills may still change (panel.waits), as long as the panel is the last one opened; a read
@@ -194,7 +194,7 @@ function sections(show, tabId, first, draft, ask, { entry, reopen, path }) {
     else show(send.nodes(), overview.nodes(), cv.row(), files.nodes(), overview.entry());
   };
   const shared = { applicationId: status.application_id, redraw, current: () => status };
-  const send = sendSection({ ...shared, entry, reopen });
+  const send = sendSection({ ...shared, tabId, entry, reopen });
   const preview = previewSection(shared);
   const list = answersSection({ ...shared, tabId, call: change, preview, join: (slot) => files.join(slot), renewed: (slot) => files.renewed(slot), first: draft, back: () => overview.read() });
   const overview = overviewSection({ ...shared, tabId, draft: list.draft, pick: list.pick, infos: () => infos.open() });

@@ -1,7 +1,7 @@
 // The worker's side of the send lock: src/applai/chrome/send_lock.py is applAI's.
 import { readLanguage, t } from "../texts.js";
 import { applaiFetch, send } from "./connection.js";
-import { hideOverlay, showOverlay } from "./overlay.js";
+import { hideOverlay, showNotice, showOverlay } from "./overlay.js";
 
 // The send lock of the filling agents' tabs (ADR 0011). applAI lists each agent's tab until final
 // validation; lock.js, in every page and frame, asks the service worker whether its tab is locked,
@@ -11,6 +11,7 @@ import { hideOverlay, showOverlay } from "./overlay.js";
 export const LOCKS_KEY = "send-locks";
 const LOST_LOCKS_KEY = "send-locks-lost"; // locks from a previous Chrome session, awaiting /failure
 export const LOCK = "applai-lock"; // the type of lock.js's question
+export const CANCELLED = "applai-lock-cancelled"; // of its message once a page, a click of the candidate's cancelled
 export const lastLocks = { tabs: null }; // {tabId: {applicationId, reads, ...}}, none until listed
 // A copilot lock's hosts, given while an agent works in its tab: the tab must stay on them. Its
 // allowedHosts, given for every lock: a « Postuler » link to them opens the form (lock.js).
@@ -216,6 +217,15 @@ export async function lockAnswer(tabId, browser, known = lastLocks) {
   } catch {
     return { locked: true };
   }
+}
+
+// lock.js cancelled a click of the candidate's: the tab's page says why, whatever frame it was in,
+// and names the panel's Take over; nothing in a tab whose lock went off since.
+export async function sayCancelled(tabId, browser, known = lastLocks) {
+  const { locked } = await lockAnswer(tabId, browser, known);
+  if (!locked) return;
+  await readLanguage(browser);
+  await browser.scripting.executeScript({ target: { tabId }, func: showNotice, args: [t("lock.cancelled")] }).catch(() => {});
 }
 
 // A locked tab closed: applAI records the failure, and the agent's next call stops it. A lifted

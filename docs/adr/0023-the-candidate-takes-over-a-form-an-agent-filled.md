@@ -9,6 +9,7 @@ The lock (ADR 0011) cannot tell the candidate's click from the agent's, so in a 
 - **No agent starts on it by itself afterwards**: the supervisor leaves it alone, until its answers are reopened. The candidate may still ask for a review or a new fill.
 
 - Amended by [ADR 0024](0024-a-click-the-candidate-makes-is-never-cancelled-where-no-agent-works.md): in a copilot tab no agent works in, a trusted click is the candidate's, and the lock tells it from a script's.
+- Amended by [ADR 0025](0025-a-takeover-ends-the-agents-run-at-any-moment.md): it no longer waits for the agents, it ends their run, at any state below `validated`.
 
 ## Considered options
 

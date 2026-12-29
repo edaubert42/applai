@@ -812,7 +812,7 @@ def test_the_side_panel_unlocks_the_send_of_a_tab_an_agent_filled(engine: Engine
         page.get_by_text("Aucune candidature d'applAI dans cet onglet.").wait_for()
         lock(page)
         page.reload()
-        unlock = page.get_by_role("button", name="Débloquer l'envoi")
+        unlock = page.get_by_role("button", name="Reprendre la main")
         unlock.wait_for()
         locked = page.locator("#view").inner_text().splitlines()
         crowded = [*page.evaluate(CROWDED), *page.locator(".state:visible").all()]
@@ -834,7 +834,8 @@ def test_the_side_panel_unlocks_the_send_of_a_tab_an_agent_filled(engine: Engine
     with filling_client(data_dir) as client:
         done = _window(client, act, url=FORM_PAGE, file="panel.html")
 
-    assert "Envoi bloqué jusqu'à ta vérification : relis la page, puis débloque." in done["locked"]
+    checks = "Envoi bloqué jusqu'à ta vérification : relis la page, puis reprends la main."
+    assert checks in done["locked"]
     assert "Ville : Champ obligatoire vide." in done["locked"]
     assert (done["crowded"], done["listed"], done["posts"]) == ([], False, [{"tab_id": TAB}])
     assert done["woken"] == {"type": "applai-wake"}
@@ -874,7 +875,10 @@ def test_the_window_on_a_tab_an_agent_filled_says_its_send_is_locked_and_posts_n
         done = _window(client, act, url=FORM_PAGE, html="<form></form>")
 
     assert "Brightlake" in done["view"]
-    assert "Envoi bloqué jusqu'à ta vérification : relis la page, puis débloque." in done["view"]
+    assert (
+        "Envoi bloqué jusqu'à ta vérification : relis la page, puis reprends la main."
+        in done["view"]
+    )
     assert (done["buttons"], done["posts"]) == (["Ouvrir le panneau"], [])
     assert done["panel"] == {"tabId": TAB}
 
