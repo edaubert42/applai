@@ -251,7 +251,7 @@ _AGENT_HINTS: dict[str, Hint] = {
     INVALID_CITATION: "invalid_citation",
     CHROME_NOT_CONNECTED: "reconnect_chrome",
 }
-_NOT_ENDED = (RUNNING, INTERRUPTED)
+_NOT_ENDED = (RUNNING, INTERRUPTED, FailureKind.STOPPED)
 # The agents that run in Chrome (ADR 0011): only their runs say whether it is connected.
 _CHROME_AGENTS = (FORM_READER, FORM_FILLER)
 
@@ -275,7 +275,8 @@ def _over(run: AgentRun, any_ok: _Dt) -> bool:
 
 
 def _agents(s: Session, uid: int, now: datetime) -> list[dict[str, Any]]:
-    # Neither says anything of Claude's health: the run has not ended, or applAI stopped.
+    # None says anything of Claude's health: the run has not ended, applAI stopped, or the
+    # candidate took the application over.
     q = select(AgentRun).where(AgentRun.user_id == uid, AgentRun.outcome.not_in(_NOT_ENDED))
     by_agent: dict[str, list[AgentRun]] = defaultdict(list)
     for r in s.scalars(q.order_by(AgentRun.started_at.desc(), AgentRun.id.desc())):

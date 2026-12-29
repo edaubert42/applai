@@ -152,7 +152,6 @@ def test_the_candidates_send_is_recorded_as_copilots_once(
 
 TAKEN = {"copilot_at": AT, "copilot_tab_id": TAB, "copilot_language": "fr"}
 CLOSED = {"lock_tab": None, "fill_error": "fill_lock_failed"}
-REFILL_FAILED = {"fill_again_at": AT, "fill_error": "fill_agent_failed"}
 
 
 @pytest.mark.parametrize(
@@ -161,22 +160,19 @@ REFILL_FAILED = {"fill_again_at": AT, "fill_error": "fill_agent_failed"}
         ("reviewed", {}, OTHER, copilot_take_over.OTHER_TAB),
         ("reviewed", CLOSED, TAB, copilot_take_over.TAB_LOST),
         ("reviewed", {"lock_tab": None}, TAB, copilot_take_over.TAB_LOST),  # rescued from a drop
-        ("created", {}, TAB, copilot_take_over.NOT_FILLED),
-        ("form_captured", {}, TAB, copilot_take_over.NOT_FILLED),
-        ("drafted", {}, TAB, copilot_take_over.NOT_FILLED),
-        ("answers_checked", {}, TAB, copilot_take_over.NOT_FILLED),
-        ("filled", {"review_problems": None}, TAB, copilot_take_over.REVIEWING),
-        ("reviewed", {"review_problems": None}, TAB, copilot_take_over.REVIEWING),  # filled again
-        ("reviewed", {"fill_again_at": AT}, TAB, copilot_take_over.FILLING_AGAIN),
-        ("form_checked", REFILL_FAILED, TAB, copilot_take_over.FILLING_AGAIN),
+        ("created", {"lock_tab": None}, TAB, copilot_take_over.TAB_GONE),
+        ("answers_checked", CLOSED, TAB, copilot_take_over.TAB_GONE),
+        ("created", {}, OTHER, copilot_take_over.OTHER_TAB),
+        ("drafted", {"lock_tab": None, "read_tab": TAB}, OTHER, copilot_take_over.TAB_GONE),
         ("validated", {}, TAB, copilot_take_over.VALIDATED),
+        ("validated", {"fill_again_at": AT}, TAB, copilot_take_over.VALIDATED),
         ("validated", {"send_authorized_at": AT}, TAB, copilot_take_over.VALIDATED),
         ("sent", {}, TAB, copilot_take_over.SENT),
         ("refused", {}, TAB, copilot_take_over.REFUSED),
         ("dropped", {}, TAB, copilot_take_over.DROPPED),
         ("filled", TAKEN, OTHER, copilot_take_over.ELSEWHERE),
         ("filled", TAKEN | {"copilot_tab_id": None}, OTHER, copilot.TAB_CLOSED),
-        ("filled", TAKEN | {"fill_again_at": AT}, TAB, copilot_take_over.FILLING_AGAIN),
+        ("created", TAKEN, OTHER, copilot_take_over.ELSEWHERE),
         ("created", {"by_hand_at": AT}, TAB, by_hand.BY_HAND),
     ],
 )
@@ -190,16 +186,19 @@ def test_a_refusal_names_its_cause_and_writes_nothing(
     assert (_row(engine, app_id), moves(engine, app_id)) == (before, [])
 
 
-@pytest.mark.parametrize("agent", ["form_filler", "form_reader", "review"])
-def test_an_agent_holding_its_lock_on_it_refuses_it_until_it_ends(env: Env, agent: str):
+@pytest.mark.parametrize("agent", ["form_filler", "form_reader", "drafting"])
+def test_a_stage_that_still_holds_the_application_refuses_it_until_it_ends(
+    env: Env, monkeypatch: pytest.MonkeyPatch, agent: str
+):
     _, engine, watch, client, _ = env
+    monkeypatch.setattr(copilot_take_over, "WITHIN_S", 0.2)
     app_id, _ = _filled(engine)
     before = _row(engine, app_id)
     with watch.runner.lock(agent, application_id=app_id):
-        assert _take(client, app_id) == (409, copilot_take_over.BUSY)
+        assert _take(client, app_id) == (409, copilot_take_over.STILL_WORKING)
     assert _row(engine, app_id) == before
     assert _take(client, app_id) == (204, None)
-    assert watch.runner.held(agent) == 0
+    watch.runner.lock(agent, application_id=app_id).release()  # free again
 
 
 def test_unknown_foreign_invalid_other_origin_and_demo_posts_are_refused(env: Env):
@@ -298,8 +297,11 @@ class _During(FakeBackend):
 
 
 @pytest.mark.parametrize("seen", [False, True])
-def test_a_review_that_ends_after_the_takeover_never_moves_it_to_reviewed(env: Env, seen: bool):
+def test_a_review_that_ends_after_the_takeover_never_moves_it_to_reviewed(
+    env: Env, monkeypatch: pytest.MonkeyPatch, seen: bool
+):
     tmp_path, engine, watch, client, _ = env
+    monkeypatch.setattr(copilot_take_over, "WITHIN_S", 0.2)
     app_id, url = _filled(engine, "filled", review_problems=None, review_error=FAILED)
     answers: list[tuple[int, Any]] = []
     backend = _During(lambda: answers.append(_take(client, app_id)))
@@ -308,9 +310,15 @@ def test_a_review_that_ends_after_the_takeover_never_moves_it_to_reviewed(env: E
         watch.runner.backend = backend
         runner = watch.runner
     review_in_background(engine, tmp_path, runner, app_id, lambda: NOON)
-    assert answers == [(409, copilot_take_over.BUSY) if seen else (204, None)]
-    assert _row(engine, app_id)["state"] == ("reviewed" if seen else "filled")
-    if not seen:  # its result was of the form before: the window offers to review it again
+    assert answers == [(409, copilot_take_over.STILL_WORKING) if seen else (204, None)]
+    row = _row(engine, app_id)
+    assert (row["state"], row["review_problems"]) == ("filled", None)
+    if seen:  # told to end, it failed, where the candidate sees it; the second try works
+        assert (row["copilot_at"], row["review_error"]) == (None, "agent review failed: stopped")
+        _tick(env)  # and the supervisor starts none
+        assert (_runs(engine), _take(client, app_id)) == (["review"], (204, None))
+        assert _row(engine, app_id)["review_error"] == "review_stopped"
+    else:  # its result was of the form before: the window offers to review it again
         watch.runner.backend = FakeBackend([CLEAN])
         assert copilot_post(client, app_id, "review") == 202
         status = client.get("/api/browser/copilot", params={"url": url}).json()
@@ -343,7 +351,7 @@ def test_no_agent_starts_on_a_taken_over_application(env: Env, monkeypatch: pyte
     code_fill = f"/api/browser/code-fills/{app_id}"
     read = client.post(code_fill, json=page | {"send": True, "google_sign_in": False})
     report = client.post(f"{code_fill}/filled", json={"tab_id": TAB, "actions": []})
-    assert (read.json(), report.status_code) == ({"answer": "agent", "actions": []}, 409)
+    assert (read.status_code, report.status_code) == (409, 409)
     assert (_runs(engine), _row(engine, app_id)) == ([], before)
     for route, body in [("drop", {"reasons": ["offer_closed"]}), ("rescue", None)]:
         answer = client.post(f"/api/applications/{app_id}/{route}", json=body, headers=HERE)

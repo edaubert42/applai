@@ -15,7 +15,7 @@ from applai.apply.copilot import Refused, known
 from applai.form.cv_headline import shown_intro, title_line
 from applai.form.fill_files import CV, Slot, file_path, letter_language
 from applai.form.review.problems import ReviewProblem
-from applai.models import Application, Offer, Triage
+from applai.models import REVIEW_STOPPED, Application, Offer, Triage
 from applai.orchestrator import ENDED_STATES, ApplicationState
 from applai.profile import load_profile
 from applai.texts.capture import LINKEDIN_NO_LINK, WAITING
@@ -24,7 +24,7 @@ from applai.texts.draft.answer import COVER_LETTER
 from applai.watch import mail
 
 NO_APPLICATION = "applAI n'a pas de candidature pour cette offre."
-type ReviewState = Literal["running", "done", "failed"]
+type ReviewState = Literal["running", "done", "failed", "stopped"]
 type FormState = Literal["looked_for", "not_found", "closed", "opening", "prepared", "failed"]
 
 
@@ -72,6 +72,7 @@ class Status(BaseModel):
     cv_intro: str | None = None  # applai.form.cv_headline.shown_intro
     language: str | None  # the choices of the click; none: copilot never took it
     photo: str | None
+    taken_over: bool = False  # by the candidate, in this tab: no agent goes on by itself
     by_code: bool  # code fills the page: an answer adjusted later reaches it by itself
     fill_count: int = 0  # the fills stored: a later one attached the files rendered before it
     letter_with_cv: bool = False  # in one field: either file attached alone takes the other's place
@@ -105,6 +106,7 @@ def status(
                   filling_again=application.fill_again_at is not None,
                   by_hand=application.copilot_by_hand_at is not None, cv_error=application.cv_error,
                   language=application.copilot_language, photo=application.copilot_photo,
+                  taken_over=application.copilot_taken_over_at is not None,
                   by_code=application.code_read, fill_count=application.fill_count,
                   letter_with_cv=_together(application.fill_plan or []),
                   failed=_failed(application), review=review_state(application),
@@ -165,13 +167,14 @@ def _failed(application: Application) -> Literal["read", "draft", "fill"] | None
 
 
 def review_state(application: Application) -> ReviewState | None:
-    """Where Review of a filled form stands: failed (review_error, for a retry), done (its
-    problems), else running; none before the form is filled, once it is sent, and for a fill
-    stored before Review ran on copilot (no fill counted, migration 0057): it never will."""
+    """Where Review of a filled form stands: failed (review_error, for a retry), stopped (the
+    takeover ended it, for a retry too), done (its problems), else running; none before the form is
+    filled, once it is sent, and for a fill stored before Review ran on copilot (no fill counted,
+    migration 0057): it never will."""
     if application.state != ApplicationState.FILLED or application.fill_count == 0:
         return None
     if application.review_error is not None:
-        return "failed"
+        return "stopped" if application.review_error == REVIEW_STOPPED else "failed"
     return "running" if application.review_problems is None else "done"
 
 

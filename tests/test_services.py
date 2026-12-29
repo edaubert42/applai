@@ -421,9 +421,12 @@ def test_claude_in_chrome_is_broken_with_what_to_do_until_a_chrome_agent_run_suc
     assert (chrome["state"], chrome["hint"]) == ("green", None)
 
 
-def test_a_fill_run_whose_application_moved_on_leaves_the_form_filler_green(data_dir: Path):
-    """The candidate sent the application while it filled: the agent did nothing wrong."""
-    agents = _chrome_runs(data_dir, ("form_filler", 5, "ok"), ("form_filler", 1, "moved_on"))
+@pytest.mark.parametrize("outcome", ["moved_on", "stopped"])
+def test_a_fill_run_whose_application_moved_on_leaves_the_form_filler_green(
+    data_dir: Path, outcome: str
+):
+    """The candidate sent it, or took it over, while it filled: the agent did nothing wrong."""
+    agents = _chrome_runs(data_dir, ("form_filler", 5, "ok"), ("form_filler", 1, outcome))
     filler = {row["id"]: row for row in agents}["form_filler"]
     assert (filler["state"], filler["last_error"], filler["hint"]) == ("green", None, None)
 

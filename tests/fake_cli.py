@@ -11,11 +11,13 @@ OUTPUT = {"score": 4, "reasons": ["Lyon", "data engineering"]}
 # Stands for `claude`: records its arguments, stdin and environment, then does what
 # scenario.json says.
 FAKE_CLI = """\
-import json, os, sys, time
+import json, os, signal, sys, time
 from pathlib import Path
 
 here = Path(__file__).parent
 scenario = json.loads((here / "scenario.json").read_text())
+if scenario.get("stubborn"):
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
 call = {"argv": sys.argv[1:], "stdin": sys.stdin.read(), "env": dict(os.environ),
         "cwd": os.getcwd()}
 (here / "calls").mkdir(exist_ok=True)

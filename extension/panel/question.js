@@ -13,7 +13,7 @@ import { markSlot } from "./page.js";
 
 const START = "applai-code-fill"; // code_fill.js's start of a loop
 // Whether code writes in the page, or has not read it yet: applAI refuses the question elsewhere.
-export const writes = ({ by_code: byCode, state }) => byCode !== false || state === "created";
+export const writes = ({ by_code: byCode, state, taken_over: taken }) => byCode !== false || (state === "created" && !taken);
 
 // What it shows (applicationId, tabId, call, redraw: the panel's draw, current: the status read last,
 // back(draft): the overview read again, given the draft applAI answered, if any): open(ask) opens it on the menu's click

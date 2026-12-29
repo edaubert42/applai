@@ -2,8 +2,8 @@
 the fields code knows without a model are planned, and what holds of them is kept.
 
 POST /api/browser/code-fills/{id} takes the page the extension read in the application's copilot
-tab (another tab, or one taken over by hand: 409), its fields as readForm gives them within
-FormField's limits (else 422, nothing stored). The extension's origin only reaches it
+tab (another tab, or one taken over, there or by hand: 409), its fields as readForm gives them
+within FormField's limits (else 422, nothing stored). The extension's origin only reaches it
 (applai.app.SameOriginWrites). It answers:
 
 - fill: a created application whose read holds a form is captured from it, as the form_reader
@@ -78,6 +78,7 @@ from starlette.datastructures import State
 from applai.apply import code_step
 from applai.apply.by_hand import BY_HAND
 from applai.apply.code_after import after_read, filled_fields
+from applai.apply.copilot import TAKEN
 from applai.chrome.extension import BROWSER_PREFIX, LockedTab, record_extension_version
 from applai.chrome.send_lock import LOCK_FAILED, TAB_LEFT, assign_tab
 from applai.database import hold_write_lock
@@ -410,8 +411,8 @@ def _copilot(session: Session, application_id: int, tab_id: int) -> Application:
         raise HTTPException(404, "no such application")
     if app.copilot_at is None or app.copilot_tab_id != tab_id:
         raise HTTPException(409, f"Tab {tab_id} is not application {application_id}'s copilot tab.")
-    if app.by_hand_at is not None:
-        raise HTTPException(409, BY_HAND)  # the candidate applies to it themselves
+    if app.by_hand_at is not None or app.copilot_taken_over_at is not None:  # theirs: code stops
+        raise HTTPException(409, TAKEN if app.by_hand_at is None else BY_HAND)
     if app.state in ENDED_STATES:  # sent by the candidate meanwhile (ADR 0024)
         raise HTTPException(409, f"Application {application_id} is already {app.state}.")
     return app

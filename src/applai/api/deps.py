@@ -10,7 +10,7 @@ from fastapi import Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
 from applai.applications import Row
-from applai.apply import by_hand
+from applai.apply import by_hand, copilot
 from applai.models import LOCAL_USER_ID, Application
 from applai.offers.review import Card
 from applai.pipeline.scanner import Scanner
@@ -48,12 +48,15 @@ def _company_logos(request: Request, items: Sequence[Card | Row | Unseen]) -> No
 
 
 def _for_agents(session: Session, application_id: int) -> Application:
-    """The candidate's application an agent is to run on: 404, and 409 when it is by hand."""
+    """The candidate's application an agent is to run on: 404, and 409 when it is by hand, or was
+    taken over before its form was filled (applai.apply.copilot_take_over)."""
     application = session.get(Application, application_id)
     if application is None or application.user_id != LOCAL_USER_ID:
         raise HTTPException(404, "no such application")
     if application.by_hand_at is not None:
         raise HTTPException(409, by_hand.BY_HAND)
+    if application.copilot_taken_over_at is not None and application.state in copilot.UNFILLED:
+        raise HTTPException(409, copilot.TAKEN)
     return application
 
 

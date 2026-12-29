@@ -76,6 +76,9 @@ class Application(Base):
     # ADR 0011), and when the extension reported the lock set in it; none once the lock ends.
     lock_tab: Mapped[int | None]
     lock_set_at: Mapped[datetime | None]
+    # Outside copilot, the tab the form_reader last read the form in: the extension keeps it locked
+    # once applAI ended its lock, and the candidate may take over there.
+    read_tab: Mapped[int | None]
     # The tab locked when final validation lifted its lock: the only one the extension sends in.
     send_tab: Mapped[int | None]
     # CV tailoring (texts.cv_tailoring): the title line kept, none for the source's; the photo
@@ -109,8 +112,9 @@ class Application(Base):
     copilot_sign_in_at: Mapped[datetime | None]
     # When code followed the form's URL step in the copilot tab, once (applai.apply.code_fill).
     copilot_step_at: Mapped[datetime | None]
-    # When the candidate took over, in its tab, the form an agent filled (applai.apply.
-    # copilot_take_over): no agent starts on it by itself, until its answers are reopened.
+    # When the candidate took the application over in an agent's tab (applai.apply.
+    # copilot_take_over): no agent starts on it by itself, until its answers are reopened or, below
+    # filled, a new click.
     copilot_taken_over_at: Mapped[datetime | None]
     # By hand (apply.by_hand): when the candidate added it to apply themselves; no agent runs.
     by_hand_at: Mapped[datetime | None]
@@ -147,8 +151,10 @@ class Application(Base):
     @property
     def code_read(self) -> bool:
         """Whether the extension's read captured the form (code_fill_reports kept, none yet:
-        empty) and the form_reader never read it in Chrome (applai.apply.code_fill)."""
-        return self.code_fill_reports is not None and self.read_in_chrome_at is None
+        empty), the form_reader never read it in Chrome (applai.apply.code_fill), and code still
+        fills it: not once the candidate took it over."""
+        by_code = self.code_fill_reports is not None and self.read_in_chrome_at is None
+        return by_code and self.copilot_taken_over_at is None
 
     @property
     def copilot_tab_closed(self) -> bool:
@@ -292,6 +298,7 @@ BLOCKED, HANDED_OVER = "blocked", "handed_over"
 # (applai.api.browser) and fast apply names its other codes (applai.apply.fast_apply).
 FILL_AGAIN = "fill_again"
 TAKEN_OVER = "taken_over"  # likewise, by the candidate in its tab (apply.copilot_take_over)
+REVIEW_STOPPED = "review_stopped"  # the review_error of a Review that takeover ended: no failure
 
 
 def stop(application: Application, code: str) -> None:
