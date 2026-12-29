@@ -43,8 +43,11 @@ from applai.trace import utc_now
 DEMO_DIR = Path(__file__).parents[1] / "demo" / "candidate"
 PROFILE = load_profile(DEMO_DIR)
 OFFER_URL = "https://jobs.example.org/pivoine/1"
-OFFER = {"title": "Data engineer", "company": "Pivoine Analytics",
-         "description": "Pivoine Analytics suit les prêts des bibliothèques."}  # fmt: skip
+OFFER = {
+    "title": "Data engineer",
+    "company": "Pivoine Analytics",
+    "description": "Pivoine Analytics suit les prêts des bibliothèques.",
+}
 LETTER_FIELD = {"label": "Lettre de motivation", "type": "textarea", "required": False}
 QUESTION = {"label": "Pourquoi Pivoine Analytics ?", "type": "textarea", "required": False}
 QUOTE = "Notre modèle prévoit l'affluence de 40 bibliothèques, chaque matin."
@@ -73,8 +76,9 @@ def _application(engine: Engine, *fields: dict[str, Any], **more: Any) -> int:
         session.add(offer)
         session.flush()
         state = more.pop("state", "form_captured")
-        application = Application(user_id=1, offer_id=offer.id, state=state,
-                                  form_fields=[*fields], **more)  # fmt: skip
+        application = Application(
+            user_id=1, offer_id=offer.id, state=state, form_fields=[*fields], **more
+        )
         session.add(application)
         session.flush()
         return application.id
@@ -153,11 +157,19 @@ OWN_PAGE = "the offer's own page"
     [
         (_nothing, CLIENTS, "Notre modèle prévoit l'affluence de 90 bibliothèques.", NOT_THERE),
         (_nothing, CLIENTS, "Nos clients.", NOT_THERE),  # two words prove nothing
-        (_page(f"<script>{QUOTE}</script><style>{QUOTE}</style><p>Vide</p>"), CLIENTS, QUOTE,
-         NOT_THERE),
+        (
+            _page(f"<script>{QUOTE}</script><style>{QUOTE}</style><p>Vide</p>"),
+            CLIENTS,
+            QUOTE,
+            NOT_THERE,
+        ),
         (_answers(httpx2.Response(403, html=PAGE)), CLIENTS, QUOTE, "its page answered HTTP 403"),
-        (_answers(httpx2.ReadTimeout("slow")), CLIENTS, QUOTE,
-         "its page could not be read: ReadTimeout"),
+        (
+            _answers(httpx2.ReadTimeout("slow")),
+            CLIENTS,
+            QUOTE,
+            "its page could not be read: ReadTimeout",
+        ),
         (_page(PAGE + "<p>" + "a" * MAX_PAGE_BYTES), CLIENTS, QUOTE, TOO_LONG),
         (_page(PAGE + PASSWORD), CLIENTS, QUOTE, SIGN_IN),
         (_redirects("/bienvenue", PAGE + PASSWORD), CLIENTS, QUOTE, SIGN_IN),
@@ -176,7 +188,7 @@ OWN_PAGE = "the offer's own page"
         (_nothing, OFFER_URL, QUOTE, OWN_PAGE),
         (_redirects(OFFER_URL), CLIENTS, QUOTE, OWN_PAGE),
     ],
-)  # fmt: skip
+)
 def test_a_fact_code_cannot_find_on_a_public_page_is_dropped_and_the_trace_says_why(
     engine: Engine, web: Web, script: Callable[[Web], None], url: str, quote: str, reason: str
 ):
@@ -229,8 +241,10 @@ def test_a_failed_run_is_traced_stores_nothing_and_the_next_first_draft_tries_ag
     assert _stored(engine, application_id) == (None, None, "form_captured")
     _draft(engine, application_id, backend)
     assert _runs(engine)[2:] == [
-        ("company_reader", "ok"), ("drafting", "ok"), ("drafting_judge", "ok"),
-    ]  # fmt: skip
+        ("company_reader", "ok"),
+        ("drafting", "ok"),
+        ("drafting_judge", "ok"),
+    ]
     facts, _, state = _stored(engine, application_id)
     assert (facts, state) == ([fact(QUOTE)], "drafted")
 
@@ -240,10 +254,18 @@ def test_a_run_cut_short_by_a_stop_reads_as_not_read_yet_and_the_retry_reads(
 ):
     application_id = _application(engine, LETTER_FIELD)
     with Session(engine) as session, session.begin():
-        session.add(AgentRun(user_id=1, offer_id=1, application_id=application_id,
-                             agent="company_reader", model="claude-sonnet-5-6",
-                             started_at=datetime(2026, 12, 29), duration_ms=0,
-                             outcome="running"))  # fmt: skip
+        session.add(
+            AgentRun(
+                user_id=1,
+                offer_id=1,
+                application_id=application_id,
+                agent="company_reader",
+                model="claude-sonnet-5-6",
+                started_at=datetime(2026, 12, 29),
+                duration_ms=0,
+                outcome="running",
+            )
+        )
 
     with client_with(data_dir, OnTheWeb([FOUND], DRAFT)) as client:
         with Session(engine) as session:
@@ -286,7 +308,7 @@ def test_a_redraft_a_short_letter_and_a_form_read_again_reuse_what_is_stored(
 ):
     application_id = _application(engine, LETTER_FIELD)
     letter = padded([[{"text": text, "facts": ["F1"]}] for text in LETTER], 175)
-    output = {"answers": {}, "formal": False, "cover_letter": letter}
+    output: dict[str, Any] = {"answers": {}, "formal": False, "cover_letter": letter}
     short = AgentResult(output=output, usage=Usage(model="opus"))
     judged = judge_result(True, True, True)
     backend = OnTheWeb([found(*facts)], [*DRAFT, *DRAFT, short, judged, *DRAFT])

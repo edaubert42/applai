@@ -47,8 +47,12 @@ _PLAIN = str.maketrans(
 )
 
 _TEXT = {"type": "string", "minLength": 1, "maxLength": 600}
-_FACT = {"type": "object", "properties": {"text": _TEXT, "quote": _TEXT, "url": {"type": "string"}},
-         "required": ["text", "quote", "url"], "additionalProperties": False}  # fmt: skip
+_FACT = {
+    "type": "object",
+    "properties": {"text": _TEXT, "quote": _TEXT, "url": {"type": "string"}},
+    "required": ["text", "quote", "url"],
+    "additionalProperties": False,
+}
 SCHEMA: dict[str, Any] = {
     "type": "object",
     "properties": {"facts": {"type": "array", "items": _FACT, "maxItems": MAX_FACTS}},
@@ -104,9 +108,14 @@ class _PublicHosts(httpx2.HTTPTransport):
 def company_spec(offer: Offer) -> AgentSpec:
     """What the company_reader is sent: the offer alone, nothing of the candidate."""
     sent = {"company": offer.company, "title": offer.title, "description": offer.description}
-    return AgentSpec(name=AGENT, model=COMPANY_READER_MODEL, effort=COMPANY_READER_EFFORT,
-                     system_prompt=SYSTEM_PROMPT, json_schema=SCHEMA,
-                     input=json.dumps(sent, ensure_ascii=False, indent=2))  # fmt: skip
+    return AgentSpec(
+        name=AGENT,
+        model=COMPANY_READER_MODEL,
+        effort=COMPANY_READER_EFFORT,
+        system_prompt=SYSTEM_PROMPT,
+        json_schema=SCHEMA,
+        input=json.dumps(sent, ensure_ascii=False, indent=2),
+    )
 
 
 def read_company(runner: AgentRunner, database: Engine, application_id: int) -> None:
