@@ -1,8 +1,8 @@
 """The search of LinkedIn's public offers page, on a schedule of its own beside the scans.
 
-tick() runs every few minutes while applAI does (applai.app), and searches from OPENS to CLOSES every
-day, the candidate's time, when applai.watch.page.linkedin_search says one is due: that is kept in
-the database before the request, so a restart or a second run never asks again too soon.
+tick() runs every few minutes while applAI does (applai.app), and searches from OPENS to CLOSES
+every day, the candidate's time, when applai.watch.page.linkedin_search says one is due: that is
+kept in the database before the request, so a restart or a second run never asks again too soon.
 It is no scan and writes no Scan row. Its new offers are screened as they are added, so a scan
 running meanwhile never reads one unscreened; those that pass are read and triaged at once
 (applai.pipeline.linkedin_round), with those a round that stopped left unread. What went wrong is
