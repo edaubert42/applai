@@ -29,10 +29,3 @@ class RunLock:
 
     def __exit__(self, *_: object) -> None:
         self.release()
-
-
-def locked_subject(*, offer_id: int | None = None, application_id: int | None = None) -> str:
-    """What a lock is on: one offer or one application."""
-    if (offer_id is None) == (application_id is None):
-        raise ValueError("a lock is on an offer_id or an application_id, one of them")
-    return f"offer {offer_id}" if application_id is None else f"application {application_id}"

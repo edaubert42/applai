@@ -56,10 +56,13 @@ _WORD = (
     r"(?:jobs?|careers?|positions?|openings?|vacanc(?:y|ies)|internships?|recruitment|offers?"
     r"|offres?|emplois?|annonces?|postes?|stages?|alternances?|carri[eè]res?|recrutements?)"
 )
-# A path segment that names a list of jobs, never one: « offres-d-emploi », « careers-2026 ».
-_LIST = rf"(?:(?:nos|our|open)[-_])?{_WORD}(?:[-_](?:d[-_'])?{_WORD})*(?:(?<=[st])[-_]20\d\d)?"
+# A path segment under which jobs are listed: « offres-d-emploi », « career ».
+_LIST = rf"(?:(?:nos|our|open)[-_])?{_WORD}(?:[-_](?:d[-_'])?{_WORD})*"
+# One that names no job, maybe dated: it holds a plural (« careers-2026 »), or says recruitment.
+# In the singular it may be a job's own name: « /careers/internship ».
+_LISTS = rf"(?=[^/]*(?:s|recrutement|recruitment)[-_/]){_LIST}(?:[-_]20\d\d)?"
 _FORM = re.compile(  # a form's path under its job's, whose name holds a digit or follows a list's
-    rf"(/(?!{_LIST}/)[^/]*\d[^/]*|/{_LIST}/(?!{_LIST}/)[^/]+)"
+    rf"(/(?!{_LISTS}/)[^/]*\d[^/]*|/(?:{_LISTS}|{_LIST})/(?!{_LISTS}/)[^/]+)"
     r"/(?:apply|applications?(?:/new)?|postuler|candidater|candidatures?)/*$",
     re.I,
 )

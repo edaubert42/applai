@@ -38,7 +38,7 @@ from jsonschema import Draft202012Validator
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import Engine
 
-from applai.run_lock import RunLock, locked_subject
+from applai.run_lock import RunLock
 from applai.trace import OK, RUNNING, UNEXPECTED, Run, finish_run, record_run, utc_now
 
 MAX_PARALLEL_AGENTS = 3
@@ -77,6 +77,13 @@ class AlreadyRunning(Exception):
 
 class StillRunning(Exception):
     """A run told to end, or a stage that holds its lock, still goes on after the wait."""
+
+
+def locked_subject(*, offer_id: int | None = None, application_id: int | None = None) -> str:
+    """What a lock is on: one offer or one application."""
+    if (offer_id is None) == (application_id is None):
+        raise ValueError("a lock is on an offer_id or an application_id, one of them")
+    return f"offer {offer_id}" if application_id is None else f"application {application_id}"
 
 
 class _Frozen(BaseModel):

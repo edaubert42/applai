@@ -11,12 +11,12 @@ from pathlib import Path
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
-from applai.agents import AgentError, AgentRunner, AlreadyRunning
+from applai.agents import AgentError, AgentRunner, AlreadyRunning, locked_subject
 from applai.form.filling import FillingError, write_cv
 from applai.models import Application, Offer
 from applai.orchestrator import ENDED_STATES, ApplicationState
 from applai.profile import ProfileError, load_profile
-from applai.run_lock import RunLock, locked_subject
+from applai.run_lock import RunLock
 from applai.settings import SettingsError, cv_reword_bullets
 from applai.texts.cv_tailoring import AGENT, ask, store
 from applai.texts.draft.answer import AnswerStatus

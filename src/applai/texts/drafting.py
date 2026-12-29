@@ -34,7 +34,7 @@ from typing import Any
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
-from applai.agents import AgentError, AgentRunner
+from applai.agents import AgentError, AgentRunner, locked_subject
 from applai.models import Application, DraftAnswer, Label, Offer, StateChange
 from applai.offers.contract import TRAINEESHIPS, offer_contract_type
 from applai.orchestrator import (
@@ -46,7 +46,7 @@ from applai.orchestrator import (
     move,
 )
 from applai.profile import Profile
-from applai.run_lock import RunLock, locked_subject
+from applai.run_lock import RunLock
 from applai.settings import SettingsError, cv_reword_bullets
 from applai.texts.cv_tailoring import store, tailor_cv
 from applai.texts.draft.agent import (
