@@ -148,7 +148,7 @@ def test_an_interview_has_the_start_of_its_round_whichever_mail_made_it(inbox: I
 
 def test_a_mail_that_leaves_a_doubt_on_its_round_is_kept_without_a_start(inbox: Inbox):
     inbox.read("interview", **SETS)
-    inbox.read("interview", **{**SETS, "starts": LATER})
+    inbox.read("interview", **dict(SETS, starts=LATER))
     inbox.read("interview", does="moves")  # which of the two?
 
     assert [row["starts_at"] for row in inbox.replies()] == [None, LATER_UTC, START_UTC]
