@@ -37,6 +37,7 @@ NOW = datetime(2026, 12, 29, 9, 30, tzinfo=UTC)
 AT, STORED = "2026-12-29T09:30:00Z", NOW.replace(tzinfo=None)
 HOUR = timedelta(hours=1)
 UNKNOWN = 999_999
+NO_SHEET = {"prep_sheet": None, "prep_error": None, "preparing": False}  # no agent runs here
 
 
 class Clock:
@@ -131,16 +132,18 @@ def test_rounds_are_added_last_listed_changed_and_deleted(client: TestClient, ap
         "ends_at": "2027-01-05T09:45:00Z",
         "link": "https://meet.example.org/a",
         "status": "planned",
+        **NO_SHEET,
     }
-    assert second == {"id": second["id"], "position": 2, **_round(kind="exercise")}
+    assert second == {"id": second["id"], "position": 2, **_round(kind="exercise"), **NO_SHEET}
 
     # A change replaces every value of the round it names, and of no other.
     changed = _round(NOW, kind="final", status="done")
+    kept = changed | NO_SHEET
     assert _change(client, app_id, second["id"], changed) == 204
-    assert _rounds(client, app_id) == [first, {"id": second["id"], "position": 2, **changed}]
+    assert _rounds(client, app_id) == [first, {"id": second["id"], "position": 2, **kept}]
 
     assert _delete(client, app_id, first["id"]) == 204
-    assert _rounds(client, app_id) == [{"id": second["id"], "position": 1, **changed}]
+    assert _rounds(client, app_id) == [{"id": second["id"], "position": 1, **kept}]
 
 
 def test_the_id_of_a_deleted_round_is_never_the_next_ones(client: TestClient, app_id: int):
@@ -433,7 +436,7 @@ def test_two_overlapping_changes_of_a_round_never_mix_their_values(client: TestC
 
     assert answers == [204, 204]
     [found] = _rounds(client, app_id)
-    assert {k: v for k, v in found.items() if k not in ("id", "position")} in (one, two)
+    assert {k: v for k, v in found.items() if k in one} in (one, two)
 
 
 def _patch(client: TestClient, app_id: int, id: int, changes: dict[str, Any]) -> int:

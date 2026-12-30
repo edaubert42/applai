@@ -198,6 +198,10 @@ class InterviewRound(Base):
     person: Mapped[str | None]
     link: Mapped[str | None]
     status: Mapped[str]  # planned until the candidate says done or cancelled
+    # The prep sheet (applai.texts.prep_sheet.stored), kept until a newer one is ready, and why the
+    # last one asked for is not there: interrupted from its start on, until it ends.
+    prep_sheet: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    prep_error: Mapped[str | None]
 
 
 class CvChange(Base):

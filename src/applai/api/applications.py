@@ -1,5 +1,5 @@
-"""The routes of the Applications dashboard: the board, a trace, a refusal, an interview and its
-rounds, an exchange with the company."""
+"""The routes of the Applications dashboard: the board, a trace, a refusal, an interview, its
+rounds and their prep sheets, an exchange with the company."""
 
 # The helpers the modules share keep their underscore, as in app.py before the split.
 # pyright: reportPrivateUsage=false
@@ -9,8 +9,8 @@ from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
 from applai import rounds, trace
-from applai.agents import locked_subject
-from applai.api.deps import _company_logos, _Session
+from applai.agents import AlreadyRunning, locked_subject
+from applai.api.deps import _company_logos, _Session, _watch
 from applai.applications import Board, board
 from applai.chrome.extension import open_tabs
 from applai.control import supervisor
@@ -19,11 +19,18 @@ from applai.form import fill_queue
 from applai.models import LOCAL_USER_ID, Application, InterviewRound
 from applai.models.base import utc
 from applai.orchestrator import Actor, ApplicationState, move
+from applai.pipeline import prep_sheet
 from applai.texts import form_reader
 from applai.watch import glassdoor, notion
 from applai.watch.scan import Watch
 
 router = APIRouter(prefix="/api")
+
+
+def _preparing(request: Request) -> set[int]:
+    """The rounds whose prep sheet is being prepared: asked before any round is read."""
+    watch: Watch | None = request.app.state.watch
+    return prep_sheet.preparing(watch.runner) if watch else set()
 
 
 @router.get("/applications")
@@ -32,6 +39,7 @@ def applications(session: _Session, request: Request) -> Board:
     refused, dropped, archived."""
     watch: Watch | None = request.app.state.watch
     running = watch.runner.running() if watch else {}
+    preparing = _preparing(request)
     blocked = supervisor.blocked(session, LOCAL_USER_ID)
     waits = fill_queue.waits(session, request.app.state.data_dir, running)
     statuses = notion.applied_statuses(request.app.state.data_dir)
@@ -45,6 +53,8 @@ def applications(session: _Session, request: Request) -> Board:
         row.glassdoor = rated.get(row.company)
         if row.id in stand:
             row.process, row.round_position, row.round_count, row.rounds = stand[row.id]
+            for round in row.rounds:
+                round.preparing = round.id in preparing
         # A read asked for holds its lock before its run starts: the card says so at once.
         if watch and row.id is not None and row.running is None:
             on = locked_subject(application_id=row.id)
@@ -161,10 +171,33 @@ def undo_interview(
 
 
 @router.get("/applications/{application_id}/rounds")
-def interview_rounds(application_id: int, session: _Session) -> list[rounds.Listed]:
+def interview_rounds(
+    application_id: int, session: _Session, request: Request
+) -> list[rounds.Listed]:
     """The application's interview rounds, in order, whatever its state: a refusal keeps them."""
+    preparing = _preparing(request)
     _known(session, application_id)
-    return rounds.listed(session, application_id)
+    found = rounds.listed(session, application_id)
+    for round in found:
+        round.preparing = round.id in preparing
+    return found
+
+
+def _prepare_sheet(
+    request: Request, later: BackgroundTasks, application_id: int, round_id: int
+) -> bool:
+    """Prepare the round's sheet in the background, once the round is committed, under a lock the
+    task releases. False, and nothing starts, while one is being prepared or without the watch."""
+    s = request.app.state
+    if s.watch is None:
+        return False
+    try:
+        lock = prep_sheet.lock(s.watch.runner, application_id, round_id)
+    except AlreadyRunning:  # that run's sheet stands
+        return False
+    task = prep_sheet.prepare_in_background
+    later.add_task(task, s.engine, s.data_dir, s.watch.runner, round_id, lock)
+    return True
 
 
 @router.post("/applications/{application_id}/rounds", status_code=204)
@@ -176,18 +209,21 @@ def add_round(
     later: BackgroundTasks,
 ) -> None:
     """Add an interview round, the last one, to a sent application. The first interview applAI
-    hears of is recorded with it, and Notion follows, as for record_interview."""
+    hears of is recorded with it, and Notion follows, as for record_interview. A planned round's
+    prep sheet is prepared next."""
     s = request.app.state
     with session.begin():
         application = _locked_sent(session, application_id)
         first = application.interview_at is None
         if first:
             application.interview_at = utc(s.clock())
-        rounds.add(session, application, body)
+        round_id = rounds.add(session, application, body)
     if first:
         later.add_task(
             notion.write_progress_in_background, s.engine, s.data_dir, application_id, "interview"
         )
+    if body.status == "planned":
+        _prepare_sheet(request, later, application_id, round_id)
 
 
 def _locked_round(session: Session, application_id: int, round_id: int) -> InterviewRound:
@@ -201,24 +237,54 @@ def _locked_round(session: Session, application_id: int, round_id: int) -> Inter
 
 
 @router.put("/applications/{application_id}/rounds/{round_id}", status_code=204)
-def change_round(
-    application_id: int, round_id: int, body: rounds.Written, session: _Session
+def change_round(  # noqa: PLR0913 - the round, its values, and what starts its prep sheet
+    application_id: int,
+    round_id: int,
+    body: rounds.Written,
+    session: _Session,
+    request: Request,
+    later: BackgroundTasks,
 ) -> None:
-    """Replace every value of an interview round: of two changes that overlap, the later stands."""
+    """Replace every value of an interview round: of two changes that overlap, the later stands.
+    One planned again with no prep sheet yet gets it."""
     with session.begin():
-        rounds.write(_locked_round(session, application_id, round_id), body)
+        starts = rounds.write(_locked_round(session, application_id, round_id), body)
+    if starts:
+        _prepare_sheet(request, later, application_id, round_id)
 
 
 @router.patch("/applications/{application_id}/rounds/{round_id}", status_code=204)
-def patch_round(
-    application_id: int, round_id: int, body: dict[str, object], session: _Session
+def patch_round(  # noqa: PLR0913 - as change_round
+    application_id: int,
+    round_id: int,
+    body: dict[str, object],
+    session: _Session,
+    request: Request,
+    later: BackgroundTasks,
 ) -> None:
-    """Change only the values sent: of two changes that overlap, both stand."""
+    """Change only the values sent: of two changes that overlap, both stand. The prep sheet starts
+    as in change_round."""
     with session.begin():
         try:
-            rounds.change(_locked_round(session, application_id, round_id), body)
+            starts = rounds.change(_locked_round(session, application_id, round_id), body)
         except ValidationError as error:
             raise HTTPException(422, "the round would not be valid") from error
+    if starts:
+        _prepare_sheet(request, later, application_id, round_id)
+
+
+@router.post("/applications/{application_id}/rounds/{round_id}/prep-sheet", status_code=202)
+def prepare_again(
+    application_id: int, round_id: int, session: _Session, request: Request, later: BackgroundTasks
+) -> None:
+    """Prepare the round's sheet again, in the background; the one it has stays until the new one is
+    ready. 409 for a round not planned, or whose sheet is being prepared."""
+    _watch(request)
+    with session.begin():
+        if _locked_round(session, application_id, round_id).status != "planned":
+            raise HTTPException(409, f"Interview round {round_id} is not planned.")
+    if not _prepare_sheet(request, later, application_id, round_id):
+        raise HTTPException(409, f"The prep sheet of round {round_id} is being prepared.")
 
 
 @router.delete("/applications/{application_id}/rounds/{round_id}", status_code=204)

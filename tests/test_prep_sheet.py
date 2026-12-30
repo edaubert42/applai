@@ -1,0 +1,440 @@
+"""The prep sheet of an interview round (#1508): prepared once by itself, every sentence about the
+candidate citing a fact, a gap said as a gap. Real SQLite, app and files; the model is faked."""
+
+import json
+import threading
+from collections.abc import Generator
+from concurrent.futures import Future, ThreadPoolExecutor
+from contextlib import contextmanager
+from copy import deepcopy
+from pathlib import Path
+from typing import Any, get_args
+
+import pytest
+from fastapi.testclient import TestClient
+from helpers import client_with
+from reply_mails import board_row, sent_application
+from sqlalchemy import Engine
+from sqlalchemy.orm import Session
+from text_pdf import text_pdf
+
+from applai import rounds
+from applai.agents import AgentError, AgentResult, FailureKind, FakeBackend, Usage
+from applai.models import Application, DraftAnswer, Offer, SendCorrection
+from applai.texts.prep_sheet import KINDS
+
+DESCRIPTION = "Pipelines de données en temps réel pour nos entrepôts. Vous encadrez une équipe."
+FACTS = {
+    "F2": "Cut the nightly pipeline at Ventolune Énergie from 6 hours to 40 minutes with"
+    " incremental loads.",
+    "F4": "Has led a team of three engineers at Ventolune Énergie since 2025.",
+}
+SHEET: dict[str, Any] = {
+    "checks": "Votre façon de résoudre un problème de données.",
+    "requirements": [
+        {
+            "requirement": "Pipelines de données",
+            "sentences": [{"text": "Traitement passé de 6 heures à 40 minutes.", "facts": ["F2"]}],
+        },
+        {"requirement": "Données en temps réel", "to_confirm": []},
+        {"requirement": "Encadrer une équipe", "to_confirm": ["F4"]},
+    ],
+    "questions": [
+        {"question": "Décrivez un pipeline dont vous êtes fière.", "facts": ["F2"]},
+        {"question": "Que savez-vous des données en temps réel ?", "facts": []},
+    ],
+    "to_ask": ["Qui utilise les prévisions aujourd'hui ?"],
+}
+STORED = SHEET | {"kind": "technical", "facts": FACTS}
+NEWER = SHEET | {"checks": "Ce que vous avez construit vous-même."}
+TIMEOUT = AgentError("prep_sheet", FailureKind.TIMEOUT)
+
+
+def _result(output: dict[str, Any]) -> AgentResult:
+    return AgentResult(output=output, usage=Usage(model="claude-opus-5-6", cost_usd=0.2))
+
+
+@pytest.fixture
+def data_dir(profiled_dir: Path) -> Path:
+    return profiled_dir
+
+
+@pytest.fixture
+def app_id(engine: Engine) -> int:
+    return _application(engine, "Brindille")
+
+
+def _application(engine: Engine, company: str, description: str | None = DESCRIPTION) -> int:
+    id = sent_application(engine, company, "Data Engineer")
+    with Session(engine) as session, session.begin():
+        offer_id = session.get_one(Application, id).offer_id
+        session.get_one(Offer, offer_id).description = description
+    return id
+
+
+def _url(app_id: int, round_id: int | None = None, end: str = "") -> str:
+    return f"/api/applications/{app_id}/rounds" + (f"/{round_id}{end}" if round_id else "")
+
+
+def _add(client: TestClient, app_id: int, **values: Any) -> int:
+    empty = {"starts_at": None, "ends_at": None, "person": None, "link": None}
+    body = {"kind": "technical", "status": "planned", **empty, **values}
+    return client.post(_url(app_id), json=body).status_code
+
+
+def _patch(client: TestClient, app_id: int, id: int, **changes: Any) -> int:
+    return client.patch(_url(app_id, id), json=changes).status_code
+
+
+def _again(client: TestClient, app_id: int, id: int) -> int:
+    return client.post(_url(app_id, id, "/prep-sheet")).status_code
+
+
+def _rounds(client: TestClient, app_id: int) -> list[dict[str, Any]]:
+    """The application's rounds, which its board row holds alike."""
+    found = client.get(_url(app_id)).json()
+    assert board_row(client, app_id)[1]["rounds"] == found
+    return found
+
+
+def _prep(client: TestClient, app_id: int) -> tuple[Any, str | None, bool]:
+    """The one round's sheet, why the last one failed, and whether one is being prepared."""
+    [round] = _rounds(client, app_id)
+    return round["prep_sheet"], round["prep_error"], round["preparing"]
+
+
+def _runs(client: TestClient, app_id: int) -> list[tuple[str, str]]:
+    steps = client.get(f"/api/applications/{app_id}/trace").json()["steps"]
+    return [(step["agent"], step["outcome"]) for step in steps if step["kind"] == "run"]
+
+
+@contextmanager
+def _held(backend: FakeBackend, hold: threading.Event, call: Any) -> Generator[Future[int]]:
+    """call goes on in a thread, its run waiting for the model, until the block ends."""
+    backend.started.clear()
+    hold.clear()
+    with ThreadPoolExecutor() as pool:
+        going = pool.submit(call)
+        try:
+            assert backend.started.wait(10)
+            yield going
+        finally:
+            hold.set()
+
+
+def test_a_planned_round_gets_its_sheet_by_itself_once(engine: Engine, data_dir: Path, app_id: int):
+    with Session(engine) as session, session.begin():
+        application = session.get_one(Application, app_id)
+        application.company_facts = [
+            {"text": "Brindille prévoit ses tournées.", "quote": "…", "url": "https://example.org"}
+        ]
+        for index, (label, text) in enumerate(
+            [("Pourquoi nous ?", "Vos tournées."), ("CDI ?", "")]
+        ):
+            session.add(
+                DraftAnswer(
+                    user_id=1,
+                    application_id=app_id,
+                    kind="question",
+                    field_index=index,
+                    label=label,
+                    sentences=[],
+                    text=text,
+                )
+            )
+        for filled, sent in [("Vos tournées.", "Vos entrepôts."), ("06 00 00 00 00", "")]:
+            session.add(
+                SendCorrection(
+                    user_id=1,
+                    application_id=app_id,
+                    label="Pourquoi nous ?",
+                    filled=filled,
+                    sent=sent,
+                )
+            )
+    backend = FakeBackend([_result(SHEET)])
+    with client_with(data_dir, backend) as client:
+        assert _add(client, app_id, person="Alix Exemple", starts_at="2027-01-14T09:00:00Z") == 204
+
+        assert _prep(client, app_id) == (STORED, None, False)
+        assert _runs(client, app_id) == [("prep_sheet", "ok")]
+        # Its date changes, then it is done and undone: the sheet stays, no other is prepared.
+        [round] = _rounds(client, app_id)
+        for changes in ({"starts_at": "2027-01-15T09:00:00Z"}, {"status": "done"}):
+            assert _patch(client, app_id, round["id"], **changes) == 204
+            assert _prep(client, app_id) == (STORED, None, False)
+        assert _patch(client, app_id, round["id"], status="planned") == 204
+        assert _prep(client, app_id) == (STORED, None, False)
+
+    [spec] = backend.specs
+    assert (spec.name, spec.model) == ("prep_sheet", "claude-opus-5-6")
+    sent = json.loads(spec.input)
+    assert sent["offer"] == {
+        "title": "Data Engineer",
+        "company": "Brindille",
+        "description": DESCRIPTION,
+    }
+    assert sent["round"] == {
+        "kind": "technical",
+        "about": KINDS["technical"],
+        "starts_at": "2027-01-14T09:00:00",
+        "person": "Alix Exemple",
+    }
+    # The texts, one the candidate changed in the tab too; a phone number changed there is no text.
+    assert sent["texts_sent"] == [{"label": "Pourquoi nous ?", "text": "Vos tournées."}]
+    assert sent["changed_before_sending"] == [
+        {"label": "Pourquoi nous ?", "filled": "Vos tournées.", "sent": "Vos entrepôts."}
+    ]
+    assert sent["company_facts"] == ["Brindille prévoit ses tournées."]
+    # What it may state, and apart what is to confirm; never the forbidden F5.
+    assert [fact["id"] for fact in sent["facts"]] == ["F1", "F2", "F3"]
+    assert sent["facts_to_confirm"] == [{"id": "F4", "text": FACTS["F4"]}]
+
+
+def test_of_an_application_sent_outside_applai_it_reads_what_was_kept(
+    engine: Engine, data_dir: Path, app_id: int
+):
+    kept = data_dir / "applications" / str(app_id) / "sent"
+    kept.mkdir(parents=True)
+    (kept / "cover_letter.pdf").write_bytes(text_pdf("Votre plateforme m'attire."))
+    answers = {"questions": [{"label": "Pourquoi ?", "answer": "Vos données."}], "notes": ["Privé"]}
+    (kept / "answers.json").write_text(json.dumps(answers))
+    backend = FakeBackend([_result(SHEET)])
+    with client_with(data_dir, backend) as client:
+        assert _add(client, app_id) == 204
+
+    sent = json.loads(backend.specs[0].input)
+    assert sent["texts_sent"] == [
+        {"label": "Pourquoi ?", "text": "Vos données."},
+        {"label": "cover_letter", "text": "Votre plateforme m'attire."},
+    ]
+    assert "Privé" not in backend.specs[0].input
+    assert "company_facts" not in sent and "changed_before_sending" not in sent
+
+
+def test_the_agent_is_told_what_each_kind_of_round_checks(data_dir: Path, app_id: int):
+    kinds = get_args(rounds.Kind)
+    backend = FakeBackend([_result(SHEET)] * len(kinds))
+    with client_with(data_dir, backend) as client:
+        for kind in kinds:
+            assert _add(client, app_id, kind=kind) == 204
+        assert [round["prep_sheet"]["kind"] for round in _rounds(client, app_id)] == list(kinds)
+
+    about = [json.loads(spec.input)["round"]["about"] for spec in backend.specs]
+    assert len(set(about)) == len(kinds)
+    assert "no technical question" in about[0]
+
+
+def _with(path: tuple[str | int, ...], value: Any) -> dict[str, Any]:
+    """SHEET with value at path."""
+    sheet = deepcopy(SHEET)
+    at: Any = sheet
+    for key in path[:-1]:
+        at = at[key]
+    at[path[-1]] = value
+    return sheet
+
+
+CITED = ("requirements", 0, "sentences", 0, "facts")
+GAP = ("requirements", 1, "to_confirm")
+GAPS_ONLY = SHEET | {"requirements": SHEET["requirements"][1:], "questions": SHEET["questions"][1:]}
+
+
+@pytest.mark.parametrize(
+    ("output", "error", "outcome"),
+    [
+        (_with(CITED, []), "schema_mismatch", "schema_mismatch"),
+        (_with(CITED, ["F5"]), "prep_sheet_refused: a sentence cites #F5", "prep_sheet_refused"),
+        (_with(CITED, ["F4"]), "prep_sheet_refused: a sentence cites #F4", "prep_sheet_refused"),
+        (_with(CITED, ["F2", "F9"]), "prep_sheet_refused: a sentence", "prep_sheet_refused"),
+        (_with(("questions", 1, "facts"), ["F4"]), "prep_sheet_refused: ", "prep_sheet_refused"),
+        (_with(GAP, ["F2"]), "prep_sheet_refused: #F2", "prep_sheet_refused"),
+        (_with(GAP, ["F5"]), "prep_sheet_refused: #F5", "prep_sheet_refused"),
+        (GAPS_ONLY, "prep_sheet_refused: it cites no fact", "prep_sheet_refused"),
+        # A requirement is matched or a gap: neither is no sheet, nor is one with nothing in it.
+        (_with(("requirements", 0), {"requirement": "SQL"}), "schema_mismatch", "schema_mismatch"),
+        (_with(("requirements",), []), "schema_mismatch", "schema_mismatch"),
+        (TIMEOUT, "timeout", "timeout"),
+        (RuntimeError("boom"), "unexpected", "unexpected"),
+    ],
+    ids=[
+        "uncited",
+        "forbidden",
+        "to-confirm",
+        "unknown",
+        "question",
+        "gap-true",
+        "gap-forbidden",
+        "nothing-cited",
+        "neither",
+        "empty",
+        "timeout",
+        "crash",
+    ],
+)
+def test_a_failed_or_refused_run_is_said_in_the_tab_and_the_trace_and_a_retry_is_safe(
+    data_dir: Path, app_id: int, output: dict[str, Any] | Exception, error: str, outcome: str
+):
+    failing = output if isinstance(output, Exception) else _result(output)
+    backend = FakeBackend([failing, _result(SHEET), failing])
+    with client_with(data_dir, backend) as client:
+        assert _add(client, app_id) == 204
+
+        sheet, said, preparing = _prep(client, app_id)
+        assert (sheet, preparing) == (None, False)
+        assert said is not None and said.startswith(error)
+        assert _runs(client, app_id) == [("prep_sheet", outcome)]
+        [round] = _rounds(client, app_id)
+        assert round["status"] == "planned"
+
+        # Nothing tries again by itself; the candidate does, and a success clears the failure.
+        assert _patch(client, app_id, round["id"], person="Alix Exemple") == 204
+        assert len(backend.specs) == 1
+        assert _again(client, app_id, round["id"]) == 202
+        assert _prep(client, app_id) == (STORED, None, False)
+        # One that fails after it leaves it, and says so.
+        assert _again(client, app_id, round["id"]) == 202
+        assert _prep(client, app_id) == (STORED, said, False)
+
+
+def test_with_no_offer_text_or_no_profile_no_agent_runs_and_the_tab_says_why(
+    engine: Engine, data_dir: Path, app_id: int
+):
+    backend = FakeBackend([])
+    silent = _application(engine, "Pivoine Analytics", description=" ")
+    with client_with(data_dir, backend) as client:
+        assert _add(client, silent) == 204
+        assert _prep(client, silent) == (None, "prep_sheet_no_description", False)
+
+        (data_dir / "profile.yaml").write_text("facts: [")
+        assert _add(client, app_id) == 204
+        sheet, error, _ = _prep(client, app_id)
+        assert sheet is None and error is not None and "profile refused" in error
+    assert backend.specs == []
+
+
+def test_the_old_sheet_stays_until_the_new_one_is_ready(data_dir: Path, app_id: int):
+    hold = threading.Event()
+    hold.set()
+    backend = FakeBackend([_result(SHEET), _result(NEWER)], hold)
+    with client_with(data_dir, backend) as client:
+        assert _add(client, app_id) == 204
+        id = _rounds(client, app_id)[0]["id"]
+        with _held(backend, hold, lambda: _again(client, app_id, id)) as going:
+            sheet, _, preparing = _prep(client, app_id)
+            assert (sheet, preparing) == (STORED, True)
+            assert board_row(client, app_id)[1]["running"] == "prep_sheet"
+            assert _patch(client, app_id, id, kind="team", person="Noa Exemple") == 204
+
+        assert going.result() == 202
+        [round] = _rounds(client, app_id)
+        # What was typed meanwhile stays, and the sheet says the kind it was written for.
+        assert (round["kind"], round["person"]) == ("team", "Noa Exemple")
+        assert round["prep_sheet"] == NEWER | {"kind": "technical", "facts": FACTS}
+        assert (round["prep_error"], round["preparing"]) == (None, False)
+
+
+def test_two_overlapping_starts_make_one_sheet_and_two_rounds_one_each(data_dir: Path, app_id: int):
+    hold = threading.Event()
+    backend = FakeBackend([_result(SHEET), _result(NEWER)], hold)
+    with client_with(data_dir, backend) as client:
+        with _held(backend, hold, lambda: _add(client, app_id)):
+            id = _rounds(client, app_id)[0]["id"]
+            assert _again(client, app_id, id) == 409
+            assert _patch(client, app_id, id, status="done") == 204
+            assert _patch(client, app_id, id, status="planned") == 204  # by itself neither
+            assert len(backend.specs) == 1
+            with ThreadPoolExecutor() as pool:  # another round of the application is not kept out
+                other = pool.submit(_add, client, app_id, kind="final")
+                hold.set()
+                assert other.result() == 204
+
+        sheets = [round["prep_sheet"] for round in _rounds(client, app_id)]
+        assert [sheet["kind"] for sheet in sheets] == ["technical", "final"]
+        assert len(backend.specs) == 2
+
+
+@pytest.mark.parametrize("status", ["done", "cancelled"])
+def test_a_round_not_planned_gets_no_sheet_until_it_is_planned(
+    data_dir: Path, app_id: int, status: str
+):
+    backend = FakeBackend([_result(SHEET)])
+    with client_with(data_dir, backend) as client:
+        assert _add(client, app_id, status=status) == 204
+        id = _rounds(client, app_id)[0]["id"]
+        assert _again(client, app_id, id) == 409
+        assert (_prep(client, app_id), backend.specs) == ((None, None, False), [])
+
+        assert _patch(client, app_id, id, status="planned") == 204
+        assert _prep(client, app_id) == (STORED, None, False)
+
+
+@pytest.mark.parametrize("meanwhile", ["done", "cancelled", "refused", "deleted"])
+@pytest.mark.parametrize("result", [_result(SHEET), TIMEOUT], ids=["ready", "failed"])
+def test_a_run_that_ends_after_its_round_or_application_stores_nothing(
+    data_dir: Path, app_id: int, meanwhile: str, result: AgentResult | Exception
+):
+    hold = threading.Event()
+    refusal = f"/api/applications/{app_id}/refusal"
+    backend = FakeBackend([result, _result(SHEET)], hold)
+    with client_with(data_dir, backend) as client:
+        with _held(backend, hold, lambda: _add(client, app_id)) as going:
+            id = _rounds(client, app_id)[0]["id"]
+            if meanwhile == "refused":
+                assert client.post(refusal).status_code == 204
+            elif meanwhile == "deleted":
+                assert client.delete(_url(app_id, id)).status_code == 204
+            else:
+                assert _patch(client, app_id, id, status=meanwhile) == 204
+        assert going.result() == 204
+
+        if meanwhile == "deleted":
+            assert _rounds(client, app_id) == []
+            assert _again(client, app_id, id) == 404
+            return
+        assert _prep(client, app_id) == (None, None, False)
+        assert _again(client, app_id, id) == 409
+        assert len(backend.specs) == 1
+        # Back to planned, the round gets its first sheet; a refusal undone leaves it to the click.
+        if meanwhile == "refused":
+            assert client.delete(refusal).status_code == 204
+            assert _prep(client, app_id) == (None, None, False)
+            assert _again(client, app_id, id) == 202
+        else:
+            assert _patch(client, app_id, id, status="planned") == 204
+        assert _prep(client, app_id) == (STORED, None, False)
+
+
+def test_a_sheet_lost_to_a_restart_reads_as_not_prepared_and_only_the_candidate_asks_again(
+    data_dir: Path, app_id: int
+):
+    hold = threading.Event()
+    lost, after = FakeBackend([TIMEOUT], hold), FakeBackend([_result(SHEET)])
+    with (
+        client_with(data_dir, lost) as client,
+        _held(lost, hold, lambda: _add(client, app_id)),
+        client_with(data_dir, after) as restarted,  # applAI starts again on the same data
+    ):
+        assert _prep(restarted, app_id) == (None, "interrupted", False)
+        assert _runs(restarted, app_id) == [("prep_sheet", "interrupted")]
+        assert after.specs == []
+
+        assert _again(restarted, app_id, _rounds(restarted, app_id)[0]["id"]) == 202
+        assert _prep(restarted, app_id) == (STORED, None, False)
+
+
+def test_without_the_watch_the_round_is_stored_and_a_sheet_asked_for_is_refused(
+    data_dir: Path, app_id: int
+):
+    with client_with(data_dir) as client:
+        assert _add(client, app_id) == 204
+        assert _again(client, app_id, _rounds(client, app_id)[0]["id"]) == 503
+        assert _prep(client, app_id) == (None, None, False)
+
+
+def test_a_refused_sheet_does_not_blame_the_claude_login_in_settings(data_dir: Path, app_id: int):
+    with client_with(data_dir, FakeBackend([_result(GAPS_ONLY)])) as client:
+        assert _add(client, app_id) == 204
+
+        agents = client.get("/api/services").json()["agents"]
+        assert next(a["hint"] for a in agents if a["id"] == "prep_sheet") == "prep_sheet_refused"

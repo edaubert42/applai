@@ -8,7 +8,7 @@ undo. The functions that write do it in the caller's session, under the database
 
 from datetime import UTC, datetime, timedelta
 from itertools import groupby
-from typing import Literal, NamedTuple, Self
+from typing import Any, Literal, NamedTuple, Self
 from urllib.parse import urlsplit
 
 from pydantic import (
@@ -84,6 +84,9 @@ class Listed(BaseModel):
     person: str | None
     link: str | None
     status: Status
+    prep_sheet: dict[str, Any] | None  # applai.texts.prep_sheet.stored
+    prep_error: str | None  # why the last one asked for is not there
+    preparing: bool = False  # set by applai.api.applications, which alone knows the runs
 
     @field_serializer("starts_at", "ends_at")
     def _utc(self, value: datetime | None) -> str | None:
@@ -121,28 +124,33 @@ def _ranked(rounds: list[InterviewRound]) -> list[Listed]:
     return found
 
 
-def write(round: InterviewRound, written: Written) -> None:
-    """Replace every value of round by written's."""
+def write(round: InterviewRound, written: Written) -> bool:
+    """Replace every value of round by written's. Whether its prep sheet starts by itself then: it
+    becomes planned, and none was ever asked for."""
+    starts = written.status == "planned" != round.status
     round.kind, round.status = written.kind, written.status
     round.person, round.link = written.person or None, written.link
     round.starts_at = written.starts_at and utc(written.starts_at)
     round.ends_at = written.ends_at and utc(written.ends_at)
+    return starts and round.prep_sheet is None and round.prep_error is None
 
 
-def change(round: InterviewRound, changes: dict[str, object]) -> None:
-    """Replace only the values changes names; the round they give is checked whole."""
+def change(round: InterviewRound, changes: dict[str, object]) -> bool:
+    """Replace only the values changes names; the round they give is checked whole. As write."""
     kept = Listed.model_validate(round).model_dump(include=set(Written.model_fields))
-    write(round, Written.model_validate(kept | changes))
+    return write(round, Written.model_validate(kept | changes))
 
 
-def add(session: Session, application: Application, written: Written) -> None:
-    """Add a round after the application's last one."""
+def add(session: Session, application: Application, written: Written) -> int:
+    """Add a round after the application's last one, and return its id."""
     position = max((round.position for round in of(session, application.id)), default=0) + 1
     round = InterviewRound(
         user_id=application.user_id, application_id=application.id, position=position
     )
     write(round, written)
     session.add(round)
+    session.flush()
+    return round.id
 
 
 def standings(session: Session, user_id: int, now: datetime) -> dict[int, Standing]:
