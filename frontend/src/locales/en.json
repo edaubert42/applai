@@ -301,6 +301,7 @@
   "training.translate": "Translate the question",
   "training.your_answer": "Your answer",
   "training.attempt": "Attempt {n}",
+  "training.attempt_at": "Attempt {n} · {at}",
   "training.hint": "Type it, or dictate it with your device’s dictation.",
   "training.send": "Get feedback",
   "training.see": "See attempt {n}",

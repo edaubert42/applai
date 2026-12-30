@@ -241,7 +241,7 @@ export default function Training({ id, round, onBack, onChanged }: { id: number;
               <ul className="space-y-1 text-sm text-muted">
                 {question.attempts.slice(0, -1).map((attempt, n) => (
                   <li key={attempt.id} className="flex items-center gap-3">
-                    {`${t("training.attempt", { n: n + 1 })} · ${formatTime(attempt.created_at)}`}
+                    {t("training.attempt_at", { n: n + 1, at: formatTime(attempt.created_at) })}
                     <button
                       type="button" aria-label={`${t(comparing === attempt.id ? "training.stop_comparing" : "training.compare")} · ${t("training.attempt", { n: n + 1 })}`}
                       onClick={() => setComparing(comparing === attempt.id ? null : attempt.id)}

@@ -92,10 +92,14 @@ def _feedback(sent: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _translation(sent: dict[str, Any]) -> dict[str, Any]:
+    return {"question": f"In English: {sent['question']}"}
+
+
 OUTPUTS = {
     "prep_sheet": _sheet,
     "training_feedback": _feedback,
-    "training_translation": lambda sent: {"question": f"In English: {sent['question']}"},
+    "training_translation": _translation,
     "triage": _card,
     "drafting": _draft,
     "drafting_judge": _judge,
@@ -240,7 +244,7 @@ def test_the_demo_replays_a_training_and_what_a_visitor_asks_of_it(
     recordings: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
     main(["demo", "record"], runner=AgentRunner(Models()))
-    monkeypatch.setattr(replay, "time", SimpleNamespace(sleep=lambda _: None))
+    monkeypatch.setattr(replay, "time", SimpleNamespace(sleep=list[float]().append))
     app, failures = _served(tmp_path)
 
     assert failures == []

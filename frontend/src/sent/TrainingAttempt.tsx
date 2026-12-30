@@ -37,7 +37,7 @@ export default function TrainingAttempt({ attempt, n, again }: { attempt: Attemp
   return (
     <div data-attempt={n} className="min-w-0 space-y-3">
       <Block
-        title={`${t("training.attempt", { n })} · ${formatTime(attempt.created_at)}`}
+        title={t("training.attempt_at", { n, at: formatTime(attempt.created_at) })}
         aside={<span className="text-muted">{time(attempt.answer)}</span>}
       >
         <Paragraphs text={attempt.answer} />

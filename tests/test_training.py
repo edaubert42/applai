@@ -242,7 +242,7 @@ def test_a_question_marked_ready_comes_back_no_more_and_the_mark_can_be_undone(
 
 
 def test_an_attempt_keeps_its_answer_feedback_and_date_and_a_new_one_replaces_none(opened: Opened):
-    newer = FEEDBACK | {"works": "Le chiffre est là.", "to_correct": []}
+    newer: dict[str, Any] = FEEDBACK | {"works": "Le chiffre est là.", "to_correct": []}
     agents = Agents(FEEDBACK, newer)
     training = opened(agents)
 
@@ -294,17 +294,34 @@ REFUSED = "training_feedback_refused"
         # What no fact covers: words of the answer, never said again as true.
         (_with(to_correct=[CLAIMED | {"quotes": ["dix personnes"]}]), f"{REFUSED}: it quotes"),
         (_with(to_correct=[CLAIMED | {"quotes": ["« »"]}]), f"{REFUSED}: it quotes"),
-        (_with(works="Tous les  entrepôts d\N{RIGHT SINGLE QUOTATION MARK}Europe : bien."),
-         f"{REFUSED}: it repeats"),
-        (_with(stronger=_said("Elle sert TOUS LES ENTREPOTS d'Europe.", "F3")),
-         f"{REFUSED}: it repeats"),
+        (
+            _with(works="Tous les  entrepôts d\N{RIGHT SINGLE QUOTATION MARK}Europe : bien."),
+            f"{REFUSED}: it repeats",
+        ),
+        (
+            _with(stronger=_said("Elle sert TOUS LES ENTREPOTS d'Europe.", "F3")),
+            f"{REFUSED}: it repeats",
+        ),
         (_with(to_correct=[{"advice": "Plus court", "why": "Trop long."}] * 4), "schema_mismatch"),
         (TIMEOUT, "timeout"),
         (RuntimeError("boom"), "unexpected"),
     ],
-    ids=["uncited", "forbidden", "to-confirm", "unknown", "company", "beside-forbidden",
-         "not-said", "no-word", "works-repeats", "stronger-repeats", "four", "timeout", "crash"],
-)  # fmt: skip
+    ids=[
+        "uncited",
+        "forbidden",
+        "to-confirm",
+        "unknown",
+        "company",
+        "beside-forbidden",
+        "not-said",
+        "no-word",
+        "works-repeats",
+        "stronger-repeats",
+        "four",
+        "timeout",
+        "crash",
+    ],
+)
 def test_a_failed_or_refused_feedback_keeps_the_answer_says_so_and_a_retry_fills_it(
     opened: Opened, output: dict[str, Any] | Exception, error: str
 ):
@@ -477,7 +494,8 @@ def test_two_first_reads_at_once_store_each_question_once(opened: Opened):
     training = opened(Agents())
 
     with ThreadPoolExecutor() as pool:
-        found = list(pool.map(lambda _: training.get(), range(4)))
+        reads = [pool.submit(training.get) for _ in range(4)]
+        found = [read.result() for read in reads]
 
     assert found == [found[0]] * 4
     assert training.texts() == [FIRST, SECOND]

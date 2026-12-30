@@ -301,6 +301,7 @@
   "training.translate": "Traduire la question",
   "training.your_answer": "Votre réponse",
   "training.attempt": "Essai {n}",
+  "training.attempt_at": "Essai {n} · {at}",
   "training.hint": "Écrivez-la, ou dictez-la avec la dictée de votre appareil.",
   "training.send": "Avoir un retour",
   "training.see": "Voir l’essai {n}",
