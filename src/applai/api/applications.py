@@ -5,6 +5,7 @@ rounds, an exchange with the company."""
 # pyright: reportPrivateUsage=false
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
+from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
 from applai import rounds, trace
@@ -43,7 +44,7 @@ def applications(session: _Session, request: Request) -> Board:
     for row in rows:
         row.glassdoor = rated.get(row.company)
         if row.id in stand:
-            row.process, row.round_position, row.round_count = stand[row.id]
+            row.process, row.round_position, row.round_count, row.rounds = stand[row.id]
         # A read asked for holds its lock before its run starts: the card says so at once.
         if watch and row.id is not None and row.running is None:
             on = locked_subject(application_id=row.id)
@@ -206,6 +207,18 @@ def change_round(
     """Replace every value of an interview round: of two changes that overlap, the later stands."""
     with session.begin():
         rounds.write(_locked_round(session, application_id, round_id), body)
+
+
+@router.patch("/applications/{application_id}/rounds/{round_id}", status_code=204)
+def patch_round(
+    application_id: int, round_id: int, body: dict[str, object], session: _Session
+) -> None:
+    """Change only the values sent: of two changes that overlap, both stand."""
+    with session.begin():
+        try:
+            rounds.change(_locked_round(session, application_id, round_id), body)
+        except ValidationError as error:
+            raise HTTPException(422, "the round would not be valid") from error
 
 
 @router.delete("/applications/{application_id}/rounds/{round_id}", status_code=204)

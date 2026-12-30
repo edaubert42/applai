@@ -92,11 +92,12 @@ class Listed(BaseModel):
 
 class Standing(NamedTuple):
     """Where the process of an application stands, the current round's rank among those not
-    cancelled, and how many those are. process is none once refused."""
+    cancelled, how many those are, and every round. process is none once refused."""
 
     process: Process | None
     round_position: int | None
     round_count: int
+    rounds: list[Listed]
 
 
 def of(session: Session, application_id: int) -> list[InterviewRound]:
@@ -108,7 +109,11 @@ def of(session: Session, application_id: int) -> list[InterviewRound]:
 
 
 def listed(session: Session, application_id: int) -> list[Listed]:
-    found = [Listed.model_validate(round) for round in of(session, application_id)]
+    return _ranked(of(session, application_id))
+
+
+def _ranked(rounds: list[InterviewRound]) -> list[Listed]:
+    found = [Listed.model_validate(round) for round in rounds]
     rank = 0
     for round in found:
         rank += round.status != "cancelled"
@@ -122,6 +127,12 @@ def write(round: InterviewRound, written: Written) -> None:
     round.person, round.link = written.person or None, written.link
     round.starts_at = written.starts_at and utc(written.starts_at)
     round.ends_at = written.ends_at and utc(written.ends_at)
+
+
+def change(round: InterviewRound, changes: dict[str, object]) -> None:
+    """Replace only the values changes names; the round they give is checked whole."""
+    kept = Listed.model_validate(round).model_dump(include=set(Written.model_fields))
+    write(round, Written.model_validate(kept | changes))
 
 
 def add(session: Session, application: Application, written: Written) -> None:
@@ -150,7 +161,8 @@ def standings(session: Session, user_id: int, now: datetime) -> dict[int, Standi
         current = next((r for r in kept if r.status == "planned"), kept[-1] if kept else None)
         process = _process(current, now) if pairs[0][1] == ApplicationState.SENT else None
         position = kept.index(current) + 1 if current else None
-        stand[application_id] = Standing(process, position, len(kept))
+        rounds = _ranked([round for round, _ in pairs])
+        stand[application_id] = Standing(process, position, len(kept), rounds)
     return stand
 
 
