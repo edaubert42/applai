@@ -42,10 +42,10 @@ A sign-in page (ADR 0020), on a created application or a form code read, no agen
 answered before the rest, and locks the tab, so the loop reads again at each page load: google
 while the read offers « Sign in with Google » and the extension never clicked it in this tab (ADR
 0028); else sign_in, the candidate signs in in the tab (copilot_sign_in_at, shown in the window
-until a read is not one). POST .../google keeps the click, under the database's write lock, before the extension
-makes it: a second one, 409, and the extension clicks nothing. A page that asks for a file beside
-its password field's form (file_beside_sign_in) is an application form that needs no account: on a
-created application, agent once its URL step ended; Google is never clicked there.
+until a read is not one). POST .../google keeps the click, under the database's write lock, before
+the extension makes it: a second one, 409, and the extension clicks nothing. A page that asks for a
+file beside its password field's form (file_beside_sign_in) is an application form that needs no
+account: on a created application, agent once its URL step ended; Google is never clicked there.
 
 On Workday, code turns the pages up to « Review » (code_turns): once every action of the plan
 held with no choice field left, the form_filler waits, and a post of a page showing no send

@@ -55,8 +55,13 @@ from applai.orchestrator import Actor, move
 
 AT = NOON.replace(tzinfo=None)
 CV_URL = "/api/applications/{}/files/cv"
-AGENTS = {"copilot_at": None, "copilot_tab_id": None, "copilot_language": None,
-          "read_in_chrome_at": AT, "code_fill_reports": None}  # fmt: skip
+AGENTS = {
+    "copilot_at": None,
+    "copilot_tab_id": None,
+    "copilot_language": None,
+    "read_in_chrome_at": AT,
+    "code_fill_reports": None,
+}
 GATE = ("drafted", "answers_checked", "copilot")
 BACK = ("filled", "candidate")
 
@@ -69,6 +74,10 @@ def _click(client: TestClient, tab: int = OTHER_TAB, url: str = URL) -> Any:
 def _clicked(client: TestClient, tab: int = OTHER_TAB, url: str = URL) -> None:
     clicked = _click(client, tab, url)
     assert clicked.status_code == 202, clicked.text
+
+
+def _answers(refused: list[Any]) -> list[tuple[int, Any]]:
+    return [(answer.status_code, answer.json()["detail"]) for answer in refused]
 
 
 def _set(engine: Engine, aid: int, **columns: Any) -> None:
@@ -99,13 +108,19 @@ def _filled(client: TestClient, engine: Engine, state: str = "filled", **columns
 def _refill() -> AgentResult:
     texts = {0: "Jeanne", 5: WHY_TEXT, 6: WHEN_TEXT}
     fields = [{"field": i, "value": v, "file": None, "unfilled": None} for i, v in texts.items()]
-    return AgentResult(output={"fields": fields, "error": None, "unread_fields": []},
-                       usage=Usage(model="claude-sonnet-5-6"))  # fmt: skip
+    return AgentResult(
+        output={"fields": fields, "error": None, "unread_fields": []},
+        usage=Usage(model="claude-sonnet-5-6"),
+    )
 
 
 def _everything(aid: int) -> list[tuple[int, str, str | list[str]]]:
-    return [*IDENTITY, (4, "CV", CV_URL.format(aid)), (5, PLANNED[5]["label"], WHY_TEXT),
-            (6, PLANNED[6]["label"], WHEN_TEXT)]  # fmt: skip
+    return [
+        *IDENTITY,
+        (4, "CV", CV_URL.format(aid)),
+        (5, PLANNED[5]["label"], WHY_TEXT),
+        (6, PLANNED[6]["label"], WHEN_TEXT),
+    ]
 
 
 def test_a_created_application_starts_afresh_its_step_followed_and_google_clicked_once_there(
@@ -114,16 +129,23 @@ def test_a_created_application_starts_afresh_its_step_followed_and_google_clicke
     step = {"url": URL, "apply_href": f"{URL}/apply"}
     with code_fill_client(tmp_path, Chrome()) as client:
         aid = start_code_fill(client)
-        old = {"form_agent_error": "form_agent_timeout", "form_agent_reason": "Rien.",
-               "fill_error": "fill_tab_left", "fill_failed_at": AT, "form_url": URL}  # fmt: skip
+        old = {
+            "form_agent_error": "form_agent_timeout",
+            "form_agent_reason": "Rien.",
+            "fill_error": "fill_tab_left",
+            "fill_failed_at": AT,
+            "form_url": URL,
+        }
         at = {"copilot_step_at": AT, "copilot_google_at": AT, "copilot_sign_in_at": AT}
         _set(engine, aid, **old, **at)
         _clicked(client)
         row = _row(engine, aid)
         google = post_form(client, aid, [], OTHER_TAB, google_sign_in=True).json()["answer"]
         path = f"/api/browser/code-fills/{aid}/google"
-        clicks = [client.post(path, json={"tab_id": OTHER_TAB}, headers=EXTENSION).status_code
-                  for _ in range(2)]  # fmt: skip
+        clicks = [
+            client.post(path, json={"tab_id": OTHER_TAB}, headers=EXTENSION).status_code
+            for _ in range(2)
+        ]
         reads = [post_form(client, aid, NO_FORM, OTHER_TAB, **step).json() for _ in range(2)]
 
     assert (row["state"], row["copilot_tab_id"]) == ("created", OTHER_TAB)
@@ -196,8 +218,9 @@ def test_a_form_code_read_is_filled_again_whole_by_code_in_the_new_tab(
         lost = post_form(client, aid, PLANNED).status_code
         row = _row(engine, aid)
         [lock] = client.get("/api/browser/locks", headers=EXTENSION).json()
-        closed = client.post(f"/api/browser/locks/{aid}/failure", json={"tab_id": TAB},
-                             headers=EXTENSION).status_code  # fmt: skip
+        closed = client.post(
+            f"/api/browser/locks/{aid}/failure", json={"tab_id": TAB}, headers=EXTENSION
+        ).status_code
         shown = fill_actions(post_form(client, aid, PLANNED, OTHER_TAB))
         assert report_fills(client, aid, ALL_HELD, OTHER_TAB).status_code == 204
         runs = agent_names(cast(Any, client.app).state.watch.runner.backend)
@@ -265,9 +288,11 @@ def test_a_workday_form_past_its_first_page_is_handed_whole_to_the_form_filler(
 def test_a_filled_form_is_filled_again_once_in_the_new_tab_with_the_candidates_edits(
     tmp_path: Path, engine: Engine, state: str, columns: dict[str, Any]
 ):
-    old = {"copilot_saved": [{"fields": [{"label": "Nom", "value": "Dupont-Martin"}]}],
-           "copilot_fields": [{"fields": [{"label": "Prénom", "value": "Jeannette"}]}],
-           "fast_apply_at": AT}  # fmt: skip
+    old = {
+        "copilot_saved": [{"fields": [{"label": "Nom", "value": "Dupont-Martin"}]}],
+        "copilot_fields": [{"fields": [{"label": "Prénom", "value": "Jeannette"}]}],
+        "fast_apply_at": AT,
+    }
     backend = Chrome(*drafted_answers(), during=opens_its_tab(engine))
     with code_fill_client(tmp_path, backend) as client:
         aid = _filled(client, engine, state, **old, **columns)
@@ -278,8 +303,9 @@ def test_a_filled_form_is_filled_again_once_in_the_new_tab_with_the_candidates_e
         read_locks(client)
         read_locks(client)
         page = [{"label": "Prénom", "value": "Jeanne"}, {"label": "CV", "value": ""}]
-        sent = client.post(f"/api/browser/copilot/{aid}/sent", json={"fields": page},
-                           headers=EXTENSION)  # fmt: skip
+        sent = client.post(
+            f"/api/browser/copilot/{aid}/sent", json={"fields": page}, headers=EXTENSION
+        )
         review = client.get(f"/api/applications/{aid}/review").json()
 
     assert (asked["state"], asked["fill_again_at"], asked["fill_error"]) == ("filled", AT, None)
@@ -325,12 +351,10 @@ def test_the_form_filler_at_work_in_another_tab_refuses_the_click_and_nothing_is
         with cast(Any, client.app).state.watch.runner.lock(FORM_FILLER, application_id=aid):
             refused = [_click(client) for _ in range(2)]
             same = _click(client, TAB).status_code
-        assert [(r.status_code, r.json()["detail"]) for r in refused] == [
-            (409, "refused_filling")] * 2  # fmt: skip
-        kept = {k: v for k, v in _row(engine, aid).items() if k != "updated_at"}
-        assert (kept, state_moves(engine, aid)) == (
-            {k: v for k, v in before.items() if k != "updated_at"}, moves)  # fmt: skip
-        assert same == 202
+        assert _answers(refused) == [(409, "refused_filling")] * 2
+        kept = _row(engine, aid)
+        assert {k for k in kept if kept[k] != before[k]} <= {"updated_at"}  # the same tab's click
+        assert (same, state_moves(engine, aid)) == (202, moves)
         _clicked(client)  # once it is done, the click goes on
 
     assert get_application(engine, aid).copilot_tab_id == OTHER_TAB
@@ -348,8 +372,7 @@ def test_a_validated_application_is_refused_before_and_at_the_click_and_nothing_
         refused = [_click(client) for _ in range(2)]
 
     assert preview["refusal"] == {"status": 409, "detail": "refused_validated"}
-    assert [(r.status_code, r.json()["detail"]) for r in refused] == [
-        (409, "refused_validated")] * 2  # fmt: skip
+    assert _answers(refused) == [(409, "refused_validated")] * 2
     assert _row(engine, aid) == before
 
 
@@ -434,6 +457,8 @@ def test_an_application_sent_since_the_click_read_it_is_refused(
     with Session(engine) as session:
         offer = session.get_one(Offer, get_application(engine, aid).offer_id)
     assert (refused.status_code, refused.json()["detail"]["duplicate"]["offer_id"]) == (
-        409, offer.id)  # fmt: skip
+        409,
+        offer.id,
+    )
     app = get_application(engine, aid)
     assert (app.state, app.copilot_tab_id, app.fill_again_at) == ("sent", TAB, None)
