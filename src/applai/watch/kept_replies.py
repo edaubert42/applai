@@ -5,7 +5,6 @@ becomes a refusal once its application is refused; what the candidate undoes goe
 Also the header's notice of refusals, until the candidate marks each one seen. « Vu » moves no
 application; a new quote read for it, or its undo, ends the notice as it stood."""
 
-from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Literal
 
@@ -44,93 +43,51 @@ class Marked(BaseModel):
     ids: list[int]  # of the replies the candidate saw or cleared, as the list gave them
 
 
-def keep(  # noqa: PLR0913 - what the mail says
-    session: Session,
-    application: Application,
-    kind: Kind,
-    quote: str,
-    received_at: datetime,
-    round: InterviewRound | None = None,
-) -> None:
-    """Keep what a mail says of the application, in the transaction that records the mail read: a
-    mail read once is kept once."""
-    session.add(
-        CompanyReply(
-            user_id=application.user_id,
-            application_id=application.id,
-            kind=kind,
-            quote=quote,
-            received_at=received_at,
-            round_id=round.id if round else None,
-        )
-    )
-
-
 def refused(session: Session, application_id: int, seen_at: datetime | None = None) -> None:
     """The application is refused: its probable refusals are refusals, seen when the candidate
     says so."""
-    session.execute(
-        update(CompanyReply)
-        .where(
-            CompanyReply.application_id == application_id, CompanyReply.kind == "probable_refusal"
-        )
-        .values(kind="refusal", seen_at=func.coalesce(CompanyReply.seen_at, seen_at))
+    probable = (
+        CompanyReply.application_id == application_id,
+        CompanyReply.kind == "probable_refusal",
     )
+    seen = func.coalesce(CompanyReply.seen_at, seen_at)
+    session.execute(update(CompanyReply).where(*probable).values(kind="refusal", seen_at=seen))
 
 
 def forget(session: Session, application_id: int, *kinds: Kind) -> None:
     """Take away the application's replies of these kinds, which the candidate undid."""
-    session.execute(
-        delete(CompanyReply).where(
-            CompanyReply.application_id == application_id, CompanyReply.kind.in_(kinds)
-        )
-    )
+    undone = CompanyReply.application_id == application_id, CompanyReply.kind.in_(kinds)
+    session.execute(delete(CompanyReply).where(*undone))
 
 
 def kept(session: Session, user_id: int) -> list[Kept]:
     """The replies not cleared, newest first."""
+    seen = CompanyReply.seen_at.is_not(None).label("seen")
+    offer = Offer.company, Offer.title, Offer.logo
+    said = CompanyReply.kind, CompanyReply.quote, CompanyReply.received_at
     rows = session.execute(
-        select(CompanyReply, Offer, InterviewRound.starts_at)
+        select(CompanyReply.id, Application.id.label("application_id"), *offer, *said, seen)
+        .add_columns(InterviewRound.starts_at)
         .join(Application, Application.id == CompanyReply.application_id)
         .join(Offer, Offer.id == Application.offer_id)
         .outerjoin(InterviewRound, InterviewRound.id == CompanyReply.round_id)
         .where(CompanyReply.user_id == user_id, CompanyReply.cleared_at.is_(None))
         .order_by(CompanyReply.received_at.desc(), CompanyReply.id.desc())
     )
-    return [
-        Kept(
-            id=reply.id,
-            application_id=reply.application_id,
-            company=offer.company,
-            title=offer.title,
-            logo=offer.logo,
-            kind=reply.kind,  # type: ignore[arg-type]
-            quote=reply.quote,
-            received_at=reply.received_at,
-            starts_at=starts_at,
-            seen=reply.seen_at is not None,
-        )
-        for reply, offer, starts_at in rows
-    ]
+    return [Kept.model_validate(row, from_attributes=True) for row in rows]
 
 
 def mark(
     session: Session,
     user_id: int,
-    ids: Sequence[int],
+    ids: list[int],
     column: Literal["seen_at", "cleared_at"],
     now: datetime,
 ) -> None:
-    """Date these replies seen or cleared, in one write; one dated already, unknown or another
-    user's does not change."""
-    mine = CompanyReply.user_id == user_id
-    undated = getattr(CompanyReply, column).is_(None)
+    """Date these replies seen or cleared; an unknown one or another user's changes nothing."""
+    mine = CompanyReply.user_id == user_id, CompanyReply.id.in_(ids)
     with session.begin():
-        session.execute(
-            update(CompanyReply)
-            .where(mine, undated, CompanyReply.id.in_(ids))
-            .values({column: now})
-        )
+        session.execute(update(CompanyReply).where(*mine).values({column: now}))
 
 
 _UNSEEN = (

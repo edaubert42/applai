@@ -75,7 +75,7 @@ from sqlalchemy.orm import Session
 
 from applai.agents import AgentError, AgentRunner, AgentSpec
 from applai.database import hold_write_lock
-from applai.models import LOCAL_USER_ID, Application, MailRead, Offer, StateChange
+from applai.models import LOCAL_USER_ID, Application, CompanyReply, MailRead, Offer, StateChange
 from applai.orchestrator import Actor, ApplicationState, move
 from applai.settings import updates_folder
 from applai.text import (
@@ -452,6 +452,7 @@ def _apply(session: Session, user_id: int, reply: Reply, answer: _Answer | None)
     if answer.kind == "interview" and not answer.sure:  # surely an exchange at least
         answer = answer.model_copy(update={"kind": "exchange", "sure": True})
     sure = _sure(answer)
+    said = {"user_id": user_id, "quote": answer.quote, "received_at": reply.received_at}
     if answer.kind != "refusal":
         application = session.get(Application, answer.applications[0]) if sure else None
         if application is None or application.user_id != user_id:
@@ -464,7 +465,8 @@ def _apply(session: Session, user_id: int, reply: Reply, answer: _Answer | None)
             if answer.meeting.does == "cancels":
                 kind = "exchange"  # all a cancelled one surely is
         if kind in ("interview", "exchange"):
-            kept_replies.keep(session, application, kind, answer.quote, reply.received_at, round)
+            about = {"application_id": application.id, "round_id": round.id if round else None}
+            session.add(CompanyReply(kind=kind, **about, **said))
         date = "acknowledged_at" if kind == "acknowledgment" else f"{kind}_at"
         # A fact whatever its state now; a date already there stays.
         if getattr(application, date) is None:
@@ -482,7 +484,7 @@ def _apply(session: Session, user_id: int, reply: Reply, answer: _Answer | None)
         application.refusal_quote = answer.quote
         application.refusal_received_at = reply.received_at
         application.refusal_seen_at = None  # a notice again, whatever was seen before
-        kept_replies.keep(session, application, "probable_refusal", answer.quote, reply.received_at)
+        session.add(CompanyReply(kind="probable_refusal", application_id=application.id, **said))
         if sure:
             move(session, application, ApplicationState.REFUSED, Actor.WATCH)
             kept_replies.refused(session, application.id)  # this one, and any doubtful before it
