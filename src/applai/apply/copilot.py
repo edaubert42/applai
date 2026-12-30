@@ -21,7 +21,7 @@ filled, and the send stays the candidate's click, recorded by applai.apply.copil
 
 Before the click, preview() says what the click would do, creating nothing: the offer and
 application it would take, the page's language (offer_language), the CV's languages, and the
-refusal it would answer."""
+refusal it would answer. It also gives the earlier applications at the company (offers.earlier)."""
 
 import threading
 from collections.abc import Collection
@@ -47,6 +47,7 @@ from applai.models import (
     OfferState,
     StateChange,
 )
+from applai.offers.earlier import EarlierApplication, earlier_finder
 from applai.offers.offer_reader import MAX_NAME
 from applai.offers.quota import QuotaFull, check_accept, check_company
 from applai.offers.review import Decision, DecisionRequest, decide
@@ -127,6 +128,7 @@ class Preview(BaseModel):
     offer_language: Lang  # found in the page's text
     cv_languages: list[Lang]
     refusal: Refusal | None
+    earlier_application: EarlierApplication | None  # at the company, as To review's card says it
     title: str | None  # the offer's when known, else the page's
     company: str | None
     location: str | None
@@ -277,6 +279,8 @@ def preview(
         refusal = Refusal(status=refused.status, detail=str(refused))
     except QuotaFull as full:  # the same detail as the click's (applai.api.apply)
         refusal = Refusal(status=409, detail=full.quota.model_dump(mode="json"))
+    card = _card(offer, read)
+    find = earlier_finder(session, user_id, applied_statuses)
     return Preview(
         offer_id=offer.id if offer else None,
         application_id=application.id if application else None,
@@ -284,7 +288,8 @@ def preview(
         offer_language=offer_language(read.title or "", read.description, ("fr", "en")),
         cv_languages=cv_languages(data_dir),
         refusal=refusal,
-        **_card(offer, read),
+        earlier_application=find(card["company"], offer.id if offer else None),
+        **card,
     )
 
 

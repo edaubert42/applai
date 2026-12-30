@@ -146,8 +146,8 @@ def test_the_preview_answers_the_pages_language_and_the_cv_languages_and_creates
     assert preview.status_code == 200
     assert preview.json() == {
         "offer_id": None, "application_id": None, "state": None, "offer_language": language,
-        "cv_languages": ["fr", "en"], "refusal": None, "title": "Data engineer",
-        "company": "Brightlake", "location": None, "contract": None,
+        "cv_languages": ["fr", "en"], "refusal": None, "earlier_application": None,
+        "title": "Data engineer", "company": "Brightlake", "location": None, "contract": None,
         "work_mode": None}  # fmt: skip
     assert [_count(engine, model) for model in (Offer, Application, Label)] == [0, 0, 0]
 

@@ -278,6 +278,8 @@ export default {
   "window.no_offer": "Pas d'offre détectée",
   "window.no_offer_here": "Pas d'offre sur cette page",
   "window.fill": "Remplir avec applAI",
+  "window.earlier": "Tu as déjà postulé {n} fois chez {company}, entre autres pour « {title} ».",
+  "window.earlier.one": "Tu as déjà postulé chez {company} : « {title} ».",
   "window.language": "Langue",
   "window.no_cv.fr": "Pas de CV en français",
   "window.no_cv.en": "Pas de CV en anglais",
