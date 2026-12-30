@@ -1,5 +1,5 @@
 import { ApiError, api, type Round } from "../api";
-import OneClickButton from "./OneClickButton";
+import OneClickButton from "../shared/OneClickButton";
 
 /** A round deleted elsewhere meanwhile is no failure: the board, loaded again, shows it gone. */
 export const orGone = (call: Promise<void>) =>

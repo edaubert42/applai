@@ -165,11 +165,11 @@ export const applicationsApi = {
   addRound: (id: number, values: RoundValues) => requestEmpty("POST", `/api/applications/${id}/rounds`, values),
   /** Only these values: the route replaces them all, so the others are read again first. */
   changeRound: async (id: number, roundId: number, changes: Partial<RoundValues>) => {
-    const path = `/api/applications/${id}/rounds`;
-    const found = (await request<Round[]>("GET", path)).find((round) => round.id === roundId);
-    if (!found) throw new ApiError("PUT", `${path}/${roundId}`, 404);
+    const rounds = await request<Round[]>("GET", `/api/applications/${id}/rounds`);
+    const found = rounds.find((round) => round.id === roundId);
+    if (!found) throw new ApiError("GET", `round ${roundId}`, 404);
     const { kind, starts_at, ends_at, person, link, status } = found;
-    await requestEmpty("PUT", `${path}/${roundId}`, { kind, starts_at, ends_at, person, link, status, ...changes });
+    await requestEmpty("PUT", `/api/applications/${id}/rounds/${roundId}`, { kind, starts_at, ends_at, person, link, status, ...changes });
   },
   deleteRound: (id: number, roundId: number) => requestEmpty("DELETE", `/api/applications/${id}/rounds/${roundId}`),
   /** Read the form again in Chrome, in the background (202), of an application drafted to reviewed. */

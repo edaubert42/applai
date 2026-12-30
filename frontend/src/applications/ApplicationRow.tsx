@@ -12,7 +12,7 @@ import { reloadExtension } from "../shared/ReloadExtension";
 import { Logo, RowCompany } from "../shared/ReviewCard";
 import RefusalButton from "../shared/RefusalButton";
 import RefusalNote from "./RefusalNote";
-import RoundButton from "../shared/RoundButton";
+import RoundButton from "../sent/RoundButton";
 import RoundProgress from "./RoundProgress";
 import { currentRound } from "../shared/lib/rounds";
 import { useSettings } from "../shared/lib/settings";

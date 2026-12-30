@@ -2,10 +2,10 @@ import { useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { api, type Round, type Row } from "../api";
 import ConfirmPanel from "../applications/ConfirmPanel";
-import RoundButton, { orGone } from "../shared/RoundButton";
 import { useRoundTime } from "../shared/lib/rounds";
 import { useSettings } from "../shared/lib/settings";
 import { button } from "../shared/lib/styles";
+import RoundButton, { orGone } from "./RoundButton";
 import RoundForm from "./RoundForm";
 
 const PILLS = {
