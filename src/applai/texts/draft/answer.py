@@ -86,10 +86,10 @@ _CLAUSE_END = re.compile(r"[,;\n]|(?<!\bmin)(?<!\bmax)[.!?](?=\s|$)", re.IGNOREC
 _THOUSANDS = re.compile(r"(?<=\d)[,.](?=\d{3}\b)")  # « 1,000 » reads 1000
 # Facts' ids and company facts'. « C1 » and « C2 » are also levels of English (« anglais #F1, C1
 # certifié »): without a # they are ids only in a bracket of ids alone, or in a list that goes on
-# with an id no level has (« #C1, C2, C3 »). In doubt they stay.
+# with C3, the last id a company fact has and no level (« #C1, C2, C3 »). In doubt they stay.
 _CITED_IDS = re.compile(
     r"\s*[(\[]#[FC]\d+(?:[,;\s]+#?[FC]\d+)*[)\]]"
-    r"|\s*[(\[]?#[FC]\d+(?:(?:[,;\s]+C[12])*[,;\s]+(?:#?F\d+|#C\d+|C(?![12]\b)\d+))*[)\]]?"
+    r"|\s*[(\[]?#[FC]\d+(?:[,;\s]+(?:#?F\d+|#C\d+|(?:C[12][,;\s]+)*C3(?!\w|\.\w)))*[)\]]?"
 )
 
 
