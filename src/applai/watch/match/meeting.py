@@ -140,8 +140,9 @@ def _move(
     round = _named(known, before, said.link, received_at)
     if round is not None:
         _fill(round, said, moved=True)
-        if before:
-            round.was_on, round.was_at = before.day, before.at or round.was_at
+        if before and (before.at or when is None or when.day != before.day):  # else its time alone
+            was_at = round.was_at if round.was_on == before.day else None
+            round.was_on, round.was_at = before.day, before.at or was_at
         return True
     return any(_to_come(round, received_at) for round in known)  # which one is it?
 
@@ -228,9 +229,7 @@ def _fill(round: InterviewRound, said: _Said, moved: bool = False) -> None:
             ends_at = round.ends_at
         if not (starts_at and ends_at and ends_at < starts_at):
             starts_on = when.day if when and starts_at is None else None
-            day = rounds.start_day(round)
-            if day and (starts_at, starts_on) != (round.starts_at, round.starts_on):
-                round.was_on, round.was_at = day, round.starts_at
+            rounds.note_move(round, starts_at, starts_on)
             values |= {"starts_at": starts_at, "ends_at": ends_at}
             round.starts_on = starts_on
     changed = {name for name, value in values.items() if value != getattr(round, name)}

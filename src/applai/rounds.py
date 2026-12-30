@@ -137,16 +137,25 @@ def _ranked(rounds: list[InterviewRound]) -> list[Listed]:
 def write(round: InterviewRound, written: Written) -> None:
     """Replace every value of round by written's. One of a mail's that changes is the candidate's
     from then on; one the page only sends back stays the mail's."""
-    before, day = {name: getattr(round, name) for name in MAILED}, start_day(round)
+    before = {name: getattr(round, name) for name in MAILED}
+    starts_at = written.starts_at and utc(written.starts_at)
+    starts_on = round.starts_on if starts_at is None else None
+    note_move(round, starts_at, starts_on)
     round.kind, round.status = written.kind, written.status
     round.person, round.link = written.person or None, written.link
-    round.starts_at = written.starts_at and utc(written.starts_at)
+    round.starts_at, round.starts_on = starts_at, starts_on
     round.ends_at = written.ends_at and utc(written.ends_at)
     round.from_mail = [name for name in round.from_mail if getattr(round, name) == before[name]]
-    if round.starts_at is not None:
-        round.starts_on = None
-    if day and round.starts_at != before["starts_at"]:
-        round.was_on, round.was_at = day, before["starts_at"]
+
+
+def note_move(round: InterviewRound, starts_at: datetime | None, starts_on: date | None) -> None:
+    """Keep the date round leaves for this one, not written yet. A day that gains its time is no
+    move: the date it left before stays."""
+    day = start_day(round)
+    if day is None or (starts_at, starts_on) == (round.starts_at, round.starts_on):
+        return
+    if round.starts_at is not None or starts_at is None or day_of(starts_at) != day:
+        round.was_on, round.was_at = day, round.starts_at
 
 
 def change(round: InterviewRound, changes: dict[str, object]) -> None:

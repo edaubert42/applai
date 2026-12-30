@@ -417,6 +417,43 @@ def test_a_move_read_again_leaves_the_meeting_since_set_at_the_freed_date(
     assert inbox.rounds() == before
 
 
+@pytest.mark.parametrize("by", ["sets", "moves", "hand"])
+def test_a_day_that_gains_its_time_did_not_move(inbox: Inbox, by: str):
+    def gains_its_time() -> None:
+        id = inbox.rounds()[-1]["id"]
+        if by == "hand":
+            inbox.change(id, starts_at=LATER_UTC)
+        else:
+            inbox.read(by, **AT_LATER, **({"moved_from": NEXT_DAY} if by == "moves" else {}))
+
+    inbox.read(**AT_START)
+    inbox.read(starts=NEXT_DAY)
+    gains_its_time()
+    inbox.read("moves", **AT_LATER, **FROM_START)  # to the date of the other, which is its round
+    assert inbox.dates() == [(START_UTC, "cancelled"), (LATER_UTC, "planned")]
+
+
+@pytest.mark.parametrize("by", ["sets", "moves", "hand"])
+@pytest.mark.parametrize("moved_from", [START, DAY])
+def test_a_move_whose_time_came_later_read_again_leaves_the_meeting_since_set(
+    inbox: Inbox, by: str, moved_from: str
+):
+    inbox.read(**AT_START, person="Alix Exemple", link=LINK)
+    inbox.read("moves", starts=NEXT_DAY, **FROM_START, link=LINK)
+    if by == "hand":
+        inbox.change(inbox.rounds()[0]["id"], starts_at=LATER_UTC)
+    else:
+        former = {"moved_from": NEXT_DAY} if by == "moves" else {}
+        inbox.read(by, **AT_LATER, **former, link=LINK)
+    inbox.add(starts_at=START_UTC, person="Noa Modèle", link=OTHER_LINK)
+    before = inbox.rounds()
+    assert before[0]["starts_at"] == LATER_UTC
+
+    for starts in (NEXT_DAY, LATER):
+        inbox.read("moves", starts=starts, moved_from=moved_from, person="Alix Exemple", link=LINK)
+        assert inbox.rounds() == before
+
+
 @pytest.mark.parametrize("said", [AT_START | BY_LINK, ON_DAY])
 def test_the_interview_undo_takes_back_the_rounds_only_mails_wrote(
     inbox: Inbox, said: dict[str, str]
