@@ -1,6 +1,6 @@
-"""A LinkedIn search the public page refuses twice, run with the candidate's account (#1423): the
-real app, the real database and the fictional MCP server; only LinkedIn's public pages and Triage's
-answers are fixtures."""
+"""A LinkedIn search the public page refuses, run at once with the candidate's account (#1423,
+#1534): the real app, the real database and the fictional MCP server; only LinkedIn's public pages
+and Triage's answers are fixtures."""
 
 import threading
 from collections.abc import Callable
@@ -17,7 +17,6 @@ from linkedin_fakes import (
     AI_QUERY,
     AUTHWALL,
     DATA,
-    DATA_QUERY,
     EMPTY,
     SIGN_IN,
     Answer,
@@ -144,56 +143,52 @@ def _an_offer(engine: Engine, url: str = "https://jobs.example.org/0") -> int:
         return offer.id
 
 
-def test_the_second_refusal_in_a_row_and_each_later_one_run_the_search_with_the_account(
+def _asked(words: str) -> dict[str, Any]:
+    """The call that runs these words' search with the account."""
+    asks = {"keywords": f"{words} Paris", "date_posted": "past_24_hours", "max_pages": 1}
+    return {"tool": "search_jobs", "arguments": asks}
+
+
+def test_each_refusal_runs_the_search_with_the_account_at_once(
     engine: Engine, linkedin: LinkedIn, server: FictionalServer, tick: Tick
 ):
     tick(REFUSED)
-    assert (server.starts(), _row(engine).refusals) == ([], 1)
-
-    tick(REFUSED)
-    asked = {
-        "keywords": "AI Engineer OR AI Developer Paris",
-        "date_posted": "past_24_hours",
-        "max_pages": 1,
-    }
-    assert server.calls() == [{"tool": "search_jobs", "arguments": asked}]
+    assert server.calls() == [_asked("AI Engineer OR AI Developer")]
+    assert set(_offers(engine)) == {A, B}
 
     tick(REFUSED)
     assert _searches(server) == 2
-
-    tick(NOTHING, results(card(C)), REFUSED)
-    assert (_searches(server), _row(engine).refusals) == (2, 1)
+    tick(NOTHING, results(card(C)))
+    assert _searches(server) == 2  # not while the public page answers
     tick(REFUSED)
     assert _searches(server) == 3
-    assert len(linkedin.requests) == 7  # the public page first, each time
+    assert len(linkedin.requests) == 5  # the public page first, each time
 
 
 @pytest.mark.parametrize("page", [AUTHWALL, httpx2.Response(200, text=SIGN_IN)])
-def test_a_sign_in_page_counts_as_a_refusal(server: FictionalServer, tick: Tick, page: Answer):
-    tick(page, page)
+def test_a_sign_in_page_is_a_refusal(server: FictionalServer, tick: Tick, page: Answer):
+    tick(page)
     assert _searches(server) == 1
 
 
-def test_a_page_that_does_not_load_neither_counts_nor_resets_nor_starts_the_account(
+def test_a_page_that_does_not_load_never_starts_the_account(
     engine: Engine, server: FictionalServer, tick: Tick
 ):
     offline = httpx2.ConnectError("offline")
-    tick(offline, offline, REFUSED, offline)
-    assert (server.starts(), _row(engine).refusals) == ([], 1)
-    tick(REFUSED)
+    tick(offline, offline)
+    assert server.starts() == []
+    tick(REFUSED, offline)
     assert _searches(server) == 1
-    tick(offline)
-    assert (_searches(server), _row(engine).refusals) == (1, 2)
-    assert _row(engine).error == "linkedin_search_not_loaded:17:00"
+    assert _row(engine).error == "linkedin_search_not_loaded:15:00"
 
 
-def test_the_refusals_are_those_of_one_search(
-    data_dir: Path, engine: Engine, server: FictionalServer, tick: Tick
+def test_each_refused_search_is_run_with_its_own_words(
+    data_dir: Path, server: FictionalServer, tick: Tick
 ):
     write_searches(data_dir, AI, DATA)
     tick(REFUSED, REFUSED)
-    assert (_row(engine).refusals, _row(engine, DATA_QUERY).refusals) == (1, 1)
-    assert server.starts() == []
+    asked = [call for call in server.calls() if call["tool"] == "search_jobs"]
+    assert asked == [_asked("AI Engineer OR AI Developer"), _asked("Data engineer")]
 
 
 def test_the_offers_found_follow_the_public_searchs_path_then_are_read(
@@ -205,13 +200,13 @@ def test_the_offers_found_follow_the_public_searchs_path_then_are_read(
     text = BEFORE + "".join(_result(*offer) for offer in shown) + AFTER
     server.serve({"search": _found(A, B, C, text=text)})
 
-    tick(REFUSED, REFUSED)
+    tick(REFUSED)
 
     offers = _offers(engine)
     assert {job: offer.state for job, offer in offers.items()} == {A: "triaged", C: "screened_out"}
     found = offers[A]
     assert (found.source, found.location) == ("search_linkedin", "Paris, France (Hybride)")
-    assert found.received_at == UTC_NOON + timedelta(hours=1)
+    assert found.received_at == UTC_NOON
     assert [job for job, _ in linkedin.views] == [A]  # from its public page first
 
     tick(results(card(A, company="Maison"), card(C + 1, "AI Developer")))
@@ -223,7 +218,7 @@ def test_each_offer_gets_its_own_title_company_and_place(
 ):
     server.serve({"search": _found(A, B, C, D, text=PAGE)})
 
-    tick(REFUSED, REFUSED)
+    tick(REFUSED)
 
     offers = _offers(engine).items()
     assert {job: (offer.title, offer.company, offer.location) for job, offer in offers} == {
@@ -281,24 +276,23 @@ def test_an_account_that_gives_no_offers_says_why_and_the_public_page_is_asked_a
     if why == "linkedin_timeout":
         monkeypatch.setattr(LinkedInServer.__init__, "__defaults__", (2.0,))
 
-    tick(REFUSED, REFUSED)
+    tick(REFUSED)
 
-    row = _row(engine)
-    refusals = [f"linkedin_search_refused:429:{at}" for at in ("12:00", "13:00")]
-    assert (row.error, row.account_error) == (refusals[1], ACCOUNT + why)
+    row, refusal = _row(engine), "linkedin_search_refused:429:12:00"
+    assert (row.error, row.account_error) == (refusal, ACCOUNT + why)
     errors = client.get("/api/scan").json()["last_scan"]["errors"]
-    assert errors == [*refusals, ACCOUNT + why]
+    assert errors == [refusal, ACCOUNT + why]
     assert (_offers(engine), row.read_at) == ({}, None)
     assert len(_reads(engine)) == (0 if why == "linkedin_not_set" else 1)
 
     linkedin.clock.now -= timedelta(minutes=1)
     tick(REFUSED)
-    assert len(linkedin.requests) == 2  # not before its hour
+    assert len(linkedin.requests) == 1  # not before its hour
     tick(results(card(C)))
     assert linkedin.asked()[-1] == (AI_QUERY, "r86400")
     row = _row(engine)
-    assert (row.refusals, row.error, row.account_error) == (0, None, None)
-    assert _errors(engine) == refusals  # they say when; the account's error is over
+    assert (row.error, row.account_error) == (None, None)
+    assert _errors(engine) == [refusal]  # it says when; the account's error is over
     assert list(_offers(engine)) == [C]
 
 
@@ -316,35 +310,35 @@ def test_a_search_the_account_answered_is_read_and_keeps_the_refusal_until_the_p
     kind: str,
 ):
     at = "429:" if kind == "refused" else ""
-    tick(page, page)
+    tick(page)
 
-    first, second = f"linkedin_search_{kind}:{at}12:00", f"linkedin_search_{kind}_account:{at}13:00"
+    first = f"linkedin_search_{kind}_account:{at}12:00"
     row = _row(engine)
-    assert (row.read_at, row.error) == (UTC_NOON + timedelta(hours=1), second)
-    assert client.get("/api/scan").json()["last_scan"]["errors"] == [first, second]
+    assert (row.read_at, row.error) == (UTC_NOON, first)
+    assert client.get("/api/scan").json()["last_scan"]["errors"] == [first]
 
     server.serve({"search": "not JSON"})
     tick(page)  # the account fails: the refusal no longer says it took over
-    row, third = _row(engine), f"linkedin_search_{kind}:{at}14:00"
-    assert (row.error, row.account_error) == (third, f"{ACCOUNT}linkedin_not_json")
-    assert row.read_at == UTC_NOON + timedelta(hours=1)
-    assert _errors(engine) == [first, second, third, f"{ACCOUNT}linkedin_not_json"]
+    row, second = _row(engine), f"linkedin_search_{kind}:{at}13:00"
+    assert (row.error, row.account_error) == (second, f"{ACCOUNT}linkedin_not_json")
+    assert row.read_at == UTC_NOON
+    assert _errors(engine) == [first, second, f"{ACCOUNT}linkedin_not_json"]
 
     server.serve({"search": _found(A, B)})
     tick(page)  # it answers again: its error is over
     assert _row(engine).account_error is None
-    assert _errors(engine) == [first, second, third, second.replace("13:00", "15:00")]
+    assert _errors(engine) == [first, second, first.replace("12:00", "14:00")]
 
     tick(NOTHING)
     assert linkedin.asked()[-1][1] == "r7200"  # since the account's search, 2 hours at least
-    assert (_row(engine).error, _row(engine).refusals) == (None, 0)
+    assert _row(engine).error is None
 
 
 def test_a_full_page_stays_told_when_the_account_answers(
     engine: Engine, server: FictionalServer, tick: Tick
 ):
     cards = [card(4200000000 + n, "AI Engineer", f"Lys {n}") for n in range(60)]
-    tick(NOTHING, results(*cards), REFUSED, REFUSED)
+    tick(NOTHING, results(*cards), REFUSED)
     assert _searches(server) == 1
     assert f"linkedin_search_full:{AI_QUERY}" in _errors(engine)
 
@@ -357,7 +351,7 @@ def test_no_11th_search_in_a_utc_day_failed_ones_counted(
     _seed(engine, 10, UTC_NOON - timedelta(days=1))
     _seed(engine, 9, UTC_NOON.replace(hour=0))
 
-    tick(REFUSED, REFUSED)
+    tick(REFUSED)
     assert (_searches(server), _row(engine).account_error is None) == (1, not fails)
     tick(REFUSED, REFUSED)
 
@@ -381,7 +375,7 @@ def test_a_search_counts_in_the_50_calls_of_the_day_and_none_runs_once_they_are_
     _seed(engine, before, UTC_NOON.replace(hour=0), _an_offer(engine))
     linkedin.offers = {A: REFUSED, B: REFUSED}
 
-    tick(REFUSED, REFUSED)
+    tick(REFUSED)
 
     assert [call["tool"] for call in server.calls()] == ["search_jobs"] * (50 - before)
     assert client.get("/api/scan").json()["linkedin_reads_today"] == 50
@@ -394,8 +388,7 @@ def test_10_seconds_pass_between_a_read_a_search_and_the_next_read(
 ):
     server.serve({"search": _found(A, B), str(A): JOB, str(B): JOB})
     linkedin.offers = {A: REFUSED}
-    tick(REFUSED)
-    last = UTC_NOON + timedelta(minutes=59, seconds=54)
+    last = UTC_NOON - timedelta(seconds=6)
     _seed(engine, 1, last, _an_offer(engine))
 
     tick(REFUSED)
@@ -411,18 +404,16 @@ def _stop() -> LinkedInStop:
 def test_while_the_account_is_stopped_no_search_runs_and_after_the_resume_it_does(
     data_dir: Path, engine: Engine, server: FictionalServer, client: TestClient, tick: Tick
 ):
-    tick(REFUSED)
     seed_rows(data_dir, _stop())
     tick(REFUSED)
 
-    kept = "linkedin_auth_required"
-    refusals = [f"linkedin_search_refused:429:{at}" for at in ("12:00", "13:00")]
+    kept, refusal = "linkedin_auth_required", "linkedin_search_refused:429:12:00"
     assert (server.starts(), _reads(engine)) == ([], [])
-    assert (_row(engine).error, _row(engine).account_error) == (refusals[1], kept)
-    assert _errors(engine) == [*refusals, kept]
+    assert (_row(engine).error, _row(engine).account_error) == (refusal, kept)
+    assert _errors(engine) == [refusal, kept]
 
     assert client.post("/api/linkedin/stops/1/resume").status_code == 204
-    assert (_row(engine).account_error, _errors(engine)) == (None, refusals)
+    assert (_row(engine).account_error, _errors(engine)) == (None, [refusal])
     tick(REFUSED)
     assert _searches(server) == 1
 
@@ -447,7 +438,7 @@ def test_a_warning_on_a_search_stops_the_account(
 
         monkeypatch.setattr(linkedin_search, "account_search", then_resume)
 
-    tick(REFUSED, REFUSED)
+    tick(REFUSED)
 
     code = None if resumed else "linkedin_rate_limited"
     assert (_row(engine).account_error, _offers(engine)) == (code, {})
@@ -463,19 +454,18 @@ def test_a_warning_on_a_search_stops_the_account(
 def test_applai_stopped_before_the_call_makes_none_and_keeps_the_refusal(
     engine: Engine, linkedin: LinkedIn, server: FictionalServer, tick: Tick, cancel: threading.Event
 ):
-    tick(REFUSED)
     cancel.set()
     tick(REFUSED)
     assert (server.starts(), _reads(engine)) == ([], [])
     row = _row(engine)
-    assert (row.error, row.account_error) == ("linkedin_search_refused:429:13:00", None)
+    assert (row.error, row.account_error) == ("linkedin_search_refused:429:12:00", None)
 
     cancel.clear()
     tick(REFUSED)
     assert _searches(server) == 1
 
 
-def test_a_call_applai_was_killed_during_counts_and_the_refusals_are_kept(
+def test_a_call_applai_was_killed_during_counts_and_the_refusal_is_kept(
     engine: Engine, server: FictionalServer, tick: Tick, monkeypatch: pytest.MonkeyPatch
 ):
     def killed(*_: Any) -> str:
@@ -483,11 +473,11 @@ def test_a_call_applai_was_killed_during_counts_and_the_refusals_are_kept(
 
     with monkeypatch.context() as patched, pytest.raises(KeyboardInterrupt):
         patched.setattr(LinkedInServer, "call_tool", killed)
-        tick(REFUSED, REFUSED)
+        tick(REFUSED)
 
     row = _row(engine)
-    assert (len(_reads(engine)), row.refusals, row.read_at) == (1, 2, None)
-    assert _errors(engine)[-1] == row.error == "linkedin_search_refused:429:13:00"
+    assert (len(_reads(engine)), row.read_at) == (1, None)
+    assert _errors(engine) == [row.error] == ["linkedin_search_refused:429:12:00"]
 
 
 @pytest.mark.parametrize("before", [0, 48], ids=["all", "two-calls-left"])
@@ -500,7 +490,6 @@ def test_a_search_during_a_scans_call_keeps_the_limits_with_it_and_loses_nothing
     monkeypatch: pytest.MonkeyPatch,
     before: int,
 ):
-    tick(REFUSED)
     server.serve({"search": _found(A, C), str(A): JOB})  # B is not read: the scan's own error
     known = [_an_offer(engine, f"https://www.linkedin.com/jobs/view/{job}") for job in (A, B)]
     _seed(engine, before, UTC_NOON.replace(hour=0), known[0])

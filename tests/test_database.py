@@ -25,15 +25,15 @@ TABLES = {
     "labels", "linkedin_reads", "scans", "draft_answers", "cv_changes", "writing_rules",
     "supervisions", "send_corrections", "company_ratings", "ats_searches", "choice_answers",
     "street_answers", "linkedin_searches", "linkedin_stops", "alert_stops", "interview_rounds",
-    "training_questions", "training_attempts",
+    "training_questions", "training_attempts", "linkedin_requests",
 }  # fmt: skip
 # From 0004, 0008 to 0010, 0017, 0023, 0030, 0036, 0042, 0049, 0054, 0060, 0062, 0075, 0076, 0080,
-# 0083, 0087.
+# 0083, 0087, 0089.
 LATER_TABLES = {
     "mails_read", "labels", "linkedin_reads", "scans", "draft_answers", "cv_changes",
     "writing_rules", "supervisions", "send_corrections", "company_ratings", "ats_searches",
     "choice_answers", "street_answers", "linkedin_searches", "linkedin_stops", "alert_stops",
-    "interview_rounds", "training_questions", "training_attempts",
+    "interview_rounds", "training_questions", "training_attempts", "linkedin_requests",
 }  # fmt: skip
 OFFER_URL = "https://jobs.example.org/brindille-logistique/data-engineer"
 
@@ -533,7 +533,7 @@ def test_the_account_search_migration_keeps_the_reads_and_searches_and_downgrade
     engine = open_db(tmp_path)
     with Session(engine) as session, session.begin():
         offer = _offer()
-        refused = models.LinkedInSearch(user_id=1, query="AI", asked_at=noon, refusals=3)
+        refused = models.LinkedInSearch(user_id=1, query="AI", asked_at=noon)
         session.add_all([offer, refused])
         session.flush()
         session.add(models.LinkedInRead(user_id=1, offer_id=offer.id, read_at=noon))
@@ -550,7 +550,7 @@ def test_the_account_search_migration_keeps_the_reads_and_searches_and_downgrade
         read = session.scalars(select(models.LinkedInRead)).one()
         assert (read.offer_id, read.read_at) == (1, noon)
         search = session.scalars(select(models.LinkedInSearch)).one()
-        assert (search.asked_at, search.refusals, search.account_error) == (noon, 0, None)
+        assert (search.asked_at, search.account_error) == (noon, None)
 
 
 def _check_head_file(migrations: Path) -> None:
