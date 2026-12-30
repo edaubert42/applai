@@ -1,6 +1,5 @@
 // What applAI asks for during a scan (src/applai/pipeline/scan_reads.py): WTTJ's matches, Glassdoor's ratings
-// and logos, the searches on Google (ATS hosts) and eFinancialCareers. Each is read in an inactive tab, with the
-// candidate's session.
+// and logos, the Google and eFinancialCareers searches. Each is read in an inactive tab, with the candidate's session.
 import { matchesDrawn, readHtml } from "../forms.js";
 import { applaiFetch, send } from "./connection.js";
 import { htmlOf, inTab, onHosts } from "./reads.js";

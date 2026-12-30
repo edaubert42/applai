@@ -124,8 +124,7 @@ def next_search(state: State) -> tuple[str | None, str | None]:
         query = None
         if running and scan is not None:
             sites = (efinancialcareers, ats_search)
-            left = [q for site in sites if site.BLOCKED not in scan.errors
-                    for q in site.queries(profile)]  # fmt: skip
+            left = [q for s in sites if s.BLOCKED not in scan.errors for q in s.queries(profile)]
             now = utc(state.clock())
             query = ats_search.next_query(session, left, now, scan.started_at, LOCAL_USER_ID)
     if query is None or efinancialcareers.is_search(query):

@@ -56,24 +56,35 @@ def _spans(*texts: str) -> str:
     return "".join(f'<span class="dot-divider">{text}</span>' for text in texts)
 
 
-MOST_VIEWED = _card(f"{SITE}/emploi-France-Lyon-Trader.id25000009", "Trader", "Ferrolis",
-                    _spans("Lyon, France"), kind="most-viewed")  # fmt: skip
+MOST_VIEWED = _card(
+    f"{SITE}/emploi-France-Lyon-Trader.id25000009",
+    "Trader",
+    "Ferrolis",
+    _spans("Lyon, France"),
+    kind="most-viewed",
+)
 RESULTS = (
     "<html><body><style>.company { color: red }</style>"
-    + _card(f"{FIRST}?utm_source=x", "Ingénieur IA &amp; agents (H/F)", "Banque Pivoine",
-            _spans("Lyon, France", "CDI"))
+    + _card(
+        f"{FIRST}?utm_source=x",
+        "Ingénieur IA &amp; agents (H/F)",
+        "Banque Pivoine",
+        _spans("Lyon, France", "CDI"),
+    )
     + _card(SECOND.removeprefix(SITE), "AI Engineer - Finance", "Norvane", _spans("Lyon, France"))
     + _card(f"{KNOWN}?utm_source=x", "Data engineer", "Cèdre", _spans("Lyon, France", "CDI"))
     + _card(f"{SITE}/entreprise/ferrolis", "Ferrolis recrute", "Ferrolis", _spans("Lyon"))
     + MOST_VIEWED
     + "</body></html>"
-)  # fmt: skip
+)
 FOUND = [
     (FIRST, "Ingénieur IA & agents (H/F)", "Banque Pivoine", "Lyon, France", "CDI"),
     (SECOND, "AI Engineer - Finance", "Norvane", "Lyon, France", None),
 ]
-EMPTY = ("<html><body><h2> Aucune offre ne correspond à la recherche\N{NO-BREAK SPACE}effectuée. "
-         f"</h2>{MOST_VIEWED}</body></html>")  # fmt: skip
+EMPTY = (
+    "<html><body><h2> Aucune offre ne correspond à la recherche\N{NO-BREAK SPACE}effectuée. "
+    f"</h2>{MOST_VIEWED}</body></html>"
+)
 UNKNOWN_LAYOUT = (  # the site's script holds the sentence of an empty list
     f'<div class="component-card-job-search"><a href="{FIRST}">Ingénieur IA</a></div>'
     '<script>{"none": "Aucune offre ne correspond à la recherche effectuée."}</script>'
@@ -129,8 +140,9 @@ def running(
     engine = open_database(tmp_path)
     with Session(engine) as session, session.begin():
         session.add(Offer(user_id=1, url=HELD, title="Data engineer", company="Houle Data"))
-        session.add(Offer(user_id=1, url=KNOWN, title="Data engineer", company="Cèdre",
-                          state="triaged"))  # fmt: skip
+        session.add(
+            Offer(user_id=1, url=KNOWN, title="Data engineer", company="Cèdre", state="triaged")
+        )
     engine.dispose()
     with TestClient(app, base_url="http://127.0.0.1") as client:
         assert held[0].wait(10)
@@ -139,8 +151,13 @@ def running(
         app.state.scanner.wait()
 
 
-def _next_scan(app: FastAPI, client: TestClient, held: tuple[threading.Event, threading.Event],
-               now: list[datetime], hours: int) -> None:  # fmt: skip
+def _next_scan(
+    app: FastAPI,
+    client: TestClient,
+    held: tuple[threading.Event, threading.Event],
+    now: list[datetime],
+    hours: int,
+) -> None:
     """End the running scan, then start another one hours later, held again."""
     reached, release = held
     release.set()
