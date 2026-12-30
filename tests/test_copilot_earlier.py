@@ -22,17 +22,27 @@ NOTION_SENT = "Candidature envoyée"
 
 
 def _offer(
-    engine: Engine, title: str, *, company: str = "Brightlake", state: str | None = None,
-    notion_status: str | None = None, url: str | None = None, offer_state: str = "accepted",
-) -> int:  # fmt: skip
+    engine: Engine,
+    title: str,
+    *,
+    company: str = "Brightlake",
+    state: str | None = None,
+    notion_status: str | None = None,
+    url: str | None = None,
+    offer_state: str = "accepted",
+) -> int:
     """An offer of the old workflow (a Notion status), or one with an application in state."""
     with Session(engine) as session, session.begin():
         offer = Offer(
-            user_id=1, url=url or f"https://jobs.example.org/{title}", title=title,
-            company=company, state="new" if notion_status else offer_state,
-            origin="old_workflow" if notion_status else "applai", notion_status=notion_status,
+            user_id=1,
+            url=url or f"https://jobs.example.org/{title}",
+            title=title,
+            company=company,
+            state="new" if notion_status else offer_state,
+            origin="old_workflow" if notion_status else "applai",
+            notion_status=notion_status,
             updated_at=datetime(2026, 11, 1),
-        )  # fmt: skip
+        )
         session.add(offer)
         session.flush()
         if state:
@@ -42,8 +52,10 @@ def _offer(
 
 def _counts(engine: Engine) -> list[int]:
     with Session(engine) as session:
-        return [session.scalar(select(func.count()).select_from(m)) or 0
-                for m in (Offer, Application, Label)]  # fmt: skip
+        return [
+            session.scalar(select(func.count()).select_from(m)) or 0
+            for m in (Offer, Application, Label)
+        ]
 
 
 def _preview(data_dir: Path, html: str = PAGE, **page: str) -> dict[str, Any]:
@@ -63,7 +75,11 @@ def test_one_application_sent_at_the_company_is_said_and_the_preview_creates_not
     preview = _preview(data_dir)
 
     assert preview["earlier_application"] == {
-        "company": "Brightlake", "title": "Data analyst", "status": "sent", "count": 1}  # fmt: skip
+        "company": "Brightlake",
+        "title": "Data analyst",
+        "status": "sent",
+        "count": 1,
+    }
     assert preview["offer_id"] is None and preview["refusal"] is None
     assert _counts(engine) == before
 
@@ -82,12 +98,30 @@ def test_a_known_offer_in_to_review_gets_its_card_s_answer(engine: Engine, data_
     _offer(engine, "Data analyst", state="sent")
     offer_id = _offer(engine, "Data engineer", url=URL, offer_state="triaged")
     with Session(engine) as session, session.begin():
-        run = AgentRun(user_id=1, offer_id=offer_id, agent="triage", model="claude-haiku-5-5",
-                       started_at=datetime(2026, 11, 20), duration_ms=1, outcome="ok")  # fmt: skip
+        run = AgentRun(
+            user_id=1,
+            offer_id=offer_id,
+            agent="triage",
+            model="claude-haiku-5-5",
+            started_at=datetime(2026, 11, 20),
+            duration_ms=1,
+            outcome="ok",
+        )
         session.add(run)
         session.flush()
-        session.add(Triage(user_id=1, offer_id=offer_id, agent_run_id=run.id, score=80, tags={},
-                           about="", mission=[], pros=[], cons=[]))  # fmt: skip
+        session.add(
+            Triage(
+                user_id=1,
+                offer_id=offer_id,
+                agent_run_id=run.id,
+                score=80,
+                tags={},
+                about="",
+                mission=[],
+                pros=[],
+                cons=[],
+            )
+        )
 
     preview = _preview(data_dir)
     with filling_client(data_dir) as client:
@@ -140,9 +174,12 @@ def test_a_long_earlier_title_wraps_in_the_window_and_its_html_shows_as_text(
     def act(page: Page, seen: Seen) -> dict[str, Any]:
         line = page.locator(".earlier")
         line.wait_for()
-        return {"said": line.inner_text(), "tags": line.locator("*").count(),
-                "fits": page.evaluate("document.documentElement.scrollWidth <= innerWidth"),
-                "inside": line.evaluate("(e) => e.scrollWidth <= e.clientWidth")}  # fmt: skip
+        return {
+            "said": line.inner_text(),
+            "tags": line.locator("*").count(),
+            "fits": page.evaluate("document.documentElement.scrollWidth <= innerWidth"),
+            "inside": line.evaluate("(e) => e.scrollWidth <= e.clientWidth"),
+        }
 
     with filling_client(data_dir) as client:
         done = open_window(client, act)

@@ -50,10 +50,14 @@ class Seen:
 
 
 def open_window[T](
-    client: TestClient, act: Callable[[Page, Seen], T], url: str = URL, html: str = PAGE,
-    offline: bool = False, edit: Callable[[str, bytes], bytes] | None = None,
+    client: TestClient,
+    act: Callable[[Page, Seen], T],
+    url: str = URL,
+    html: str = PAGE,
+    offline: bool = False,
+    edit: Callable[[str, bytes], bytes] | None = None,
     file: str = "popup.html",
-) -> T:  # fmt: skip
+) -> T:
     """Open the window (or the side panel, file) on the tab at url showing html, as Chrome does:
     served at applAI's own origin, its calls answered by the real app with the
     extension's Origin."""
@@ -69,16 +73,25 @@ def open_window[T](
         elif offline:
             route.abort()
         else:
-            headers = {"Origin": f"chrome-extension://{EXTENSION_ID}",
-                       "Content-Type": request.headers.get("content-type", "")}  # fmt: skip
-            answer = client.request(request.method, f"{parts.path}?{parts.query}",
-                                    content=request.post_data_buffer, headers=headers)  # fmt: skip
+            headers = {
+                "Origin": f"chrome-extension://{EXTENSION_ID}",
+                "Content-Type": request.headers.get("content-type", ""),
+            }
+            answer = client.request(
+                request.method,
+                f"{parts.path}?{parts.query}",
+                content=request.post_data_buffer,
+                headers=headers,
+            )
             body = request.post_data
             sent = json.loads(body) if body else None
             seen.calls.append((request.method, parts.path, sent, answer.status_code))
             content = edit(parts.path, answer.content) if edit else answer.content
-            route.fulfill(status=answer.status_code, body=content,
-                          content_type=answer.headers.get("content-type"))  # fmt: skip
+            route.fulfill(
+                status=answer.status_code,
+                body=content,
+                content_type=answer.headers.get("content-type"),
+            )
 
     def run(browser: Any) -> T:
         context = browser.new_context(viewport={"width": 400, "height": 700})
