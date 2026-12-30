@@ -13,7 +13,8 @@ salary question on an internship or apprenticeship offer is missing, copied from
 answers a number field asking the salary (asks_figure). An answer's kinds, statuses, text and
 length limits are applai.texts.draft.answer's: a run that misses a limit is refused. The cover
 letter follows the candidate's base letter in its language, when the profile has one; before the
-first one, facts about the company are read on the web (applai.texts.draft.company). Opus also
+first one, facts about the company are read on the web (applai.texts.draft.company), which the
+letter opens on and cites, and no other answer. Opus also
 says whether the company is very formal (a draft without that answer is refused as malformed).
 The language the candidate chose in the extension (copilot), Drafting receives as an input, and
 writes in. The judge checks each sentence by its facts (draft.judge): its warnings are kept, never
@@ -66,7 +67,7 @@ from applai.texts.draft.answer import (
 )
 from applai.texts.draft.base import SALARY, asks, base_answer, question_of
 from applai.texts.draft.checks import Drafted, DraftingError, check
-from applai.texts.draft.company import read_company
+from applai.texts.draft.company import prompt_company_facts, read_company
 from applai.texts.draft.fields import drafted_fields, last_page, page_range
 from applai.texts.draft.judge import judge_answers
 from applai.texts.draft.opening import flag_opening, prompt_openings
@@ -283,9 +284,10 @@ def _draft_by_agent(
     questions, letter = items
     with Session(database) as session:
         openings = prompt_openings(session, application_id, letter is not None)
+        company = prompt_company_facts(session, application_id, letter is not None)
     spec = drafting_spec(offer, fields, questions, letter, profile, writing_rules=writing_rules,
                          edits=edits, language=language, written=written,
-                         openings=openings)  # fmt: skip
+                         openings=openings, company_facts=company)  # fmt: skip
     result = runner.run_agent(
         spec, database=database, offer_id=offer_id, application_id=application_id
     )
@@ -380,10 +382,11 @@ def redraft_answer(
         by_hand = application.by_hand_at is not None  # the pipeline's drafts all in one run
         written = prompt_written(session, application_id, index) if by_hand else None
         openings = prompt_openings(session, application_id, is_letter)
+        company = prompt_company_facts(session, application_id, is_letter)
     questions, letter = ([], index) if is_letter else ([index], None)
     spec = drafting_spec(sent, fields, questions, letter, profile, rejected, writing_rules=rules,
                          edits=edits, language=language, written=written,
-                         openings=openings)  # fmt: skip
+                         openings=openings, company_facts=company)  # fmt: skip
     result = runner.run_agent(
         spec, database=database, offer_id=offer_id, application_id=application_id
     )
@@ -450,8 +453,10 @@ def redraft_short_letter(
         edits = prompt_edits(session, application.user_id)
         language = application.copilot_language
         openings = prompt_openings(session, application_id)
+        company = prompt_company_facts(session, application_id)
     spec = drafting_spec(sent, fields, [], index, profile, short=short, writing_rules=rules,
-                         edits=edits, language=language, openings=openings)  # fmt: skip
+                         edits=edits, language=language, openings=openings,
+                         company_facts=company)  # fmt: skip
     result = runner.run_agent(
         spec, database=database, offer_id=offer_id, application_id=application_id
     )

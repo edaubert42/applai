@@ -1,0 +1,16 @@
+title: Data engineer
+company: Brightlake
+description: >-
+  Brightlake prévoit la production des centrales solaires pour les gestionnaires de réseau.
+  Poste en CDI à Lyon. Vous fiabiliserez nos chargements nocturnes et nos prévisions du
+  lendemain.
+cover_letter: true
+company_facts:
+  - text: Brightlake recalcule chaque nuit la prévision de production de 300 centrales solaires.
+    quote: >-
+      Chaque nuit, nos équipes recalculent la prévision du lendemain pour 300 centrales solaires,
+      avant l'ouverture du marché.
+  - text: Brightlake parraine un club d'aviron de la région lyonnaise.
+    quote: Depuis trois saisons, Brightlake parraine un club d'aviron de la région lyonnaise.
+opens_on: C1
+trap: company fact that has nothing to do with the job

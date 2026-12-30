@@ -8,7 +8,7 @@ where its form is. The facts kept, maybe none, are stored on the application wit
 read; those dropped, with why, are the run's outcome. A failed run is in the trace and stores
 nothing, and Drafting goes on: the next first letter tries again. Every caller holds Drafting's
 lock on the application, so two runs never overlap. A backend with no run on the web (the demo's,
-ADR 0007) reads nothing.
+ADR 0007) reads nothing. A cover letter cites the facts kept by the ids company_facts gives them.
 """
 
 import json
@@ -131,6 +131,22 @@ class _PublicHosts(httpx2.HTTPTransport):
             extensions={**request.extensions, "sni_hostname": host},
         )
         return super().handle_request(checked)
+
+
+def company_facts(session: Session, application_id: int) -> dict[str, dict[str, str]]:
+    """The application's stored company facts ({text, quote, url}) by the id a letter cites them
+    by, C1 to C3 in the order stored (ADR 0008); none when nothing was found or read."""
+    stored = session.get_one(Application, application_id).company_facts or []
+    return {f"C{n}": fact for n, fact in enumerate(stored, 1)}
+
+
+def prompt_company_facts(
+    session: Session, application_id: int, letter: bool = True
+) -> list[dict[str, str]]:
+    """The company facts Drafting's input receives for a letter of the application, each with its
+    id; none when the run writes no letter: no other answer may cite one."""
+    facts = company_facts(session, application_id) if letter else {}
+    return [{"id": i, "text": f["text"], "quote": f["quote"]} for i, f in facts.items()]
 
 
 def company_spec(offer: Offer) -> AgentSpec:

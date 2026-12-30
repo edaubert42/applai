@@ -65,6 +65,8 @@ export default {
   "message.judge_answer.short_value": "a short field expects a value, not a sentence.",
   "message.judge_answer.company_not_named": "the letter or message does not name the company.",
   "message.judge_answer.opening_reused": "the letter opens like another of your letters.",
+  "message.judge_answer.opening_without_company_fact": "the opening cites none of the facts found about the company.",
+  "message.judge_answer.opening_from_offer": "nothing solid was found about the company: the opening relies on the offer alone and is weaker.",
   "message.refused_sent": "This application is already sent.",
   "message.refused_by_company": "The company has already refused this application.",
   "message.refused_dropped": "This application is dropped.",
