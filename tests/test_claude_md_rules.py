@@ -17,12 +17,12 @@ NOT_ON_SCREEN = {
 
 
 def _said(text: str) -> str:
-    return " ".join(text.replace("’", "'").split())
+    return " ".join(text.replace("\N{RIGHT SINGLE QUOTATION MARK}", "'").split())
 
 
 def _unshown(root: Path) -> list[tuple[str, str]]:
     """The French labels of GLOSSARY.md's entry lines that no text on screen holds as whole words,
-    in any case. The texts are the values of the web app's and the extension's French dictionaries."""
+    in any case. The texts are the values of the two French dictionaries, web app and extension."""
     web = json.loads((root / "frontend/src/locales/fr.json").read_text(encoding="utf-8"))
     script = (root / "extension/locales/fr.js").read_text(encoding="utf-8")
     side = json.loads(script.removeprefix("export default ").rstrip().removesuffix(";"))
@@ -208,7 +208,8 @@ def test_a_glossary_label_no_screen_shows_is_named_with_its_term(tmp_path: Path)
         "**Take over** (« Reprendre la main »):\nBody lines name « Échange » without a label.\n"
         "**Watch** (« Veille »):\n"
     )
-    root = _screens(tmp_path, glossary, "Offre · Trié par · la veille", "Fiche d’entretien")
+    curly = "Fiche d\N{RIGHT SINGLE QUOTATION MARK}entretien"
+    root = _screens(tmp_path, glossary, "Offre · Trié par · la veille", curly)
     assert _unshown(root) == [("Triage", "Tri"), ("Take over", "Reprendre la main")]
 
 
