@@ -33,7 +33,7 @@ from sqlalchemy.orm import Session
 from applai.agents import AgentRunner, FakeBackend
 from applai.app import create_app
 from applai.control import supervisor
-from applai.models import LinkedInSearch, Offer, Scan
+from applai.models import LinkedInRequest, LinkedInSearch, Offer, Scan
 from applai.pipeline import linkedin_search
 from applai.profile import ProfileError, load_profile
 from applai.watch.scan import Watch
@@ -41,6 +41,7 @@ from applai.watch.scan import Watch
 FULL = f"linkedin_search_full:{AI_QUERY}"
 # The « no-results » block of a page that says it has offers, but whose cards are not read.
 NEW_LAYOUT = f'<span class="results-context-header__job-count">1,000+</span>{EMPTY}'
+NOT_SET = "linkedin_search_account:linkedin_not_set"  # no test here sets the account's server up
 type Tick = Callable[..., None]
 
 
@@ -313,7 +314,8 @@ def test_a_failed_search_is_told_waits_an_hour_and_is_read_again(
 
     tick()
     assert _row_errors(engine) == {AI_QUERY: code}
-    assert _scan_errors(client) == [code]
+    refused = not code.startswith("linkedin_search_not_loaded")
+    assert _scan_errors(client) == [code, *[NOT_SET] * refused]
     assert _offers(engine) == []
 
     tick(20)
@@ -346,7 +348,8 @@ def test_a_full_page_adds_its_offers_and_says_to_split_the_search_until_a_page_i
 
     tick(60)  # a refusal says nothing of the page's size
     refused = "linkedin_search_refused:429:13:09"  # reading the 60 offers took 9 minutes
-    assert (_row_errors(engine), _scan_errors(client)) == ({AI_QUERY: refused}, [FULL, refused])
+    told = [FULL, refused, NOT_SET]
+    assert (_row_errors(engine), _scan_errors(client)) == ({AI_QUERY: refused}, told)
     tick(60)
     assert (_row_errors(engine), _scan_errors(client)) == ({AI_QUERY: FULL}, [FULL, refused])
 
@@ -391,7 +394,7 @@ def test_a_page_full_of_a_long_pause_neither_clears_nor_repeats_the_advice_alrea
     tick()
     tick(60)
     told = _scan_errors(client)
-    assert told == [FULL, "linkedin_search_refused:429:13:00"]
+    assert told == [FULL, "linkedin_search_refused:429:13:00", NOT_SET]
     if new_scan:
         at = datetime(2026, 11, 20, 14, 0)
         seed_rows(data_dir, Scan(user_id=1, by_hand=True, started_at=at, finished_at=at, errors=[]))
@@ -399,7 +402,7 @@ def test_a_page_full_of_a_long_pause_neither_clears_nor_repeats_the_advice_alrea
 
     tick(5 * 60)  # says nothing of a short period
     assert linkedin.asked()[-1][1] > "r14400"
-    assert _scan_errors(client) == told
+    assert _scan_errors(client) == [error for error in told if error != NOT_SET]
 
     tick(60)
     assert FULL in _scan_errors(client)
@@ -479,6 +482,9 @@ def test_a_search_during_a_scan_adds_their_common_offer_once_and_no_error_is_los
     assert "linkedin_search_refused:429:13:00" in errors
     assert "linkedin_not_set" in errors  # the scan's own
     assert not [error for error in errors if error.startswith("Outlook")]
+    with Session(engine) as session:
+        asked = select(LinkedInRequest.status).where(LinkedInRequest.offer_id.is_(None))
+        assert session.scalars(asked).all() == [200, 429]  # each request, kept during the scan
 
 
 @pytest.mark.parametrize("demo", [False, True])
