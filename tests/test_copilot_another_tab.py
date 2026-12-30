@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, cast
 
 import pytest
+from answer_rewriting import WHY, redrafted, rewrite_answer
 from chrome_filling import opens_its_tab
 from chrome_reading import EXTENSION, Chrome, get_application
 from code_filling import (
@@ -42,6 +43,7 @@ from code_filling import (
     state_moves,
 )
 from code_filling import engine as engine  # fixture
+from copilot_sending import copilot_post
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, inspect
 from sqlalchemy.orm import Session
@@ -52,6 +54,7 @@ from applai.apply import copilot
 from applai.form.fill_queue import FORM_FILLER
 from applai.models import Application, Offer
 from applai.orchestrator import Actor, move
+from applai.texts import form_reader
 
 AT = NOON.replace(tzinfo=None)
 CV_URL = "/api/applications/{}/files/cv"
@@ -249,6 +252,42 @@ def test_an_edit_saved_after_finishing_by_hand_is_typed_again_by_code(
     app = get_application(engine, aid)
     assert (app.copilot_by_hand_at, app.state) == (None, "filled")
     assert (app.filled_fields or [])[1]["value"] == "Dupont"  # the edit stays a correction
+
+
+@pytest.mark.parametrize("given", [TAB, OTHER_TAB])
+def test_a_save_before_the_next_post_never_types_the_old_text_over_a_rewritten_one(
+    tmp_path: Path, engine: Engine, given: int
+):
+    new = "Northwind relie 120 entrepôts."
+    backend = Chrome(*drafted_answers(), LookupError("review"), *redrafted(5, new))
+    page = {"fields": [{"label": WHY[1], "value": WHY_TEXT}]}
+    with code_fill_client(tmp_path, backend) as client:
+        aid = planned_application(client, engine)
+        _set(engine, aid, copilot_saved=[page])
+        if given != TAB:
+            _clicked(client, given)
+        assert report_fills(client, aid, ALL_HELD, given).status_code == 204
+        assert rewrite_answer(client, aid, 5, "120 entrepôts", "nomme").status_code == 200
+        assert copilot_post(client, aid, "saved", page) == 204
+        shown = fill_actions(post_form(client, aid, PLANNED, given))
+
+    assert shown == [(*WHY, new)]
+
+
+def test_the_old_tab_closed_while_its_form_is_still_read_leaves_the_new_one_unfailed(
+    tmp_path: Path, engine: Engine
+):
+    with code_fill_client(tmp_path, Chrome()) as client:
+        aid = start_code_fill(client)
+        _set(engine, aid, lock_tab=TAB, lock_set_at=AT)
+        with cast(Any, client.app).state.watch.runner.lock(form_reader.AGENT, application_id=aid):
+            _clicked(client)
+            path = f"/api/browser/locks/{aid}/failure"
+            closed = client.post(path, json={"tab_id": TAB}, headers=EXTENSION).status_code
+
+    row = _row(engine, aid)
+    assert (closed, row["fill_error"], row["form_agent_error"]) == (409, None, None)
+    assert (row["copilot_tab_id"], row["lock_tab"]) == (OTHER_TAB, None)
 
 
 def test_a_workday_form_past_its_first_page_is_handed_whole_to_the_form_filler(

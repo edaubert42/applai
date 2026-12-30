@@ -62,6 +62,8 @@ def code_fills_first(application: Application) -> bool:
 
 # Before a field's key: its file was replaced and no post has handed it to the page yet.
 NEW_FILE = "new:"
+# And, before it, of a field where code types the text saved from an earlier tab.
+SAVED = "saved:"
 
 
 def report_keys(fields: list[dict[str, Any]]) -> dict[int, str]:

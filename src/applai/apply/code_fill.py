@@ -86,6 +86,7 @@ from applai.form.code_fields import FillAction, by_code, listed_fields
 from applai.form.fill_queue import (
     FORM_FILLER,
     NEW_FILE,
+    SAVED,
     choices_left,
     code_fills_first,
     form_filled,
@@ -465,13 +466,17 @@ def _code_actions(
 ) -> list[FillAction]:
     """What code fills in a form it read, at their index in its fields to fill: the known actions
     until it is planned, then the plan's (a block it added too), an attach with its file's URL;
-    a text the candidate saved from an earlier tab over the drafted one (with_saved)."""
+    in a tab given since, a text saved from an earlier one over the drafted one (with_saved)."""
     plan = app.fill_plan
     if plan is None:
         known = known_actions(session, app, profile, data_dir)
         plan = [action.model_dump(exclude_none=True) for action in known]
     saved, _ = with_saved(app.fields_to_fill, plan, app.copilot_saved)
-    actions = [dict(action) for action in saved]
+    keys, reported = page_keys(app.fields_to_fill), app.code_fill_reports or {}
+    actions = [
+        dict(new if SAVED + keys.get(new["field"], "") in reported else drafted)
+        for drafted, new in zip(plan, saved, strict=True)
+    ]
     for action in actions:
         if action["kind"] == "attach":  # as applai.apply.copilot_status serves it
             action["value"] = f"/api/applications/{app.id}/files/{action['value']}"

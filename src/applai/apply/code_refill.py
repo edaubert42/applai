@@ -20,7 +20,7 @@ from starlette.datastructures import State
 
 from applai.database import hold_write_lock
 from applai.form.fill_files import LETTER_PDF
-from applai.form.fill_queue import NEW_FILE, page_keys
+from applai.form.fill_queue import NEW_FILE, SAVED, page_keys
 from applai.form.filling import FillingError, rendered_letter
 from applai.models import Application, DraftAnswer, Offer
 from applai.orchestrator import ENDED_STATES, ApplicationState
@@ -115,9 +115,9 @@ def refill(
 
 
 def _unreported(reports: dict[str, str], key: str | None, file: bool) -> dict[str, str]:
-    """reports without the field's; a new file is marked, as a report of the old one may still
-    come (applai.apply.code_fill)."""
-    kept = {k: v for k, v in reports.items() if k != key}
+    """reports without the field's, nor its saved text's mark, which the new text replaces; a
+    new file is marked, as a report of the old one may still come (applai.apply.code_fill)."""
+    kept = {k: v for k, v in reports.items() if k not in (key, f"{SAVED}{key}")}
     return kept | {f"{NEW_FILE}{key}": "replaced"} if file else kept
 
 
