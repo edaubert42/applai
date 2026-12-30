@@ -319,6 +319,7 @@ def test_the_board_says_where_the_process_stands(
         assert _add(client, app_id, body) == 204
 
     assert _stands(client, app_id) == stands
+    assert board_row(client, app_id)[1]["rounds"] == _rounds(client, app_id)
     kept = [r["position"] for r in _rounds(client, app_id) if r["status"] != "cancelled"]
     assert kept == list(range(1, stands[2] + 1))
 
@@ -360,7 +361,8 @@ def test_a_refusal_keeps_the_rounds_and_its_undo_gives_the_process_back(
         backend = FakeBackend([agent_answer("refusal", [app_id])])
         assert read_the_replies(engine, data_dir, microsoft, backend) == []
 
-    assert board_row(client, app_id)[0] == "refused"
+    group, row = board_row(client, app_id)
+    assert (group, row["rounds"]) == ("refused", rounds)
     assert (_stands(client, app_id), _rounds(client, app_id)) == ((None, 2, 2), rounds)
     assert _add(client, app_id) == 409
     assert _change(client, app_id, rounds[1]["id"], DONE) == 409

@@ -43,7 +43,7 @@ def applications(session: _Session, request: Request) -> Board:
     for row in rows:
         row.glassdoor = rated.get(row.company)
         if row.id in stand:
-            row.process, row.round_position, row.round_count = stand[row.id]
+            row.process, row.round_position, row.round_count, row.rounds = stand[row.id]
         # A read asked for holds its lock before its run starts: the card says so at once.
         if watch and row.id is not None and row.running is None:
             on = locked_subject(application_id=row.id)
