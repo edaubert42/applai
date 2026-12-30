@@ -454,6 +454,30 @@ def test_a_move_whose_time_came_later_read_again_leaves_the_meeting_since_set(
         assert inbox.rounds() == before
 
 
+@pytest.mark.parametrize("by", ["sets", "moves"])
+@pytest.mark.parametrize("read_again", ["moves", "cancels"])
+@pytest.mark.parametrize("link", [LINK, ""])
+def test_a_mail_that_names_a_day_two_meetings_share_changes_only_the_one_of_its_link(
+    inbox: Inbox, by: str, read_again: str, link: str
+):
+    inbox.read(starts=NEXT_DAY, person="Alix Exemple", link=LINK)
+    inbox.read(by, **AT_LATER, **({"moved_from": NEXT_DAY} if by == "moves" else {}), link=LINK)
+    inbox.read(**AT_START, person="Noa Modèle", link=OTHER_LINK)
+    inbox.read("moves", starts=NEXT_DAY, **FROM_START, link=OTHER_LINK)
+    before = inbox.rounds()
+    assert inbox.dates() == [(LATER_UTC, "planned"), (None, "planned")]
+
+    if read_again == "moves":
+        inbox.read("moves", **AT_LATER, moved_from=NEXT_DAY, link=link)
+        assert inbox.rounds() == before
+    else:
+        inbox.read("cancels", starts=NEXT_DAY, link=link)
+        assert [status for _, status in inbox.dates()] == [
+            "cancelled" if link else "planned",
+            "planned",
+        ]
+
+
 @pytest.mark.parametrize("said", [AT_START | BY_LINK, ON_DAY])
 def test_the_interview_undo_takes_back_the_rounds_only_mails_wrote(
     inbox: Inbox, said: dict[str, str]

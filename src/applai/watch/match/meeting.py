@@ -196,11 +196,12 @@ def _named(
     known: list[InterviewRound], when: _When | None, link: str | None, received_at: datetime
 ) -> InterviewRound | None:
     """The one planned round of that date, or of that link with no date yet; when the mail gives no
-    date, the one of that link, else the only one to come. None in doubt."""
+    date, the one of that link, else the only one to come. A day alone may be any round's of that
+    day, with a time or not: the link says which. None in doubt."""
     linked = [round for round in known if link and round.link == link]
     if when is None:
         found = linked or [round for round in known if _to_come(round, received_at)]
-    elif found := _at(known, when):
+    elif found := _at(known, when) if when.at else [r for r in known if _same(r, when)]:
         found = [round for round in found if round in linked] if len(found) > 1 else found
     else:
         found = [round for round in linked if round.starts_at is None and round.starts_on is None]
