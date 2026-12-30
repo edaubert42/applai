@@ -274,8 +274,8 @@ _ROUNDS_PAGE = """<!doctype html><html><body>
 <nav><button>Candidatures</button></nav><button>À finaliser 1</button>
 <button onclick="rows.hidden=false">En process 1</button>
 <ul id=rows hidden>
-<li>Autre offre <button>Voir l’envoi</button></li>
-<li>Étape 1 sur 1 <button onclick="panel.hidden=false">Voir l’envoi</button></li></ul>
+<li>Autre offre <button>Voir l&rsquo;envoi</button></li>
+<li>Étape 1 sur 1 <button onclick="panel.hidden=false">Voir l&rsquo;envoi</button></li></ul>
 <div id=panel role=tabpanel hidden>
 <h4>Ce que cette étape vérifie</h4>
 <button onclick="add('<h3>Ajouter une étape</h3>')">Ajouter une étape</button>
