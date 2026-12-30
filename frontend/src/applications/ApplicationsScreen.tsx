@@ -15,7 +15,8 @@ const POLL_MS = 4000;
 const WORKING_STATES = new Set(["created", "form_captured", "drafted", "answers_checked", "filled", "validated"]);
 
 function isWorking(row: Row): boolean {
-  return row.id !== null && (row.running !== null || (row.state !== null && WORKING_STATES.has(row.state)));
+  const preparing = row.rounds.some((round) => round.preparing); // a prep sheet, its run started or not
+  return row.id !== null && (row.running !== null || preparing || (row.state !== null && WORKING_STATES.has(row.state)));
 }
 
 /** The last board read, null before the first; onLoaded takes the one read next. */

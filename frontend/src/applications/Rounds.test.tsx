@@ -50,7 +50,7 @@ function server(rounds: Round[] = [], state: "sent" | "refused" = "sent") {
     "GET /api/applications/4/review": aFormReview({ application_id: 4, state: "sent", title: "Agent de transit" }),
     [`GET ${ROUNDS}`]: () => now.rounds,
     [`POST ${ROUNDS}`]: ({ body }: Call) => {
-      now.rounds = [...now.rounds, { ...(body as RoundValues), id: 90 + now.rounds.length, position: null }];
+      now.rounds = [...now.rounds, aRound({ ...(body as RoundValues), id: 90 + now.rounds.length, position: null })];
       return done();
     },
     ...Object.fromEntries([1, 2, 3].flatMap((id) => [

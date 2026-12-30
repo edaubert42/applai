@@ -73,10 +73,12 @@ describe("the trace of an application", () => {
     expect(failed && retried && failed.compareDocumentPosition(retried) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it.each(["fr", "en"] as const)("names the agent that reads facts about the company, in %s", async (language) => {
-    const { w } = await openTrace({ ...TRACE, steps: [{ ...drafted, agent: "company_reader" }] }, language);
+  it.each(["fr", "en"] as const)("names the agents of the company facts and of the prep sheet, in %s", async (language) => {
+    const { w } = await openTrace({ ...TRACE, steps: ["company_reader", "prep_sheet"].map((agent) => ({ ...drafted, agent })) }, language);
 
-    expect(text((await screen.findAllByRole("listitem"))[0])).toContain(w["trace.agent.company_reader"]);
+    const steps = await screen.findAllByRole("listitem");
+    expect(text(steps[0])).toContain(w["trace.agent.company_reader"]);
+    expect(text(steps[1])).toContain(w["trace.agent.prep_sheet"]);
   });
 
   it("shows a run that has not ended as running, not failed", async () => {
