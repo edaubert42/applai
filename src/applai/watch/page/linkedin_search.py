@@ -18,7 +18,7 @@ import httpx2
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from applai.models import LinkedInSearch
+from applai.models import LOCAL_USER_ID, LinkedInRequest, LinkedInSearch
 from applai.profile import Profile
 from applai.watch.wttj import Match
 
@@ -116,18 +116,29 @@ def take_next(
     return query, f"{_PAGE}?{urlencode(asks)}", period > CATCH_UP
 
 
-def get_signed_out(http: httpx2.Client, url: str) -> httpx2.Response:
+def get_signed_out(
+    session: Session, http: httpx2.Client, url: str, now: datetime, offer_id: int | None = None
+) -> httpx2.Response:
     """LinkedIn's answer to one request with no cookie: a redirect, its way to its sign-in page,
-    is not followed."""
+    is not followed. Commits session, with the request, made at now, answered or not."""
     request = http.build_request("GET", url)
     request.headers.pop("Cookie", None)  # the client keeps the cookies of the sites it reads
-    return http.send(request, follow_redirects=False)
+    kept = LinkedInRequest(user_id=LOCAL_USER_ID, offer_id=offer_id, asked_at=now)
+    try:
+        response = http.send(request, follow_redirects=False)
+        kept.status = response.status_code
+        return response
+    finally:
+        session.add(kept)
+        session.commit()
 
 
-def read_search(http: httpx2.Client, url: str) -> tuple[list[Match], bool]:
+def read_search(
+    session: Session, http: httpx2.Client, url: str, now: datetime
+) -> tuple[list[Match], bool]:
     """The offers of a search's page, and whether it is full; else SearchError."""
     try:
-        response = get_signed_out(http, url)
+        response = get_signed_out(session, http, url, now)
     except httpx2.HTTPError:
         raise SearchError(NOT_LOADED) from None
     if response.is_redirect:

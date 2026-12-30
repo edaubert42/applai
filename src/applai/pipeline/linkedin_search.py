@@ -9,10 +9,9 @@ running meanwhile never reads one unscreened; those that pass are read and triag
 kept on the search's row until it is read again, and on the last scan, where the candidate sees
 it.
 
-From the REFUSALS-th refusal in a row of a search, the candidate's account runs it instead, within
-its limits (applai.watch.account.linkedin_search): its offers follow the same path, and the
-refusal then says so. A page that did not load is no refusal: it neither counts nor resets the
-count, which only an answer of the public page does.
+A search the public page refuses is run at once by the candidate's account, within its limits
+(applai.watch.account.linkedin_search): its offers follow the same path, and the refusal then says
+so. A page that did not load is no refusal.
 """
 
 import threading
@@ -38,7 +37,6 @@ from applai.watch.scan import SCAN_ERRORS_LOCK, Clock, Watch, utc
 from applai.watch.wttj import Match, add_matches
 
 OPENS, CLOSES = 8, 20  # hours of the candidate's day
-REFUSALS = 2  # in a row of one search, before the candidate's account runs it
 
 
 def tick(
@@ -63,7 +61,8 @@ def tick(
     run = Round(engine, data_dir, watch, clock, cancel)
     full, refusal = False, None
     try:
-        matches, full = search.read_search(watch.http, url)
+        with Session(engine) as session:
+            matches, full = search.read_search(session, watch.http, url, utc(asked_at))
     except search.SearchError as error:
         refusal = f"{error}:{clock():%H:%M}"
         found = _search_with_account(run, profile, query, refusal)
@@ -80,7 +79,7 @@ def tick(
         if refusal:  # the account answered: said until the public page does
             code, over = search.by_account(refusal), refusal
         else:
-            row.refusals, row.account_error = 0, None
+            row.account_error = None
             over = search.full(query)
             # Full after a long pause says nothing of the search: the last scan stays as it is.
             code = over if full and not catching_up else None
@@ -112,12 +111,10 @@ def _search_with_account(
         row = _row(session, query)
         row.asked_at = utc(run.clock())  # the hour's wait starts at the failure
         row.error, row.account_error = failure, None
-        refused = not failure.startswith(search.NOT_LOADED)
-        row.refusals += refused
         _drop_gone(session, profile)
         add_errors(session, [failure])
-        if not refused or row.refusals < REFUSALS:
-            return None
+    if failure.startswith(search.NOT_LOADED):
+        return None
     # LinkedIn's search ignores quotes, and any place but one among the words.
     keywords = f"{query} {profile.targets.linkedin_place.strip()}".replace('"', "")
     sleep = cancellable_sleep(run.watch.sleep, run.cancel)
