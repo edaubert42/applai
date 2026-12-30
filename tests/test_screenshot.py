@@ -242,6 +242,106 @@ def test_the_generate_screen_is_listed_and_waits_for_the_generer_un_cv_heading(t
     assert not none.exists()
 
 
+ROUND_SCREENS = ("rounds", "debrief", "training")
+
+
+@pytest.mark.parametrize(
+    ("files", "want"),
+    [
+        (["Rounds"], "rounds"),
+        (["RoundForm"], "rounds"),
+        (["PrepSheet"], "rounds"),
+        (["Debrief"], "debrief"),
+        (["Debrief", "Rounds"], "rounds"),
+        (["Training"], "training"),
+        (["TrainingAttempt"], "training"),
+    ],
+)
+def test_a_pr_of_the_interview_rounds_gets_their_screen(files: list[str], want: str):
+    changed = [f"frontend/src/sent/{name}.tsx" for name in files]
+    assert screenshot.screen_from_files(changed) == want
+
+
+def test_the_round_screens_are_listed_in_the_issue_template():
+    template = (ROOT / ".github" / "ISSUE_TEMPLATE" / "task.md").read_text()
+    assert ", ".join(ROUND_SCREENS) in template
+    for screen in ROUND_SCREENS:
+        assert screenshot.screen_from_issue(f"## Screen\n{screen}\n") == screen
+
+
+# The applications screen down to an open panel: each button shows what the next step waits for.
+_ROUNDS_PAGE = """<!doctype html><html><body>
+<nav><button>Candidatures</button></nav><button>À finaliser 1</button>
+<button onclick="rows.hidden=false">En process 1</button>
+<ul id=rows hidden>
+<li>Autre offre <button>Voir l’envoi</button></li>
+<li>Étape 1 sur 1 <button onclick="panel.hidden=false">Voir l’envoi</button></li></ul>
+<div id=panel role=tabpanel hidden>
+<h4>Ce que cette étape vérifie</h4>
+<button onclick="add('<h3>Ajouter une étape</h3>')">Ajouter une étape</button>
+<button onclick="add('<h4>Ce que ça change pour la suite</h4>')">Fait</button>
+<button onclick="training.hidden=false">Entraînement</button>
+<div id=training hidden>
+<button onclick="add('<h4>Ce qui marche</h4>')"><span data-done=true>.</span></button></div>
+</div>
+<script>const add = (html) => panel.insertAdjacentHTML('beforeend', html)</script>
+</body></html>"""
+
+
+@pytest.mark.parametrize(
+    ("screen", "shown"),
+    [
+        ("rounds", "Ajouter une étape</h3>"),
+        ("debrief", "Ce que ça change pour la suite"),
+        ("training", "Ce qui marche"),
+    ],
+)
+def test_a_round_screen_opens_the_panel_of_the_application_with_a_round(
+    screen: str, shown: str, tmp_path: Path
+):
+    page, broken = tmp_path / "page.html", tmp_path / "broken.html"
+    page.write_text(_ROUNDS_PAGE, encoding="utf-8")
+    broken.write_text(_ROUNDS_PAGE.replace(shown, "Autre"), encoding="utf-8")
+    out, none = tmp_path / f"{screen}.png", tmp_path / "none.png"
+
+    screenshot.capture_screen(screen, out, base=page.as_uri(), timeout_ms=3000)
+
+    assert _png_size(out.read_bytes())[0] == 1280
+    with pytest.raises(screenshot.ScreenshotError, match=screen):
+        screenshot.capture_screen(screen, none, base=broken.as_uri(), timeout_ms=500)
+    assert not none.exists()
+
+
+@pytest.mark.skipif(not (ROOT / "frontend" / "dist").is_dir(), reason="needs the built frontend")
+def test_each_round_screen_of_the_demo_is_not_its_applications_list(tmp_path: Path):
+    shots: set[bytes] = set()
+    for screen in ("applications", *ROUND_SCREENS):
+        out = tmp_path / f"{screen}.png"
+        screenshot.capture_screen(screen, out)
+        shots.add(out.read_bytes())
+    assert len(shots) == len(ROUND_SCREENS) + 1
+
+
+# Components of frontend/src/sent that need no screen of their own.
+NO_SCREEN: frozenset[str] = frozenset()
+
+
+def _without_screen(names: list[str]) -> list[str]:
+    return [
+        name
+        for name in names
+        if name not in NO_SCREEN
+        and screenshot.screen_from_files([f"frontend/src/sent/{name}"]) == screenshot.DEFAULT_SCREEN
+    ]
+
+
+def test_every_component_of_the_sent_panel_has_a_screen():
+    files = (ROOT / "frontend" / "src" / "sent").rglob("*.tsx")
+    names = [path.name for path in files if not path.name.endswith(".test.tsx")]
+    assert names and _without_screen(names) == []
+    assert _without_screen(["NewPanel.tsx"]) == ["NewPanel.tsx"]
+
+
 PANEL_SCREENS = ("panel", "panel-cv", "panel-infos", "panel-answer")
 
 
