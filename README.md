@@ -145,7 +145,7 @@ The bench is the fixed set of cases every agent version is measured on. A change
 | End to end | fields the candidate changes before sending | ≤ 1 |
 | End to end | cost and duration per application | tracked |
 
-Three benches run today, on the fictional candidate of the demo: Triage (`bench/triage/`, 41 offers, each labeled accept or decline), Drafting (`bench/drafting/`, 12 offers to draft and 5 sets of sentences labeled supported or unsupported by a human) and the prep sheet (`bench/prep_sheet/`, 1 offer with a requirement no fact covers, to list as a gap). Each case runs 3 times. The other rows are the plan.
+Three benches run today, on the fictional candidate of the demo: Triage (`bench/triage/`, 41 offers, each labeled accept or decline), Drafting (`bench/drafting/`, 13 offers to draft and 5 sets of sentences labeled supported or unsupported by a human) and the prep sheet (`bench/prep_sheet/`, 1 offer with a requirement no fact covers, to list as a gap). Each case runs 3 times. The other rows are the plan.
 
 Triage on the public bench, 9 December 2026, with `claude-haiku-5-5` (`bench/results/triage.json`):
 

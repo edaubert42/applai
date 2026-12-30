@@ -283,6 +283,9 @@ GAPS_ONLY = SHEET | {"requirements": SHEET["requirements"][1:], "questions": SHE
         (_with(("questions", 1, "facts"), ["F4"]), "prep_sheet_refused: ", "prep_sheet_refused"),
         (_with(GAP, ["F2"]), "prep_sheet_refused: #F2", "prep_sheet_refused"),
         (_with(GAP, ["F5"]), "prep_sheet_refused: #F5", "prep_sheet_refused"),
+        # A company fact, which a cover letter may cite, says nothing about the candidate.
+        (_with(CITED, ["F2", "C1"]), "prep_sheet_refused: a sentence", "prep_sheet_refused"),
+        (_with(GAP, ["C1"]), "prep_sheet_refused: #C1", "prep_sheet_refused"),
         (GAPS_ONLY, "prep_sheet_refused: it cites no fact", "prep_sheet_refused"),
         # A requirement is matched or a gap: neither is no sheet, nor is one with nothing in it.
         (_with(("requirements", 0), {"requirement": "SQL"}), "schema_mismatch", "schema_mismatch"),
@@ -298,6 +301,8 @@ GAPS_ONLY = SHEET | {"requirements": SHEET["requirements"][1:], "questions": SHE
         "question",
         "gap-true",
         "gap-forbidden",
+        "company",
+        "gap-company",
         "nothing-cited",
         "neither",
         "empty",

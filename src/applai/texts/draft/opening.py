@@ -1,4 +1,5 @@
-"""How a cover letter opens: its first sentence, beside the candidate's other letters'.
+"""How a cover letter opens: its first sentence, beside the candidate's other letters', and whether
+its first paragraph cites one of the application's company facts.
 
 Drafting is sent the first sentences of the last OPENINGS letters of the other applications
 (prompt_openings), never to open like one of them. A letter that still opens like one of any
@@ -6,7 +7,8 @@ other application, or like the base letter, gets the issue OPENING_REUSED beside
 (applai.texts.draft.judge). flag_opening adds it in the transaction that stores the letter, not
 as the judge reads it: a letter another application's run stored meanwhile is seen. Two openings
 are compared folded, each read by letter_sentences. The application's own letter, in an earlier
-version or a variant, never counts.
+version or a variant, never counts. Likewise, a letter whose first paragraph cites no company fact
+gets OPENING_WITHOUT_COMPANY_FACT, or OPENING_FROM_OFFER when the application has none.
 """
 
 import re
@@ -18,8 +20,12 @@ from applai.models import Application, DraftAnswer
 from applai.profile import Profile
 from applai.text import fold
 from applai.texts.draft.answer import COVER_LETTER
+from applai.texts.draft.company import company_facts
 
 OPENING_REUSED = "opening_reused"
+OPENING_WITHOUT_COMPANY_FACT = "opening_without_company_fact"
+OPENING_FROM_OFFER = "opening_from_offer"  # the one issue fast apply passes (ADR 0012)
+OPENING_ISSUES = (OPENING_REUSED, OPENING_WITHOUT_COMPANY_FACT, OPENING_FROM_OFFER)
 OPENINGS = 10  # the most recent letters whose first sentence Drafting receives
 
 # The greetings a letter starts with, each up to its comma or its line's end (« Madame, Monsieur, »,
@@ -72,9 +78,10 @@ def prompt_openings(session: Session, application_id: int, letter: bool = True) 
 
 
 def flag_opening(session: Session, answer: DraftAnswer, profile: Profile) -> None:
-    """Give a letter just drafted, or a variant just picked, the issue OPENING_REUSED when it opens
-    like another letter, and take off one that no longer holds. Nothing for another answer, nor
-    for a letter the judge did not read: it stays not judged.
+    """Give a letter just drafted, or a variant just picked, the issues of its opening:
+    OPENING_REUSED when it opens like another letter, then the one of a first paragraph that cites
+    no company fact (_company_issue); and take off those that no longer hold. Nothing for another
+    answer, nor for a letter the judge did not read: it stays not judged.
 
     The letter is written first: its write takes the database's lock, so of two applications'
     runs that store the same opening at once, the second reads the first's."""
@@ -84,7 +91,20 @@ def flag_opening(session: Session, answer: DraftAnswer, profile: Profile) -> Non
     base = profile.base_letters
     known = [s[0] for text in (base.fr, base.en) if text and (s := letter_sentences(text))]
     reused = {fold(s) for s in [*known, *_other_openings(session, answer.application_id)]} - {""}
-    issue = {"sentence": None, "reason": OPENING_REUSED}
-    kept = [i for i in answer.judge_issues if i != issue]
     first = letter_sentences(answer.text)[:1]
-    answer.judge_issues = [*kept, issue] if any(fold(s) in reused for s in first) else kept
+    found = [OPENING_REUSED] if any(fold(s) in reused for s in first) else []
+    found += _company_issue(session, answer)
+    managed = [{"sentence": None, "reason": reason} for reason in OPENING_ISSUES]
+    kept = [i for i in answer.judge_issues if i not in managed]
+    answer.judge_issues = [*kept, *({"sentence": None, "reason": reason} for reason in found)]
+
+
+def _company_issue(session: Session, answer: DraftAnswer) -> list[str]:
+    """What is wrong when a letter's first paragraph cites none of its application's company facts:
+    it had some, or none was stored. Nothing when it cites one."""
+    company = company_facts(session, answer.application_id)
+    if not company:
+        return [OPENING_FROM_OFFER]
+    opening = [s for s in answer.sentences if s.get("paragraph", 0) == 0]
+    cites = any(fact in company for sentence in opening for fact in sentence["facts"])
+    return [] if cites else [OPENING_WITHOUT_COMPANY_FACT]

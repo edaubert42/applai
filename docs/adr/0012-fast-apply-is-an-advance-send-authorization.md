@@ -2,7 +2,7 @@
 
 ADR 0003 asks for final validation before every send authorization. For some offers the candidate already knows they want to apply and do not want to wait at each gate. With **fast apply**, chosen on the offer instead of « Intéressé », they give the send authorization in advance, for that one application only. applAI then passes that application's gates on its own, with actor `fast_apply`, while it is **clean**:
 
-- no answer has a judge warning, and none is `missing` or `rejected`;
+- no answer has a judge warning, and none is `missing` or `rejected`; `opening_from_offer` alone does not count (amended on 29 December 2026): with no company fact stored, the letter has nothing to correct;
 - the CV photo is decided (`cv_photo` is `with` or `without`) and `cv_warning` is null at the review gate;
 - the Review found no problem of any severity;
 - every required field is filled and every file attached;

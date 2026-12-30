@@ -75,9 +75,10 @@ class Scripted:
         write: Write = _honest,
         titles: bool = True,
         paragraphs: int = 3,  # in a letter
+        opens: str | None = "C1",  # the company fact a letter given any opens on
     ) -> None:
         self.cite, self.verdict, self.write, self.titles = cite, verdict, write, titles
-        self.paragraphs = paragraphs
+        self.paragraphs, self.opens = paragraphs, opens
         self.specs: list[AgentSpec] = []
 
     def run(self, spec: AgentSpec) -> AgentResult:
@@ -93,7 +94,9 @@ class Scripted:
                 return [{"text": text, "facts": self.cite(run)}]
 
             output = {"answers": {str(q["field"]): one(q) for q in sent["questions"]}}
-            letter = [one(None)] * self.paragraphs
+            letter = [one(None) for _ in range(self.paragraphs)]
+            if "company_facts" in sent and self.opens:
+                letter[0][0]["facts"] = [*letter[0][0]["facts"], self.opens]
             output |= {"cover_letter": letter, "formal": False} if "cover_letter" in sent else {}
             return AgentResult(output=output, usage=Usage(model=DRAFTING_MODEL, cost_usd=0.1))
         verdicts = [self.verdict(LABELS[s["text"]]) for s in sent["sentences"]]
@@ -315,6 +318,31 @@ def test_a_letter_that_speaks_of_clients_the_job_never_meets_fails_the_bench(
     assert f"Unsaid words: {said} letters say one, threshold 0" in out
     assert f"Form mismatches: 0 of {CHECKED} answers" in out
     assert code == (1 if said else 0)
+
+
+@pytest.mark.parametrize(
+    ("opens", "opened", "invalid"),
+    [("C1", 3, 0), ("C2", 0, 0), (None, 0, 0), ("C3", 0, 3)],
+    ids=["the-job's", "the-other-one", "none", "not-given"],
+)
+def test_brightlakes_letter_must_open_on_the_company_fact_about_the_job(
+    capsys: pytest.CaptureFixture[str], opens: str | None, opened: int, invalid: int
+):
+    [case] = [case for case in OFFERS if "company_facts" in case]
+    assert (case["company"], len(case["company_facts"]), case["opens_on"]) == (
+        "Brightlake", 2, "C1",
+    )  # fmt: skip
+    backend = Scripted(opens=opens)
+
+    code, out = _bench(capsys, backend)
+
+    assert f"Openings: {opened} of 3 letters open on the company fact expected" in out
+    assert f"({invalid} of {3 * sum(DRAFTED)} sentences)" in out
+    assert code == (0 if opened else 1)
+    sent = [json.loads(s.input) for s in backend.specs if s.name == "drafting"]
+    given = [s["company_facts"] for s in sent if "company_facts" in s]
+    facts = [{"id": f"C{n}", **fact} for n, fact in enumerate(case["company_facts"], 1)]
+    assert given == [facts] * 3
 
 
 def test_with_the_votre_metier_edit_a_poste_actuel_for_brightlake_must_get_a_short_title(
