@@ -5,6 +5,7 @@ import ConfirmPanel from "../applications/ConfirmPanel";
 import { currentRound, stage, useRoundTime } from "../shared/lib/rounds";
 import { useSettings } from "../shared/lib/settings";
 import { button } from "../shared/lib/styles";
+import Debrief, { type Draft } from "./Debrief";
 import PrepSheet from "./PrepSheet";
 import RoundButton, { orGone } from "./RoundButton";
 import RoundForm from "./RoundForm";
@@ -25,9 +26,12 @@ const CIRCLES = {
   cancelled: "border-border text-muted",
 };
 
-/** The interview rounds of an application, in order, to add, change, close or delete one; read only
- * once refused. onChanged: the board loads again, and row with it. */
-export default function Rounds({ row, onChanged }: { row: Row; onChanged: () => void }) {
+/** The interview rounds of an application, in order, to add, change, close or delete one; once refused,
+ * only their debriefs can change. debrief: the round whose debrief takes the place of the list, by its id.
+ * onChanged: the board loads again, and row with it. */
+export default function Rounds({ row, debrief, onDebrief, onChanged }: {
+  row: Row; debrief: number | null; onDebrief: (round: number | null) => void; onChanged: () => void;
+}) {
   const { t } = useSettings();
   const time = useRoundTime();
   const id = row.id as number;
@@ -36,7 +40,9 @@ export default function Rounds({ row, onChanged }: { row: Row; onChanged: () => 
   const [deleting, setDeleting] = useState<number | null>(null);
   const [training, setTraining] = useState<number | null>(null); // the round trained on, in place of the list
   const [typed, setTyped] = useState<Record<number, string>>({}); // by question: kept when the training closes
-  const trained = row.rounds.find((round) => round.id === training);
+  const [drafts, setDrafts] = useState<Record<number, Draft | undefined>>({}); // by round: kept when a debrief closes
+  const debriefed = debrief === null ? undefined : (row.rounds.find((round) => round.id === debrief) ?? drafts[debrief]?.round);
+  const trained = debriefed ? undefined : row.rounds.find((round) => round.id === training);
   const opener = useRef<HTMLElement | null>(null); // the button to give the focus back to
   const edit = (what: Round | "new", from: HTMLElement) => {
     opener.current = from;
@@ -49,6 +55,10 @@ export default function Rounds({ row, onChanged }: { row: Row; onChanged: () => 
     });
     opener.current?.focus();
   };
+  const closeDebrief = (round: Round) => {
+    flushSync(() => onDebrief(null)); // the list is shown again before one of its buttons takes the focus
+    document.getElementById(`debrief-${round.id}`)?.focus();
+  };
   const status = (round: Round) => {
     if (round.status !== "planned" || !open) return `rounds.status.${round.status}` as const;
     if (row.process === "to_record" && round.position === row.round_position) return "rounds.process.to_record";
@@ -58,7 +68,14 @@ export default function Rounds({ row, onChanged }: { row: Row; onChanged: () => 
   return (
     <>
     {trained && <Training key={trained.id} id={id} round={trained} typed={typed} setTyped={setTyped} onBack={close} onChanged={onChanged} />}
-    <div hidden={trained !== undefined} className="space-y-5">
+    {debriefed && (
+      <Debrief
+        key={debriefed.id} row={row} round={debriefed} typed={drafts[debriefed.id]}
+        setTyped={(draft) => setDrafts((old) => ({ ...old, [debriefed.id]: draft }))}
+        onClose={() => closeDebrief(debriefed)} onChanged={onChanged}
+      />
+    )}
+    <div hidden={(trained ?? debriefed) !== undefined} className="space-y-5">
       {row.rounds.length === 0 && <p className="text-muted">{t("rounds.none")}</p>}
       <ol className="space-y-5">
         {row.rounds.map((round, at) => {
@@ -81,9 +98,17 @@ export default function Rounds({ row, onChanged }: { row: Row; onChanged: () => 
                 {t("rounds.link")}
               </a>
             )}
+            {(round.status === "done" || round.debrief) && (
+              <button id={`debrief-${round.id}`} type="button" disabled={editing !== null} onClick={() => onDebrief(round.id)} className={button}>
+                {t("debrief.title")}
+              </button>
+            )}
             {open && (
               <div className="flex flex-wrap gap-2">
-                <RoundButton id={id} round={round} status={round.status === "planned" ? "done" : "planned"} onDone={onChanged} />
+                <RoundButton
+                  id={id} round={round} status={round.status === "planned" ? "done" : "planned"} onDone={onChanged}
+                  onMarked={round.status === "planned" ? () => onDebrief(round.id) : undefined}
+                />
                 {round.status === "planned" && <RoundButton id={id} round={round} status="cancelled" onDone={onChanged} />}
                 <button type="button" disabled={editing !== null} onClick={(event) => edit(round, event.currentTarget)} className={button}>
                   {t("rounds.change")}

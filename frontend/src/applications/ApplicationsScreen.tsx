@@ -45,8 +45,9 @@ export default function ApplicationsScreen(loaded: Loaded) {
   return <Board {...loaded} onCorrect={setCorrecting} onValidate={setValidating} onTrace={setTracing} />;
 }
 
-/** The sent application whose panel is open; opened is counted, so opening it again loads it again. */
-type Viewing = { row: Row; opened: number };
+/** The sent application whose panel is open; opened is counted, so opening it again loads it again. debrief: the
+ * round whose debrief is open there, by its id. */
+type Viewing = { row: Row; opened: number; debrief: number | null };
 
 // The groups each toggle shows. waiting is shown in in_progress: one group for every unsent step.
 const TOGGLES = {
@@ -83,7 +84,13 @@ function Board({
   const opener = useRef<HTMLElement | null>(null); // the button to give the focus back to
   const view = useCallback((row: Row, from: HTMLElement) => {
     opener.current = from;
-    setViewing((old) => ({ row, opened: (old?.opened ?? 0) + 1 }));
+    setViewing((old) => ({ row, opened: (old?.opened ?? 0) + 1, debrief: null }));
+  }, []);
+  const setDebrief = useCallback((debrief: number | null) => setViewing((old) => old && { ...old, debrief }), []);
+  // The panel already open on the application stays, with what is typed in it.
+  const openDebrief = useCallback((row: Row, debrief: number, from: HTMLElement | null) => {
+    opener.current = from;
+    setViewing((old) => (old?.row.id === row.id ? { ...old, debrief } : { row, opened: (old?.opened ?? 0) + 1, debrief }));
   }, []);
   const closeView = useCallback(() => {
     setViewing(null);
@@ -195,6 +202,7 @@ function Board({
                       onCorrect={onCorrect}
                       onValidate={onValidate}
                       onView={view}
+                      onDebrief={openDebrief}
                       selected={row.id !== null && row.id === viewing?.row.id}
                       onTrace={onTrace}
                       onStale={reload}
@@ -217,7 +225,7 @@ function Board({
         </div>
       )}
     </div>
-    {viewing && <SentPanel key={`${viewing.row.id}-${viewing.opened}`} row={viewing.row} onClose={closeView} onChanged={reload} />}
+    {viewing && <SentPanel key={`${viewing.row.id}-${viewing.opened}`} row={viewing.row} debrief={viewing.debrief} onDebrief={setDebrief} onClose={closeView} onChanged={reload} />}
     </div>
   );
 }

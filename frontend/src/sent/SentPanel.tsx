@@ -51,14 +51,21 @@ function contents(review: FormReview) {
 
 /** The panel at the right of the board (under it on a phone) for a sent application: its interview rounds,
  * its answers, CV, letter, fields and the screenshot taken before sending, one tab each, « Entretien », « Échange » and « Refus » or their undo
- * (onChanged: the board loads again).
+ * (onChanged: the board loads again). debrief: the round whose debrief is open in the first tab, by its id.
  * A new key reloads it (a failed load tries again). */
-export default function SentPanel({ row, onClose, onChanged }: { row: Row; onClose: () => void; onChanged: () => void }) {
+export default function SentPanel({ row, debrief, onDebrief, onClose, onChanged }: {
+  row: Row; debrief: number | null; onDebrief: (round: number | null) => void; onClose: () => void; onChanged: () => void;
+}) {
   const { t, lookup, formatTime } = useSettings();
   const id = row.id as number;
   const [review, setReview] = useState<FormReview | null>(null);
   const [failed, setFailed] = useState(false);
   const [selected, setSelected] = useState<Tab | null>(row.rounds.length > 0 ? "rounds" : null);
+  const [shownDebrief, setShownDebrief] = useState(debrief);
+  if (shownDebrief !== debrief) { // opened from the row while another tab is read
+    setShownDebrief(debrief);
+    if (debrief !== null) setSelected("rounds");
+  }
   // The PDF shown in a dialog, and the button to give the focus back to.
   const [preview, setPreview] = useState<{ slot: Slot; name: string } | null>(null);
   const from = useRef<HTMLElement | null>(null);
@@ -149,7 +156,7 @@ export default function SentPanel({ row, onClose, onChanged }: { row: Row; onClo
           </div>
           <div role="tabpanel" id="sent-tabpanel" aria-labelledby={`sent-tab-${tab}`} className="space-y-4">
             {/* Mounted under every tab: a round being typed stays while the candidate reads another. */}
-            <div hidden={tab !== "rounds"}><Rounds row={row} onChanged={onChanged} /></div>
+            <div hidden={tab !== "rounds"}><Rounds row={row} debrief={debrief} onDebrief={onDebrief} onChanged={onChanged} /></div>
             {tab === "answers" && shown && <Questions questions={shown.questions} />}
             {(tab === "cv" || (tab === "letter" && shown?.letter === null)) && (
               <PdfCard

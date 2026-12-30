@@ -1,17 +1,10 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ApiError, ROUND_KINDS, api, type Round } from "../api";
+import { toLocal, toUtc } from "../shared/lib/rounds";
 import { useSettings } from "../shared/lib/settings";
 import { button } from "../shared/lib/styles";
 
 const field = "min-h-11 w-full min-w-0 rounded-block border border-outline bg-raised px-4 py-2";
-
-/** A UTC date as a datetime-local input holds it, in the browser's time zone, and back. */
-function toLocal(iso: string | null): string {
-  if (!iso) return "";
-  const at = new Date(iso);
-  return new Date(at.getTime() - at.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
-}
-const toUtc = (local: string) => (local ? new Date(local).toISOString() : null);
 
 /** The form of a round, to add (round: null) or to change: only the values typed are sent. A failed
  * save keeps them and says why; the board loads again either way. refused: nothing can be saved. */

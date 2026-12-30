@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { ApiError, api, type Cause, type RetryStage, type Row } from "../api";
 import ConfirmPanel from "./ConfirmPanel";
 import DropPanel from "./DropPanel";
@@ -31,6 +31,7 @@ export default function ApplicationRow({
   onCorrect,
   onValidate,
   onView,
+  onDebrief,
   selected,
   onTrace,
   onStale,
@@ -45,6 +46,8 @@ export default function ApplicationRow({
   onCorrect: (row: Row) => void;
   onValidate: (row: Row) => void;
   onView: (row: Row, from: HTMLElement) => void;
+  /** Opens the panel on the debrief of a round, by its id; from: the button to give the focus back to. */
+  onDebrief: (row: Row, round: number, from: HTMLElement | null) => void;
   selected: boolean;
   onTrace: (row: Row) => void;
   onStale: () => void;
@@ -136,6 +139,7 @@ export default function ApplicationRow({
   // The furthest a sent application went: an interview, else an exchange.
   const fact = row.state !== "sent" ? null : row.interview_at ? "interview" : row.exchange_at ? "exchange" : null;
   const toRecord = row.process === "to_record" ? currentRound(row) : undefined; // its line names « Fait »
+  const viewButton = useRef<HTMLButtonElement>(null);
   const canDrop = id !== null && !sent && row.state !== "dropped";
   const [retryBusy, setRetryBusy] = useState(false);
   const [retryFailed, setRetryFailed] = useState(false);
@@ -308,8 +312,10 @@ export default function ApplicationRow({
         )}
         {id !== null && sent && (
           <>
-            {toRecord && <RoundButton id={id} round={toRecord} status="done" onDone={onStale} />}
-            <button type="button" onClick={(event) => onView(row, event.currentTarget)} className={button}>
+            {toRecord && (
+              <RoundButton id={id} round={toRecord} status="done" onDone={onStale} onMarked={() => onDebrief(row, toRecord.id, viewButton.current)} />
+            )}
+            <button ref={viewButton} type="button" onClick={(event) => onView(row, event.currentTarget)} className={button}>
               {t("validation.open_sent")}
             </button>
             {row.state === "sent" && row.rounds.length === 0 && <InterviewButton id={id} recorded={row.interview_at !== null} onDone={onStale} />}

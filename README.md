@@ -234,7 +234,7 @@ applAI runs locally, for one candidate.
 │   ├── form/                 # filling in Chrome, review, final validation: filling, code_fields, sections, form_filler, validation, sent..., and `review/` (`agent`, `problems`, `screen`)
 │   ├── apply/                # the other ways to apply: fast_apply, copilot, copilot_send, copilot_status, by_hand, apply_page
 │   ├── pipeline/             # what runs after what: the only place that names the order (ADR 0018): drafting, the next fill (filling.py), the scan's order (scan.py), what the extension reads while it runs (scan_reads.py), the logos Notion rows miss (row_logos.py) and its schedule (scanner.py), the LinkedIn search beside it (linkedin_search.py) and the reading of what it finds (linkedin_round.py), the prep sheet of an interview round (prep_sheet.py)
-│   ├── training/             # training on an interview round: its questions and attempts (questions), the two agents (agent) and their runs (run)
+│   ├── training/             # training on an interview round: its questions and attempts (questions), the two agents (agent) and their runs (run), and the candidate's debrief after it (debrief)
 │   ├── control/              # control, supervisor, services
 │   ├── demo/                 # the public demo
 │   └── bench/                # the bench runners
