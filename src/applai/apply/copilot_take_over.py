@@ -29,7 +29,8 @@ from sqlalchemy.orm import Session
 
 from applai.agents import FailureKind, StillRunning
 from applai.apply.by_hand import BY_HAND
-from applai.apply.copilot import CLICKS, TAB_CLOSED, VALIDATED
+from applai.apply.copilot import CLICKS, TAB_CLOSED
+from applai.apply.copilot import VALIDATED as VALIDATED  # one of this route's codes, re-exported
 from applai.chrome.extension import BROWSER_PREFIX, LockedTab, record_extension_version
 from applai.chrome.send_lock import assign_tab
 from applai.database import hold_write_lock
