@@ -1,10 +1,39 @@
 """CLAUDE.md's rules on tests: what a change to a state, to a form-page matcher, to a reader of
 page text, to code that finds an item again, to code that decides from the words of an ad or a mail
-or to a message shown to the candidate must cover."""
+or to a message shown to the candidate must cover; and GLOSSARY.md's French labels."""
 
+import json
+import re
 from pathlib import Path
 
 ROOT = Path(__file__).parents[1]
+# (term, label): why GLOSSARY.md gives a label that no screen shows.
+NOT_ON_SCREEN = {
+    ("Level", "Niveau"): "Insights names each level (« Offre », « Réponses »…), never the word",
+    ("Base letter", "Lettre de base"): "a file of the data directory, with no screen",
+    ("Validated sentence", "Phrase validée"): "no screen shows the validated sentences",
+    ("Replay", "Rejeu"): "the public demo's banner says « Démo »",
+}
+
+
+def _said(text: str) -> str:
+    return " ".join(text.replace("\N{RIGHT SINGLE QUOTATION MARK}", "'").split())
+
+
+def _unshown(root: Path) -> list[tuple[str, str]]:
+    """The French labels of GLOSSARY.md's entry lines that no text on screen holds as whole words,
+    in any case. The texts are the values of the two French dictionaries, web app and extension."""
+    web = json.loads((root / "frontend/src/locales/fr.json").read_text(encoding="utf-8"))
+    script = (root / "extension/locales/fr.js").read_text(encoding="utf-8")
+    side = json.loads(script.removeprefix("export default ").rstrip().removesuffix(";"))
+    texts = [_said(text) for text in (*web.values(), *side.values())]
+    return [
+        (entry[1], label)
+        for line in (root / "GLOSSARY.md").read_text(encoding="utf-8").splitlines()
+        if (entry := re.match(r"\*\*(.+?)\*\*", line))
+        for label in map(_said, re.findall(r"«([^»]*)»", line))
+        if not any(re.search(rf"(?<!\w){re.escape(label)}(?!\w)", text, re.I) for text in texts)
+    ]
 
 
 def _rule(marker: str) -> str:
@@ -160,3 +189,42 @@ def test_the_glossary_tells_take_over_from_resume_by_the_labels_on_screen():
     ):
         [entry] = [line for line in glossary.splitlines() if line.startswith(f"**{term}**")]
         assert label in entry and label in (ROOT / shown_in).read_text()
+
+
+def _screens(tmp_path: Path, glossary: str, web: str = "", extension: str = "") -> Path:
+    for name, text in {
+        "GLOSSARY.md": glossary,
+        "frontend/src/locales/fr.json": json.dumps({"web": web}),
+        "extension/locales/fr.js": f"export default {json.dumps({'side': extension})};\n",
+    }.items():
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text(text, encoding="utf-8")
+    return tmp_path
+
+
+def test_a_glossary_label_no_screen_shows_is_named_with_its_term(tmp_path: Path):
+    glossary = (
+        "**Offer** (« Offre »):\n**Triage** (« Tri »):\n**Prep sheet** (« Fiche d'entretien »):\n"
+        "**Take over** (« Reprendre la main »):\nBody lines name « Échange » without a label.\n"
+        "**Watch** (« Veille »):\n"
+    )
+    curly = "Fiche d\N{RIGHT SINGLE QUOTATION MARK}entretien"
+    root = _screens(tmp_path, glossary, "Offre · Trié par · la veille", curly)
+    assert _unshown(root) == [("Triage", "Tri"), ("Take over", "Reprendre la main")]
+
+
+def test_each_of_an_entry_s_two_labels_is_checked(tmp_path: Path):
+    glossary = "**Resume** (« Reprendre », « Reprendre la candidature »):\n"
+    root = _screens(tmp_path, glossary, web="Reprendre")
+    assert _unshown(root) == [("Resume", "Reprendre la candidature")]
+
+
+def test_a_label_only_in_a_comment_or_a_test_of_the_extension_is_not_shown(tmp_path: Path):
+    root = _screens(tmp_path, "**Take over** (« Reprendre la main »):\n")
+    (root / "extension/lock.js").write_text("// « Reprendre la main »\n", encoding="utf-8")
+    (root / "extension/lock.test.js").write_text('"Reprendre la main";\n', encoding="utf-8")
+    assert _unshown(root) == [("Take over", "Reprendre la main")]
+
+
+def test_every_french_label_of_the_glossary_is_one_a_screen_shows():
+    assert set(_unshown(ROOT)) == set(NOT_ON_SCREEN)

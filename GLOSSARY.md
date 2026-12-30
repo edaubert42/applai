@@ -12,7 +12,7 @@ _Avoid_: User (except for accounts and authentication), applicant
 A job posting found by the watch, identified by its official URL.
 _Avoid_: Job, listing, posting, opportunity
 
-**Company fact** (« Fait sur l'entreprise »):
+**Company fact** (« Faits sur l'entreprise »):
 One precise thing the company did or does that matters for the job (a client project, a product, a way of working), with the sentence that says it and its page. A cover letter opens on one and cites it (`C1`). It says nothing about the candidate: a **Fact** does.
 _Avoid_: Company info, company news, fact (alone)
 
@@ -48,7 +48,7 @@ _Avoid_: Interviewing, pipeline
 The toggle holding the applications that are over: refused, dropped or archived (an offer of the old workflow with no Notion status).
 _Avoid_: Closed (for an application), done
 
-**Interview round** (« Étape d'entretien »):
+**Interview round** (« Étape »):
 One meeting or exercise of the company's hiring process on a sent application, with its kind, date, person and link, planned until the candidate says it is done or cancelled, or a mail of the company cancels it. A fact about the application, never a **Stage**, which is applAI's own work.
 _Avoid_: Stage, step
 
