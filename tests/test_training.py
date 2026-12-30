@@ -12,12 +12,11 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 from helpers import client_with
-from reply_mails import model_asked, sent_application
+from reply_mails import described_application as _application
+from reply_mails import model_asked
 from sqlalchemy import Engine
-from sqlalchemy.orm import Session
 
 from applai.agents import AgentError, AgentResult, AgentSpec, FailureKind, FakeBackend, Usage
-from applai.models import Application, Offer
 
 ANSWER = "Chez Brindille, ma prévision a servi à tous les entrepôts d'Europe."
 QUOTE = "tous les entrepôts d'Europe"
@@ -153,14 +152,6 @@ def _add_round(client: TestClient, app_id: int, **values: Any) -> Round:
     path = f"/api/applications/{app_id}/rounds"
     assert client.post(path, json=body).status_code == 204
     return Round(client, app_id, client.get(path).json()[-1]["id"])
-
-
-def _application(engine: Engine, company: str) -> int:
-    id = sent_application(engine, company, "Data Engineer")
-    with Session(engine) as session, session.begin():
-        offer_id = session.get_one(Application, id).offer_id
-        session.get_one(Offer, offer_id).description = "Des prévisions de livraison."
-    return id
 
 
 type Opened = Callable[[Agents], Round]

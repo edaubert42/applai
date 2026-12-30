@@ -25,12 +25,14 @@ from reply_mails import (
     reply_mail,
     sent_application,
 )
+from reply_mails import described_application as _application
+from reply_mails import rounds_of as _rounds
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
 from applai.agents import AgentResult, FakeBackend, Usage
 from applai.app import create_app
-from applai.models import Application, InterviewRound, Offer
+from applai.models import InterviewRound
 
 NIGHT, FORECAST = (
     "Que faites-vous quand un pipeline casse la nuit ?",
@@ -56,14 +58,6 @@ def data_dir(profiled_dir: Path) -> Path:
     return profiled_dir
 
 
-def _application(engine: Engine, company: str = "Brindille") -> int:
-    id = sent_application(engine, company, "Data Engineer")
-    with Session(engine) as session, session.begin():
-        offer_id = session.get_one(Application, id).offer_id
-        session.get_one(Offer, offer_id).description = "Des prévisions de livraison."
-    return id
-
-
 @pytest.fixture
 def app_id(engine: Engine) -> int:
     return _application(engine)
@@ -77,13 +71,6 @@ def client(data_dir: Path, app_id: int) -> Generator[TestClient]:
 
 def _url(app_id: int, round_id: int | None = None, end: str = "") -> str:
     return f"/api/applications/{app_id}/rounds" + (f"/{round_id}{end}" if round_id else "")
-
-
-def _rounds(client: TestClient, app_id: int) -> list[dict[str, Any]]:
-    """The application's rounds, which its board row holds alike."""
-    found = client.get(_url(app_id)).json()
-    assert board_row(client, app_id)[1]["rounds"] == found
-    return found
 
 
 def _add(client: TestClient, app_id: int, **values: Any) -> int:

@@ -55,6 +55,15 @@ def sent_application(
         return application.id
 
 
+def described_application(engine: Engine, company: str = "Brindille") -> int:
+    """A sent application whose offer has a text, which a prep sheet and a training read."""
+    id = sent_application(engine, company, "Data Engineer")
+    with Session(engine) as session, session.begin():
+        offer_id = session.get_one(Application, id).offer_id
+        session.get_one(Offer, offer_id).description = "Des prévisions de livraison."
+    return id
+
+
 def validated_application(
     engine: Engine, company: str = "Brindille", title: str = "Data Engineer"
 ) -> int:
@@ -126,6 +135,13 @@ def mail_kinds_read(engine: Engine) -> list[tuple[str, str]]:
 def board_row(client: TestClient, app_id: int) -> tuple[str, dict[str, Any]]:
     board = client.get("/api/applications").json()
     return next((g, r) for g, rows in board.items() for r in rows if r["id"] == app_id)
+
+
+def rounds_of(client: TestClient, app_id: int) -> list[dict[str, Any]]:
+    """The application's interview rounds, which its board row holds alike."""
+    found = client.get(f"/api/applications/{app_id}/rounds").json()
+    assert board_row(client, app_id)[1]["rounds"] == found
+    return found
 
 
 SAID = "nous avons bien reçu votre candidature au poste de Data Engineer"
