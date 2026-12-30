@@ -105,6 +105,9 @@ describe("the notices behind the header's bell", () => {
     expect(shown.textContent).toContain(time);
     expect(sentences(fr["settings.service.extension"])).toEqual([fr["message.send_captcha"]]);
     expect(shown.querySelector(".text-minus")).toBeNull();
+    // Reload is at the card's right, beside the sentence and not under it.
+    const column = shown.querySelector("[data-sentence]")!.parentElement!;
+    expect(column.contains(within(shown).getByRole("button", { name: fr["services.reload"] }))).toBe(false);
 
     // A reload applAI then fails to check says so, and the card stays: the button can be clicked again.
     fireEvent.click(within(shown).getByRole("button", { name: fr["services.reload"] }));
@@ -167,6 +170,51 @@ describe("the notices behind the header's bell", () => {
     expect(stack.textContent).toBe(`${offers[0]}2`);
     fireEvent.click(stack);
     expect(sentences(OFFERS)).toEqual(offers);
+  });
+
+  it("show a failed offer page once, on the card of the one site that carries it", async () => {
+    const error = "Offer 12: its page was not read: HTTP 500.";
+    const site = (id: string) => aService({ id, state: "red", last_error: "HTTP 500" });
+    const told = applai({ errors: [error], services: { sites: [site("extension"), site("alert_wttj")] } });
+    await openPage();
+    toggle();
+
+    expect(cards()).toHaveLength(1);
+    expect(sentences(names()[0]!)).toEqual([error]);
+    expect(names()).not.toContain(OFFERS);
+    expect(names()).not.toContain(fr["settings.service.extension"]);
+
+    // Two sites with the same cause: which one the offer is of is not known, and neither is hidden.
+    told.services = { sites: [site("alert_wttj"), site("alert_linkedin")] };
+    await refresh();
+    expect(names()).toContain(OFFERS);
+    expect(names()).toContain("LinkedIn");
+    expect(cards()).toHaveLength(3);
+  });
+
+  it("bring Triage back with a new cause, though the last scan's summary was cleared", async () => {
+    const told = applai({ services: { agents: [triage] }, errors: [triageSummary("2 offres")] });
+    await openPage();
+    toggle();
+    clearAll();
+
+    told.services = { agents: [{ ...triage, last_error: "timeout" }] };
+    await refresh();
+    expect(names()).toEqual([TRIAGE]);
+    expect(sentences(TRIAGE)).toEqual([fr["message.timeout"]]);
+  });
+
+  it.each(["running", "cut"] as const)("bring back a service that recovered and failed again while the scan is %s", async (scan) => {
+    const told = applai({ services: both, errors: [triageSummary("2 offres")] });
+    await openPage();
+    toggle();
+    clearAll();
+
+    Object.assign(told, { [scan]: true, errors: [], services: { mailbox: [{ ...mailbox, state: "green" }], agents: [{ ...triage, state: "green" }] } });
+    await refresh();
+    told.services = both;
+    await refresh();
+    expect(names().sort()).toEqual([MAILBOX, TRIAGE]);
   });
 
   it("are counted by the bell until the panel opens, which dots those not seen yet", async () => {

@@ -17,10 +17,12 @@ export interface Item {
   at: string | null;
   /** The service's row, for an item no scan error gave. */
   row?: Service;
+  /** The service whose row carries it. */
+  from?: string;
 }
 
 /** What the browser keeps of each problem, by key; dates as ISO strings. */
-export type Marks = Record<string, { since: string; met: string; seen?: true; cleared?: true }>;
+export type Marks = Record<string, { since: string; met: string; row?: string; seen?: true; cleared?: true }>;
 
 export interface Notice {
   id: string;
@@ -47,6 +49,22 @@ const OWNERS: [RegExp, string][] = [
   [/^No offer was screened/, "profile"],
 ];
 
+// How Triage's summary words the code of its row (applai.pipeline.scan).
+const TRIAGE_CAUSES: Record<string, string> = {
+  rate_limit: "limite d'usage atteinte",
+  overloaded: "API surchargée",
+  api_error: "erreur de l'API",
+  unknown: "cause inconnue",
+  timeout: "délai dépassé",
+  cli_missing: "commande claude introuvable",
+  unreadable_output: "réponse illisible",
+  schema_mismatch: "réponse non conforme",
+  no_recording: "enregistrement absent",
+};
+
+/** The cause of a failed offer page, as the offer's site carries it. */
+const pageCause = (error: string) => /^offer \d+: (?:its page was not read: )?(.*?)\.?$/i.exec(error)?.[1];
+
 /** The same problem met again: a LinkedIn refusal differs by its hour, Triage's summary by its count. */
 const keyOf = (id: string, cause: string) =>
   `${id}|${cause.replace(/^(linkedin_search_.*):\d\d:\d\d$/, "$1").replace(/^(Tri impossible) pour \d+ offres?/, "$1")}`;
@@ -59,6 +77,15 @@ export function itemsOf({ services, errors, scannedAt }: Told): Item[] {
     const key = keyOf(id, error);
     items.set(key, { id, keys: [key], error, at: scannedAt });
   }
+  // A failed page is its site's when one site alone carries its cause; the extension's row repeats a site's.
+  for (const item of items.values()) {
+    const cause = pageCause(item.error);
+    if (item.id !== "scan" || !cause) continue;
+    const carriers = services.sites.filter((row) => row.state !== "green" && row.last_error === cause);
+    const sites = carriers.filter((row) => row.id !== "extension");
+    const owners = sites.length ? sites : carriers;
+    if (owners.length === 1) item.id = owners[0]!.id;
+  }
   for (const row of CATEGORIES.flatMap((category) => services[category])) {
     // The scan's row repeats the last scan's errors, listed above: only a scan cut off is its own.
     if (row.state === "green" || (row.id === "scan" && row.last_error !== "Scan stopped early.")) continue;
@@ -66,13 +93,18 @@ export function itemsOf({ services, errors, scannedAt }: Told): Item[] {
     for (const error of row.id === "mailbox" ? cause.split("; ") : [cause]) {
       const key = keyOf(row.id, error);
       // Triage's row has only the code of the failure the scan words.
-      const carried = [...items.values()].find(
-        (item) => item.id === row.id && (item.error.includes(error) || item.error.startsWith("Tri impossible ")),
+      const summary = row.id === "triage" ? `: ${TRIAGE_CAUSES[error]}.` : null;
+      const carried = [...items.values()].filter((item) =>
+        item.id === row.id
+          ? item.error.includes(error) || (summary !== null && item.error.startsWith("Tri impossible ") && item.error.includes(summary))
+          : row.id === "extension" && item.id !== "scan" && pageCause(item.error) === error,
       );
-      if (carried) {
-        carried.keys.push(key);
-        carried.at = row.last_error_at ?? carried.at;
-      } else items.set(key, { id: row.id, keys: [key], error, at: row.last_error_at, row });
+      for (const item of carried) {
+        item.keys.push(key);
+        item.at = row.last_error_at ?? item.at;
+        item.from = item.id;
+      }
+      if (carried.length === 0) items.set(key, { id: row.id, keys: [key], error, at: row.last_error_at, row, from: row.id });
     }
   }
   return [...items.values()];
@@ -101,17 +133,20 @@ export function noticesOf({ services }: Told, items: Item[], marks: Marks): Noti
 
 /**
  * The marks after a new answer of applAI: a problem that is gone is forgotten, so that it is new if it
- * comes back. A scan not finished has not met all its problems, and the LinkedIn search is no part of a
- * scan: its problem is over after a day without it.
+ * comes back. A scan not finished has not met all its problems, save those of a service green again; the
+ * LinkedIn search is no part of a scan: its problem is over after a day without it.
  */
-export function synced(marks: Marks, items: Item[], partial: boolean): Marks {
+export function synced(marks: Marks, items: Item[], { services, partial }: Told): Marks {
+  const rows = CATEGORIES.flatMap((category) => services[category]);
+  const green = new Set(rows.filter((row) => row.state === "green").map((row) => row.id));
   const now = new Date().toISOString();
   const kept = Object.entries(marks).filter(
-    ([key, mark]) => partial || (key.includes("|linkedin_search_") && Date.parse(now) - Date.parse(mark.met) < DAY_MS),
+    ([key, mark]) => (partial && !green.has(mark.row ?? "")) || (key.includes("|linkedin_search_") && Date.parse(now) - Date.parse(mark.met) < DAY_MS),
   );
   const next: Marks = Object.fromEntries(kept);
-  for (const { keys } of items) {
+  for (const { keys, from } of items) {
     const mark = Object.assign({ since: now }, ...keys.map((key) => marks[key]), { met: now }) as Marks[string];
+    if (from) mark.row = from;
     for (const key of keys) next[key] = mark;
   }
   return next;

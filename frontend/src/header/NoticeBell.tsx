@@ -73,7 +73,7 @@ export default function NoticeBell({ scanEnds, onOpenSettings }: { scanEnds: num
     };
   }, [ask]);
   useEffect(() => {
-    if (told) change((marks) => synced(marks, itemsOf(told), told.partial));
+    if (told) change((marks) => synced(marks, itemsOf(told), told));
   }, [told, change]);
   useEffect(() => {
     if (!open) return;
@@ -191,13 +191,13 @@ function NoticeCard({
   return (
     <li
       aria-label={name}
-      className={`group relative flex gap-3 rounded-block border border-border bg-raised p-3 ${others.length ? "shadow-[0_5px_0_-2px_var(--ui-border)]" : ""}`}
+      className={`group relative flex gap-3 rounded-block border border-border bg-raised p-3 [&_.text-minus]:text-text ${others.length ? "shadow-[0_5px_0_-2px_var(--ui-border)]" : ""}`}
     >
       <span className="relative self-start">
         <ServiceLogo id={notice.id} category={notice.category} name={name} size="lg" />
         <span aria-hidden="true" className={`absolute -right-0.5 -bottom-0.5 size-2.5 rounded-pill ${STATE_DOT[notice.state]}`} />
       </span>
-      <div className="min-w-0 flex-1 [&_.text-minus]:text-text">
+      <div className="min-w-0 flex-1">
         <p className="flex flex-wrap items-center gap-x-2">
           <span className="font-semibold">{name}</span>
           {notice.at > 0 && <span className="text-muted">{formatTime(new Date(notice.at).toISOString())}</span>}
@@ -214,8 +214,12 @@ function NoticeCard({
             {unfolded && others}
           </>
         )}
-        {notice.service && <ReloadExtension service={notice.service} onServices={onServices} />}
       </div>
+      {notice.service && (
+        <div className="max-w-32 shrink-0 self-center empty:hidden">
+          <ReloadExtension service={notice.service} onServices={onServices} />
+        </div>
+      )}
       <button
         type="button"
         aria-label={t("notices.clear")}
