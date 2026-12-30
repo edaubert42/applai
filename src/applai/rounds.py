@@ -1,12 +1,13 @@
 """The interview rounds of an application, and where they say its hiring process stands.
 
-The candidate writes each one (applai.api.applications). Where the process stands is computed at
-each read and never stored: a planned round whose time has passed stays planned until the candidate
-says it is done or cancelled. A refusal keeps the rounds, and the process stands nowhere until its
-undo. The functions that write do it in the caller's session, under the database's write lock.
+The candidate writes each one (applai.api.applications), and a mail fills what they did not type
+(applai.watch.match.meeting). Where the process stands is computed at each read and never stored: a
+planned round whose time has passed stays planned until the candidate says it is done or cancelled,
+or a mail cancels it. A refusal keeps the rounds, and the process stands nowhere until its undo.
+The functions that write do it in the caller's session, under the database's write lock.
 """
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from itertools import groupby
 from typing import Any, Literal, NamedTuple, Self
 from urllib.parse import urlsplit
@@ -31,6 +32,14 @@ Kind = Literal["first_call", "team", "technical", "exercise", "final", "other"]
 Status = Literal["planned", "done", "cancelled"]
 Process = Literal["upcoming", "to_schedule", "to_record", "waiting"]
 LENGTH = timedelta(hours=1)  # of a round whose end is unknown
+MAILED = ("kind", "starts_at", "ends_at", "person", "link")  # the values a mail may give
+
+
+def check_link(link: str) -> None:
+    """Raise ValueError for a link that is not http(s)."""
+    parts = urlsplit(link)
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        raise ValueError("a round's link starts with http:// or https://")
 
 
 class Written(BaseModel):
@@ -58,9 +67,7 @@ class Written(BaseModel):
     @classmethod
     def _http(cls, link: str | None) -> str | None:
         if link is not None:
-            parts = urlsplit(link)
-            if parts.scheme not in ("http", "https") or not parts.hostname:
-                raise ValueError("a round's link starts with http:// or https://")
+            check_link(link)
         return link
 
     @model_validator(mode="after")
@@ -103,6 +110,12 @@ class Standing(NamedTuple):
     rounds: list[Listed]
 
 
+def mailed_only(round: InterviewRound) -> bool:
+    """Whether a mail made the round and the candidate typed none of it, nor marked it done."""
+    written = {name for name in MAILED if getattr(round, name) is not None}
+    return written <= set(round.from_mail) and round.status != "done"
+
+
 def of(session: Session, application_id: int) -> list[InterviewRound]:
     """The application's rounds, in order."""
     mine = InterviewRound.application_id == application_id
@@ -125,14 +138,30 @@ def _ranked(rounds: list[InterviewRound]) -> list[Listed]:
 
 
 def write(round: InterviewRound, written: Written) -> bool:
-    """Replace every value of round by written's. Whether its prep sheet starts by itself then: it
-    becomes planned, and none was ever asked for."""
+    """Replace every value of round by written's. One of a mail's that changes is the candidate's
+    from then on; one the page only sends back stays the mail's. Whether its prep sheet starts by
+    itself then: it becomes planned, and none was ever asked for."""
     starts = written.status == "planned" != round.status
+    before = {name: getattr(round, name) for name in MAILED}
+    starts_at = written.starts_at and utc(written.starts_at)
+    starts_on = round.starts_on if starts_at is None else None
+    note_move(round, starts_at, starts_on)
     round.kind, round.status = written.kind, written.status
     round.person, round.link = written.person or None, written.link
-    round.starts_at = written.starts_at and utc(written.starts_at)
+    round.starts_at, round.starts_on = starts_at, starts_on
     round.ends_at = written.ends_at and utc(written.ends_at)
+    round.from_mail = [name for name in round.from_mail if getattr(round, name) == before[name]]
     return starts and round.prep_sheet is None and round.prep_error is None
+
+
+def note_move(round: InterviewRound, starts_at: datetime | None, starts_on: date | None) -> None:
+    """Keep the date round leaves for this one, not written yet. A day that gains its time is no
+    move: the date it left before stays."""
+    day = start_day(round)
+    if day is None or (starts_at, starts_on) == (round.starts_at, round.starts_on):
+        return
+    if round.starts_at is not None or starts_at is None or day_of(starts_at) != day:
+        round.was_on, round.was_at = day, round.starts_at
 
 
 def change(round: InterviewRound, changes: dict[str, object]) -> bool:
@@ -141,16 +170,19 @@ def change(round: InterviewRound, changes: dict[str, object]) -> bool:
     return write(round, Written.model_validate(kept | changes))
 
 
-def add(session: Session, application: Application, written: Written) -> int:
-    """Add a round after the application's last one, and return its id."""
+def add(session: Session, application: Application, written: Written) -> InterviewRound:
+    """Add a round after the application's last one, and give it its id."""
     position = max((round.position for round in of(session, application.id)), default=0) + 1
     round = InterviewRound(
-        user_id=application.user_id, application_id=application.id, position=position
+        user_id=application.user_id,
+        application_id=application.id,
+        position=position,
+        from_mail=[],
     )
     write(round, written)
     session.add(round)
     session.flush()
-    return round.id
+    return round
 
 
 def standings(session: Session, user_id: int, now: datetime) -> dict[int, Standing]:
@@ -177,8 +209,26 @@ def standings(session: Session, user_id: int, now: datetime) -> dict[int, Standi
 def _process(current: InterviewRound | None, now: datetime) -> Process:
     if current is None or current.status != "planned":
         return "waiting"
-    if current.ends_at is not None:
-        return "to_record" if current.ends_at <= now else "upcoming"
-    if current.starts_at is None:
+    if current.starts_at is None and current.ends_at is None:
         return "to_schedule"
-    return "to_record" if current.starts_at <= now - LENGTH else "upcoming"
+    return "to_record" if over(current, now) else "upcoming"
+
+
+def day_of(at: datetime) -> date:
+    """The candidate's day at that time, in UTC."""
+    try:
+        return at.replace(tzinfo=UTC).astimezone().date()
+    except (ValueError, OverflowError, OSError):  # the candidate typed the last day of year 9999
+        return at.date()
+
+
+def start_day(round: InterviewRound) -> date | None:
+    """The candidate's day the round starts on, none when neither a time nor a day is known."""
+    return day_of(round.starts_at) if round.starts_at else round.starts_on
+
+
+def over(round: InterviewRound, now: datetime) -> bool:
+    """Whether the round's time has passed at now, in UTC."""
+    if round.ends_at is not None:
+        return round.ends_at <= now
+    return round.starts_at is not None and round.starts_at <= now - LENGTH

@@ -135,7 +135,6 @@ type = "layers"
 layers = [
     "applai.app : applai.api : applai.cli : applai.demo",
     "applai.applications : applai.costs",
-    "applai.rounds",
     "applai.control : applai.bench",
     "applai.pipeline",
     "applai.apply",
@@ -144,6 +143,7 @@ layers = [
     "applai.chrome",
     "applai.offers",
     "applai.watch",
+    "applai.rounds",
     "applai.models : applai.database : applai.settings : applai.profile : applai.orchestrator : applai.agents : applai.run_lock : applai.backends : applai.notion : applai.trace : applai.text : applai.backup",
 ]
 unmatched_ignore_imports_alerting = "error"

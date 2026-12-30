@@ -24,7 +24,7 @@ from applai.settings import SettingsError
 from applai.watch.details import PageError
 from applai.watch.linkedin import Progress, describe_linkedin_offers
 from applai.watch.mail import CLIENT_ID_VARIABLE, MailAuthError, Mailbox, MailError, read_alerts
-from applai.watch.replies import read_replies
+from applai.watch.replies import Prepare, read_replies
 from applai.watch.unreadable import unread_statuses
 
 # Held while errors are added to a scan's list (read, then written): the scan's end and the
@@ -72,9 +72,10 @@ def read_mail(
     user_id: int,
     errors: list[str],
     stop: Callable[[], bool],
+    prepare: Prepare,
 ) -> int:
     """Read the job alerts, then the replies until stop; the new offers the alerts gave. A failure
-    goes to errors, and the scan goes on."""
+    goes to errors, and the scan goes on. prepare is given each interview round a reply added."""
     if not watch.ms_client_id:
         errors.append(
             f"Outlook is not set up: set {CLIENT_ID_VARIABLE}, then run applai mail login."
@@ -86,7 +87,7 @@ def read_mail(
         reading = read_alerts(engine, mailbox, user_id)
         offers = reading.offers
         errors.extend(f"A job alert was not read: {error}." for error in reading.errors)
-        unread = read_replies(engine, mailbox, watch.runner, data_dir, user_id, stop)
+        unread = read_replies(engine, mailbox, watch.runner, data_dir, user_id, stop, prepare)
         errors.extend(f"A reply was not read, the next scan tries again: {e}." for e in unread)
     except MailAuthError:
         errors.append("Outlook connection expired: run applai mail login.")

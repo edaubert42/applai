@@ -1,5 +1,6 @@
 """The prep sheet of an interview round, prepared in the background once the round is stored, then
-only when the candidate asks (applai.api.applications; the agent: applai.texts.prep_sheet).
+only when the candidate asks (applai.api.applications, and applai.pipeline.scan for a round a mail
+added; the agent: applai.texts.prep_sheet).
 
 Each round has its own lock: two starts that overlap make one sheet, and two rounds of one
 application do not wait for each other. From its start the round's prep_error is interrupted, which
@@ -14,7 +15,7 @@ from typing import Any
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
-from applai.agents import AgentError, AgentRunner
+from applai.agents import AgentError, AgentRunner, AlreadyRunning
 from applai.database import hold_write_lock
 from applai.form.sent import sent_answers, sent_file
 from applai.form.sent_check import pages
@@ -67,6 +68,18 @@ def prepare_in_background(
         except Exception:
             failure = UNEXPECTED
         _write(database, round_id, failure)
+
+
+def prepare_added(
+    database: Engine, data_dir: Path, runner: AgentRunner, application_id: int, round_id: int
+) -> None:
+    """Prepare the sheet of a round a mail added, before the scan that read the mail goes on: it
+    runs in the background already."""
+    try:
+        held = lock(runner, application_id, round_id)
+    except AlreadyRunning:  # the candidate asked first: that run's sheet stands
+        return
+    prepare_in_background(database, data_dir, runner, round_id, held)
 
 
 def _write(

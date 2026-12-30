@@ -11,17 +11,30 @@ from pathlib import Path
 from typing import Any, get_args
 
 import pytest
+from fake_microsoft import CLIENT_ID, NOW, FakeMicrosoft, signed_in_mailbox
+from fake_microsoft import microsoft as microsoft  # fixture
 from fastapi.testclient import TestClient
 from helpers import client_with
-from reply_mails import board_row, sent_application
+from reply_mails import agent_answer, board_row, later_mail, mark_sent, sent_application
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 from text_pdf import text_pdf
 
 from applai import rounds
-from applai.agents import AgentError, AgentResult, FailureKind, FakeBackend, Usage
+from applai.agents import (
+    AgentError,
+    AgentResult,
+    AgentRunner,
+    AgentSpec,
+    FailureKind,
+    FakeBackend,
+    Usage,
+)
+from applai.app import create_app
 from applai.models import Application, DraftAnswer, Offer, SendCorrection
+from applai.pipeline.scan import run_scan
 from applai.texts.prep_sheet import KINDS
+from applai.watch.scan import Watch
 
 DESCRIPTION = "Pipelines de données en temps réel pour nos entrepôts. Vous encadrez une équipe."
 FACTS = {
@@ -64,8 +77,10 @@ def app_id(engine: Engine) -> int:
     return _application(engine, "Brindille")
 
 
-def _application(engine: Engine, company: str, description: str | None = DESCRIPTION) -> int:
-    id = sent_application(engine, company, "Data Engineer")
+def _application(
+    engine: Engine, company: str, description: str | None = DESCRIPTION, **states: str
+) -> int:
+    id = sent_application(engine, company, "Data Engineer", **states)
     with Session(engine) as session, session.begin():
         offer_id = session.get_one(Application, id).offer_id
         session.get_one(Offer, offer_id).description = description
@@ -476,3 +491,125 @@ def test_a_refused_sheet_does_not_blame_the_claude_login_in_settings(data_dir: P
 
         agents = client.get("/api/services").json()["agents"]
         assert next(a["hint"] for a in agents if a["id"] == "prep_sheet") == "prep_sheet_refused"
+
+
+DAY, NEXT_DAY = f"{NOW.year + 1}-01-14", f"{NOW.year + 1}-01-15"
+FROM_MAIL = STORED | {"kind": "other"}  # the kind of a round a mail adds
+
+
+class SheetsHeld(FakeBackend):
+    """Prep sheets wait for hold; the mails are read at once."""
+
+    def __init__(self, results: list[AgentResult | Exception]) -> None:
+        super().__init__(results)
+        self.asked, self.hold = threading.Event(), threading.Event()
+
+    def run(self, spec: AgentSpec) -> AgentResult:
+        if spec.name == "prep_sheet":
+            self.asked.set()
+            assert self.hold.wait(10)
+        return super().run(spec)
+
+
+class Mailbox:
+    """The app on the candidate's data, and the scans that read their mails with its agents."""
+
+    def __init__(self, engine: Engine, data_dir: Path, microsoft: FakeMicrosoft, state: str):
+        self.engine, self.data_dir, self.microsoft = engine, data_dir, microsoft
+        # Its offer is accepted: a scan has nothing left to do of it.
+        self.app_id = _application(engine, "Brindille", state=state, offer_state="accepted")
+        signed_in_mailbox(data_dir, microsoft)
+
+    def receive(self) -> None:
+        count = len(self.microsoft.mails) + 1
+        self.microsoft.mails.append(later_mail("Brindille : entretien", f"reply-{count}", count))
+
+    def says(self, does: str, **meeting: str) -> AgentResult:
+        return agent_answer("interview", [self.app_id], True, does=does, **meeting)
+
+    @contextmanager
+    def app(self, backend: FakeBackend) -> Generator[TestClient]:
+        http, runner = self.microsoft.client, AgentRunner(backend)
+        self.watch = Watch(http, runner, CLIENT_ID)
+        # The scan the app starts by itself reads no mailbox: only scan() does.
+        watch = Watch(http, runner, None)
+        app = create_app(self.data_dir, frontend_dir=self.data_dir / "none", watch=watch)
+        with TestClient(app, base_url="http://127.0.0.1") as client:
+            yield client
+
+    def scan(self) -> list[str]:
+        return run_scan(self.engine, self.data_dir, self.watch).errors
+
+
+@pytest.fixture
+def mailbox(engine: Engine, data_dir: Path, microsoft: FakeMicrosoft) -> Mailbox:
+    return Mailbox(engine, data_dir, microsoft, "sent")
+
+
+def test_a_round_a_mail_adds_gets_its_sheet_once(mailbox: Mailbox):
+    app_id = mailbox.app_id
+    moved = mailbox.says("moves", starts=NEXT_DAY, moved_from=DAY)
+    cancelled = mailbox.says("cancels", starts=NEXT_DAY)
+    backend = FakeBackend([mailbox.says("sets", starts=DAY), _result(SHEET), moved, cancelled])
+    with mailbox.app(backend) as client:
+        for _ in range(3):  # the round moves, then is cancelled: the sheet stays, no other is made
+            mailbox.receive()
+            assert mailbox.scan() == []
+            assert _prep(client, app_id) == (FROM_MAIL, None, False)
+
+        assert _rounds(client, app_id)[0]["status"] == "cancelled"
+        read = ("mail_reply", "ok")
+        assert _runs(client, app_id) == [read, ("prep_sheet", "ok"), read, read]
+
+
+def test_a_failed_sheet_of_a_mails_round_is_said_and_stops_neither_the_scan_nor_a_retry(
+    mailbox: Mailbox,
+):
+    app_id, invited = mailbox.app_id, mailbox.says("sets", starts=DAY)
+    backend = FakeBackend([invited, TIMEOUT, invited, _result(SHEET)])
+    mailbox.receive()
+    mailbox.receive()  # the reminder of the same meeting, read by the same scan
+    with mailbox.app(backend) as client:
+        assert mailbox.scan() == []
+        assert mailbox.scan() == []
+
+        assert _prep(client, app_id) == (None, "timeout", False)
+        read = ("mail_reply", "ok")  # and nothing tried again by itself
+        assert _runs(client, app_id) == [read, ("prep_sheet", "timeout"), read]
+        assert _again(client, app_id, _rounds(client, app_id)[0]["id"]) == 202
+        assert _prep(client, app_id) == (FROM_MAIL, None, False)
+
+
+def test_a_click_while_a_mails_round_gets_its_sheet_starts_no_other(mailbox: Mailbox):
+    app_id = mailbox.app_id
+    backend = SheetsHeld([mailbox.says("sets", starts=DAY), _result(SHEET)])
+    mailbox.receive()
+    with mailbox.app(backend) as client, ThreadPoolExecutor() as pool:
+        scanning = pool.submit(mailbox.scan)
+        try:
+            assert backend.asked.wait(10)
+            assert _prep(client, app_id) == (None, "interrupted", True)
+            assert _again(client, app_id, _rounds(client, app_id)[0]["id"]) == 409
+        finally:
+            backend.hold.set()
+
+        assert scanning.result() == []
+        assert _prep(client, app_id) == (FROM_MAIL, None, False)
+        assert len(backend.specs) == 2
+
+
+def test_a_mails_round_of_an_application_not_marked_sent_gets_its_sheet_from_the_click(
+    engine: Engine, data_dir: Path, microsoft: FakeMicrosoft
+):
+    mailbox = Mailbox(engine, data_dir, microsoft, "validated")
+    app_id = mailbox.app_id
+    backend = FakeBackend([mailbox.says("sets", starts=DAY), _result(SHEET)])
+    mailbox.receive()
+    with mailbox.app(backend) as client:
+        assert mailbox.scan() == []
+        assert len(backend.specs) == 1
+        mark_sent(engine, app_id)
+
+        assert _prep(client, app_id) == (None, None, False)
+        assert _again(client, app_id, _rounds(client, app_id)[0]["id"]) == 202
+        assert _prep(client, app_id) == (FROM_MAIL, None, False)

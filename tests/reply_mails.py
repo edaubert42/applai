@@ -38,10 +38,12 @@ PROPOSED = (
 GITHUB = "notifications@github.com"
 
 
-def sent_application(engine: Engine, company: str, title: str, state: str = "sent") -> int:
+def sent_application(
+    engine: Engine, company: str, title: str, state: str = "sent", offer_state: str = "new"
+) -> int:
     with Session(engine) as session, session.begin():
         offer = Offer(user_id=1, url=f"https://jobs.example.org/{company}/{title}", title=title,
-                      company=company)  # fmt: skip
+                      company=company, state=offer_state)  # fmt: skip
         session.add(offer)
         session.flush()
         application = Application(user_id=1, offer_id=offer.id, state=state)
@@ -82,8 +84,16 @@ def later_mail(text: str, id: str, minutes: int = 30):
     return mail
 
 
-def agent_answer(kind: str, applications: list[int], sure: bool = True) -> AgentResult:
-    output = {"kind": kind, "applications": applications, "sure": sure, "quote": QUOTE}
+# What the agent says of a mail that sets, moves or cancels no meeting.
+EMPTY = dict.fromkeys(("starts", "ends", "moved_from", "time_zone", "person", "link"), "")
+NO_MEETING = {"does": "none", **EMPTY}
+
+
+def agent_answer(
+    kind: str, applications: list[int], sure: bool = True, **meeting: str
+) -> AgentResult:
+    said = {"kind": kind, "applications": applications, "sure": sure, "quote": QUOTE}
+    output = said | {"meeting": NO_MEETING | meeting}
     return AgentResult(output=output, usage=Usage(model="claude-haiku-5-5"))
 
 
@@ -124,8 +134,8 @@ STORED = RECEIVED.replace(tzinfo=None)  # as the database keeps it
 
 
 def acknowledgment_answer(applications: list[int], sure: bool = True) -> AgentResult:
-    output = {"kind": "acknowledgment", "applications": applications, "sure": sure, "quote": SAID}
-    return AgentResult(output=output, usage=Usage(model="claude-haiku-5-5"))
+    answer = agent_answer("acknowledgment", applications, sure)
+    return answer.model_copy(update={"output": answer.output | {"quote": SAID}})
 
 
 FOLDER, FOLDER_ID = "Suivi candidatures", "job-updates-id"

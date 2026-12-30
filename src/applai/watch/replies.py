@@ -25,7 +25,10 @@ A sure invitation to an interview about one application, a calendar or video-cal
 mail that says an interview is proposed, set or moved, records the mail's date in interview_at the
 same way (#1390): it moves no state, and a date already there, the candidate's click or an earlier
 invitation, stays. The candidate's undo clears it; the mail is recorded read, so only a new
-invitation dates it again. The mail stays in the inbox.
+invitation dates it again. The mail stays in the inbox. The agent also copies the date, person and
+link of the meeting it sets, moves or cancels: code checks them and changes the interview round the
+mail is about, or adds it (watch.match.meeting). A round added is handed to prepare once stored,
+for its prep sheet (#1508). A cancellation dates no interview, only an exchange.
 
 A sure exchange about one application, any other mail a person at the company writes about it,
 records the mail's date in exchange_at the same way (#1391). So does a doubtful invitation naming
@@ -58,11 +61,11 @@ does neither.
 
 import json
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, NamedTuple
 
 import httpx2
 from pydantic import BaseModel
@@ -82,6 +85,7 @@ from applai.text import (
     without_gender_marker,
 )
 from applai.watch.mail import FIRST_READ, REPLY, Mailbox, Reply
+from applai.watch.match.meeting import PROMPT, SCHEMA, Meeting, record
 from applai.watch.notion import Fact, write_progress_in_background
 
 EARLY_REPLY = timedelta(days=3)  # a reply this long before the send is read again for it
@@ -117,10 +121,11 @@ still an acknowledgment. When you doubt that the mail is an acknowledgment, answ
 only doubt which application it confirms, answer "acknowledgment" with sure false.
 
 Answer kind "interview" for two mails only: a calendar or video-call invitation (Meet, Teams,
-Zoom...) from the company about the application, or a mail from the company that says in plain words
-that an interview is proposed, set or moved ("seriez-vous disponible jeudi pour un entretien ?",
-"we would like to interview you"). A mail that declines the application is a refusal, even after an
-interview. Never answer "interview" for:
+Zoom...) from the company about the application, its update or its cancellation, or a mail from the
+company that says in plain words that an interview is proposed, set, moved or cancelled
+("seriez-vous disponible jeudi pour un entretien ?", "we would like to interview you",
+« l'entretien de jeudi est annulé »). A mail that declines the application is a refusal, even after
+an interview. Never answer "interview" for:
 - a mail the candidate wrote, even to accept or quote an invitation;
 - an out-of-office reply;
 - a webinar or a job fair, even with a video-call link;
@@ -128,8 +133,7 @@ interview. Never answer "interview" for:
 - an interview that is only possible later: « nous reviendrons vers vous pour un éventuel
   entretien »;
 - a call or an exchange not called an interview, without a calendar or video-call invitation: « je
-  vous propose un premier échange, quels sont vos créneaux ? »;
-- a cancelled interview, unless the mail moves it to another date.
+  vous propose un premier échange, quels sont vos créneaux ? ».
 
 Answer kind "exchange" when a person at the company writes to the candidate about the application
 and the mail is not a refusal, an acknowledgment or an interview: « je vous propose un premier
@@ -155,6 +159,10 @@ class _Answer(BaseModel):
     applications: list[int]
     sure: bool
     quote: str
+    meeting: Meeting
+
+
+type Prepare = Callable[[int, int], None]  # given an application and its round
 
 
 @dataclass(frozen=True)
@@ -173,10 +181,11 @@ class _Sent:
 def read_replies(  # noqa: PLR0913 - what a scan holds, as read_mail is given it
     engine: Engine, mailbox: Mailbox, runner: AgentRunner, data_dir: Path,
     user_id: int = LOCAL_USER_ID, stop: Callable[[], bool] = lambda: False,
+    prepare: Prepare = lambda _application_id, _round_id: None,
 ) -> list[str]:  # fmt: skip
     """Check the replies not read yet for refusals, acknowledgments, exchanges and invitations to
     an interview; the errors, "sender: error", of those left unread for the next run. stop, once
-    true, leaves the rest for it too."""
+    true, leaves the rest for it too. prepare is given each interview round a mail added."""
     with Session(engine) as session:
         last = session.scalar(select(func.max(MailRead.received_at)).where(
             MailRead.user_id == user_id, MailRead.kind == REPLY
@@ -214,14 +223,19 @@ def read_replies(  # noqa: PLR0913 - what a scan holds, as read_mail is given it
                 return None, [f"{reply.sender}: Outlook did not move it to « {folder} » ({cause})"]
         return answer, []
 
+    def follow(done: _Recorded) -> None:
+        for application_id, fact in done.changed:
+            write_progress_in_background(engine, data_dir, application_id, fact)
+        if done.added is not None:
+            prepare(*done.added)
+
     for reply, named in _unread_by_agent(engine, mailbox, user_id, sent, now, stop):
         if stop():
             return []
         answer, errors = read_one(reply, named)
         if errors:
             return errors
-        for application_id, fact in _record_unread(engine, user_id, reply, answer):
-            write_progress_in_background(engine, data_dir, application_id, fact)
+        follow(_record_unread(engine, user_id, reply, answer))
     for reply in mailbox.replies(since):
         if stop():
             return []
@@ -231,8 +245,7 @@ def read_replies(  # noqa: PLR0913 - what a scan holds, as read_mail is given it
         answer, errors = read_one(reply, named)
         if errors:
             return errors
-        for application_id, fact in _record(engine, user_id, reply, answer):
-            write_progress_in_background(engine, data_dir, application_id, fact)
+        follow(_record(engine, user_id, reply, answer))
         read.add(reply.message_id)
     return []
 
@@ -349,7 +362,7 @@ def _ask(runner: AgentRunner, engine: Engine, reply: Reply, named: list[_Sent]) 
         name=REPLY_AGENT,
         model=REPLY_MODEL,
         effort="low",
-        system_prompt=SYSTEM_PROMPT,
+        system_prompt=SYSTEM_PROMPT + PROMPT,
         json_schema=_schema([s.id for s in named]),
         input=json.dumps(given, ensure_ascii=False),
     )
@@ -361,12 +374,13 @@ def _schema(ids: list[int]) -> dict[str, Any]:
     return {
         "type": "object",
         "additionalProperties": False,
-        "required": ["kind", "applications", "sure", "quote"],
+        "required": ["kind", "applications", "sure", "quote", "meeting"],
         "properties": {
             "kind": {"enum": ["refusal", "acknowledgment", "interview", "exchange", "other"]},
             "applications": {"type": "array", "items": {"enum": ids}, "uniqueItems": True},
             "sure": {"type": "boolean"},
             "quote": {"type": "string", "maxLength": 500},
+            "meeting": SCHEMA,
         },
     }
 
@@ -391,26 +405,32 @@ def _sure(answer: _Answer) -> bool:
 _Changed = tuple[int, Fact | None]  # an application and the fact dated on it, None when refused
 
 
-def _record(engine: Engine, user_id: int, reply: Reply, answer: _Answer | None) -> list[_Changed]:
-    """Record the mail read and what its answer says, unless another run recorded it first; the
-    applications Notion follows."""
+class _Recorded(NamedTuple):
+    """What follows a mail once stored: the applications Notion follows, and the interview round
+    the mail added, as its application's id and its own."""
+
+    changed: Sequence[_Changed] = ()
+    added: tuple[int, int] | None = None
+
+
+def _record(engine: Engine, user_id: int, reply: Reply, answer: _Answer | None) -> _Recorded:
+    """Record the mail read and what its answer says, unless another run recorded it first; what
+    follows it."""
     with Session(engine) as session, session.begin():
         hold_write_lock(session)
         if session.scalar(select(MailRead.id).where(
             MailRead.user_id == user_id, MailRead.message_id == reply.message_id
         )) is not None:  # fmt: skip
-            return []
+            return _Recorded()
         session.add(MailRead(user_id=user_id, message_id=reply.message_id, kind=REPLY,
                              sender=reply.sender, received_at=reply.received_at,
                              agent_read=answer is not None))  # fmt: skip
         return _apply(session, user_id, reply, answer)
 
 
-def _record_unread(
-    engine: Engine, user_id: int, reply: Reply, answer: _Answer | None
-) -> list[_Changed]:
+def _record_unread(engine: Engine, user_id: int, reply: Reply, answer: _Answer | None) -> _Recorded:
     """Record the reply read by the agent and what its answer says, unless another run did first;
-    the applications Notion follows."""
+    what follows it."""
     with Session(engine) as session, session.begin():
         hold_write_lock(session)
         row = session.scalar(select(MailRead).where(
@@ -418,32 +438,35 @@ def _record_unread(
             MailRead.agent_read.is_(False)
         ))  # fmt: skip
         if row is None:
-            return []
+            return _Recorded()
         row.agent_read = True
         return _apply(session, user_id, reply, answer)
 
 
-def _apply(session: Session, user_id: int, reply: Reply, answer: _Answer | None) -> list[_Changed]:
-    """What the answer says of the reply, in the session's transaction; the applications Notion
-    follows."""
+def _apply(session: Session, user_id: int, reply: Reply, answer: _Answer | None) -> _Recorded:
+    """What the answer says of the reply, in the session's transaction; what follows it."""
     if answer is None or answer.kind == "other":
-        return []
+        return _Recorded()
     if answer.kind == "interview" and not answer.sure:  # surely an exchange at least
         answer = answer.model_copy(update={"kind": "exchange", "sure": True})
     sure = _sure(answer)
     if answer.kind != "refusal":
-        date = "acknowledged_at" if answer.kind == "acknowledgment" else f"{answer.kind}_at"
         application = session.get(Application, answer.applications[0]) if sure else None
+        if application is None or application.user_id != user_id:
+            return _Recorded()
+        kind, added = answer.kind, None
+        if kind == "interview":
+            if round := record(session, application, answer.meeting, reply):
+                added = (application.id, round.id)
+            if answer.meeting.does == "cancels":
+                kind = "exchange"  # all a cancelled one surely is
+        date = "acknowledged_at" if kind == "acknowledgment" else f"{kind}_at"
         # A fact whatever its state now; a date already there stays.
-        if (
-            application is not None
-            and application.user_id == user_id
-            and getattr(application, date) is None
-        ):
+        if getattr(application, date) is None:
             setattr(application, date, reply.received_at)
-            if answer.kind in ("interview", "exchange"):
-                return [(application.id, answer.kind)]
-        return []
+            if kind in ("interview", "exchange"):
+                return _Recorded([(application.id, kind)], added)
+        return _Recorded(added=added)
     refused: list[_Changed] = []
     for application_id in answer.applications:
         application = session.get(Application, application_id)
@@ -457,4 +480,4 @@ def _apply(session: Session, user_id: int, reply: Reply, answer: _Answer | None)
         if sure:
             move(session, application, ApplicationState.REFUSED, Actor.WATCH)
             refused.append((application.id, None))
-    return refused
+    return _Recorded(refused)
