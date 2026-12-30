@@ -92,7 +92,7 @@ export default function LineRow({
               {place}
             </span>
           )}
-          <time dateTime={row.changed_at} title={when ?? undefined} className={`min-w-0 truncate text-sm ${round && fact ? "font-semibold" : "text-muted"}`}>
+          <time dateTime={row.changed_at} title={when ?? undefined} className={`min-w-0 truncate text-sm ${row.process === "upcoming" || row.process === "to_record" ? "font-semibold" : "text-muted"}`}>
             {when}
           </time>
           {id !== null && toRecord && (
