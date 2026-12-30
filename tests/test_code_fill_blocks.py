@@ -17,12 +17,15 @@ import pytest
 from answer_rewriting import redrafted, rewrite_answer
 from chrome_reading import EXTENSION, Chrome, get_application
 from code_filling import (
+    OTHER_TAB,
+    PAGE,
     TAB,
     WHY_TEXT,
     code_fill_client,
     fill_actions,
     filler_inputs,
     overlapping_calls,
+    post_form,
     read_field,
     read_locks,
 )
@@ -30,11 +33,13 @@ from code_filling import engine as code_fill_engine  # noqa: F401  # pyright: ig
 from demo_cv import demo_cv_sources
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine
-from workday_pages import post_workday_page, start_workday
+from sqlalchemy.orm import Session
+from workday_pages import APPLY, JOB, post_workday_page, start_workday
 
 from applai.agents import AgentResult, AgentSpec, Usage
 from applai.form.fill_queue import left_to_agent
 from applai.form.sections import FILLING_MODEL
+from applai.models import Application
 
 WORK = "Expérience professionnelle"
 TITLE = read_field("Intitulé du poste", "text") | {"section": WORK}
@@ -206,6 +211,31 @@ def test_an_answer_adjusted_after_the_blocks_were_added_is_sent_again_at_its_ind
     assert fill_actions(fill) == [(7, WHY, NEW_WHY)]
     reports = get_application(engine, aid).code_fill_reports
     assert reports == {f"1:{i}": "held" for i in range(7)}
+
+
+@pytest.mark.parametrize("failed", ["plan", "fill"])
+def test_an_edit_saved_before_a_failure_is_typed_in_another_tab_once_planned_again_with_blocks(
+    tmp_path: Path, engine: Engine, failed: str
+):
+    backend = _models()
+    backend.queues["filling"] *= 2
+    saved = [{"fields": [{"label": "Prénom", "value": "Jeannette"}]}]
+    click = {"url": JOB, "html": PAGE, "tab_id": OTHER_TAB, "language": "fr", "photo": "auto"}
+
+    with code_fill_client(tmp_path, backend) as client:
+        aid = _planned(client, engine)
+        with Session(engine) as session, session.begin():
+            app = session.get_one(Application, aid)
+            app.fill_error, app.copilot_saved = "timeout", saved
+            if failed == "plan":
+                app.fill_plan = app.fill_fields = None
+        clicked = client.post(
+            "/api/browser/copilot", json=click | {"code_fill": True}, headers=EXTENSION
+        )
+        fill = post_form(client, aid, READ, OTHER_TAB, url=APPLY, send=False)
+
+    assert clicked.status_code == 202, clicked.text
+    assert fill_actions(fill) == [*BLOCKS, (6, "Prénom", "Jeannette"), (7, WHY, WHY_TEXT)]
 
 
 def test_a_fill_answered_before_the_plan_and_reported_after_it_keeps_no_report_on_a_block(

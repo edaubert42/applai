@@ -274,6 +274,32 @@ def test_a_save_before_the_next_post_never_types_the_old_text_over_a_rewritten_o
     assert shown == [(*WHY, new)]
 
 
+@pytest.mark.parametrize("plan", [{}, {"fill_plan": None, "fill_fields": None}])
+@pytest.mark.parametrize("typed", [None, "Je connais Northwind depuis trois ans."])
+def test_an_answer_rewritten_before_the_new_tab_wins_there_over_the_old_text_saved_again(
+    tmp_path: Path, engine: Engine, plan: dict[str, Any], typed: str | None
+):
+    """Its fill, or its plan, failed and finished by hand; a text typed since is their last word."""
+    new = "Northwind relie 120 entrepôts."
+    drafts = [*drafted_answers(), *redrafted(5, new)]
+    with code_fill_client(tmp_path, Chrome(*drafts)) as client:
+        aid = planned_application(client, engine)
+        _set(engine, aid, fill_error="timeout", copilot_by_hand_at=AT, **plan)
+
+        def save(text: str) -> None:
+            page = {"fields": [{"label": WHY[1], "value": text}]}
+            assert copilot_post(client, aid, "saved", page) == 204
+
+        save(WHY_TEXT)
+        assert rewrite_answer(client, aid, 5, "120 entrepôts", "nomme").status_code == 200
+        for text in [WHY_TEXT, WHY_TEXT, *([typed] if typed else [])]:
+            save(text)
+        _clicked(client)
+        shown = fill_actions(post_form(client, aid, PLANNED, OTHER_TAB))
+
+    assert shown[5] == (*WHY, typed or new)
+
+
 def test_the_old_tab_closed_while_its_form_is_still_read_leaves_the_new_one_unfailed(
     tmp_path: Path, engine: Engine
 ):

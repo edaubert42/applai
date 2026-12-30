@@ -62,7 +62,8 @@ def code_fills_first(application: Application) -> bool:
 
 # Before a field's key: its file was replaced and no post has handed it to the page yet.
 NEW_FILE = "new:"
-# And, before it, of a field where code types the text saved from an earlier tab.
+# Alone: code types the texts saved from an earlier tab. Before a field's key: not in that field,
+# its answer adjusted since.
 SAVED = "saved:"
 
 
@@ -110,12 +111,14 @@ def missing_rows(application: Application) -> list[Missing]:
 
 def planned_reports(application: Application) -> dict[str, str] | None:
     """code_fill_reports as a plan is stored: the last page's, kept by their field's index in
-    the read, go under its index in fields_to_fill (read_at); the turned pages' stay."""
+    the read, go under its index in fields_to_fill (read_at), a field's marks (NEW_FILE, SAVED)
+    too; the turned pages' stay."""
     reports, read = application.code_fill_reports, page_keys(application.form_fields or [])
     if not reports or not read:
         return reports
     new = page_keys(application.fields_to_fill)
-    moved = {read[r]: new[i] for i, r in application.read_at.items() if r in read}
+    at = {read[r]: new[i] for i, r in application.read_at.items() if r in read}
+    moved = {mark + old: mark + key for old, key in at.items() for mark in ("", NEW_FILE, SAVED)}
     page = next(iter(read.values())).split(":")[0]
     return {moved.get(k, k): v for k, v in reports.items() if k in moved or k.split(":")[0] != page}
 

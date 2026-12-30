@@ -102,8 +102,9 @@ def refill(
     answer.status = AnswerStatus.ACCEPTED
     kind, value = ("attach", COVER_LETTER) if attached else ("fill", text)
     action = {"field": at, "label": fields[at]["label"], "kind": kind, "value": value}
+    action = _replacing(app, action)
     if app.fill_plan is not None:
-        app.fill_plan = _planned(app.fill_plan, _replacing(app, action))
+        app.fill_plan = _planned(app.fill_plan, action)
     if not app.code_read:
         return
     if app.code_fill_reports is not None:  # its report is under its index in the fields to fill
@@ -115,10 +116,12 @@ def refill(
 
 
 def _unreported(reports: dict[str, str], key: str | None, file: bool) -> dict[str, str]:
-    """reports without the field's, nor its saved text's mark, which the new text replaces; a
-    new file is marked, as a report of the old one may still come (applai.apply.code_fill)."""
-    kept = {k: v for k, v in reports.items() if k not in (key, f"{SAVED}{key}")}
-    return kept | {f"{NEW_FILE}{key}": "replaced"} if file else kept
+    """reports without the field's; a new file is marked, as a report of the old one may still
+    come, and a new text where code types the saved ones (applai.apply.code_fill)."""
+    kept = {k: v for k, v in reports.items() if k != key}
+    if file:
+        return kept | {f"{NEW_FILE}{key}": "replaced"}
+    return kept | {f"{SAVED}{key}": "adjusted"} if key and SAVED in kept else kept
 
 
 def _entry(app: Application, page: list[dict[str, Any]], at: int) -> dict[str, Any] | None:
@@ -133,18 +136,21 @@ def _entry(app: Application, page: list[dict[str, Any]], at: int) -> dict[str, A
 
 def _replacing(app: Application, action: dict[str, Any]) -> dict[str, Any]:
     """The action of a new text, the one saved from the page dropped: a fill again types the new
-    one over it. In a page code does not fill, the old text stays and is saved again each
-    minute: the action keeps, as replaces, the texts the page may show, for drop_replaced."""
+    one over it. In a page code does not fill, or whose fill failed, the old text stays and is
+    saved again each minute: the action keeps, as replaces, the texts the page may show, for
+    drop_replaced; the saved entry does when the plan itself failed."""
     if action["kind"] != "fill":
         return action
     at, saved, texts = action["field"], deepcopy(app.copilot_saved or []), list[str]()
     for page in saved:
         if entry := _entry(app, page["fields"], at):
             texts.append(entry["value"])
+            if app.fill_plan is None:
+                entry["replaces"] = [*entry.get("replaces", []), entry["value"]]
             entry["value"] = None
     if texts:
         app.copilot_saved = saved
-    if app.code_read:
+    if app.code_read and app.fill_error is None:
         return action
     for planned in app.fill_plan or []:
         if planned["field"] == at and planned["kind"] == "fill":
@@ -170,6 +176,13 @@ def drop_replaced(app: Application, page: list[dict[str, Any]]) -> None:
             del action["replaces"]
     if plan != (app.fill_plan or []):
         app.fill_plan = plan
+    for saved in app.copilot_saved or []:  # those adjusted while the application had no plan
+        if [f["label"] for f in saved["fields"]] != [f["label"] for f in page]:
+            continue
+        for old, new in zip(saved["fields"], page, strict=True):
+            texts = [text.split() for text in old.get("replaces", [])]
+            if isinstance(new.get("value"), str) and new["value"].split() in texts:
+                new.update(value=None, replaces=old["replaces"])
 
 
 def _planned(plan: list[dict[str, Any]], action: dict[str, Any]) -> list[dict[str, Any]]:

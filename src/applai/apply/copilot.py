@@ -43,7 +43,7 @@ from applai.agents import AgentRunner, AlreadyRunning
 from applai.apply.by_hand import BY_HAND
 from applai.chrome.send_lock import LOCK_FAILED, TAB_LEFT, assign_tab
 from applai.database import hold_write_lock
-from applai.form.fill_queue import FORM_FILLER, SAVED, page_keys
+from applai.form.fill_queue import FORM_FILLER, SAVED
 from applai.models import (
     TAKEN_OVER,
     Application,
@@ -244,8 +244,7 @@ def _give_tab(session: Session, application: Application, tab_id: int) -> None:
     if application.state in UNFILLED and application.code_read:
         # A form in several pages opens on its first, and code fills the last: the form_filler's.
         first = last_page(application.form_fields) in (None, 1)
-        keys = page_keys(application.fields_to_fill) if application.copilot_saved else {}
-        marks = {SAVED + key: "typed" for key in keys.values()}
+        marks = {SAVED: "typed"} if application.copilot_saved else {}
         application.code_fill_reports = marks if first else None
     assign_tab(application, tab_id)
 

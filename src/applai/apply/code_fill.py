@@ -466,18 +466,21 @@ def _code_actions(
 ) -> list[FillAction]:
     """What code fills in a form it read, at their index in its fields to fill: the known actions
     until it is planned, then the plan's (a block it added too), an attach with its file's URL;
-    in a tab given since, a text saved from an earlier one over the drafted one (with_saved)."""
+    in a tab given since, a text saved from an earlier one over the drafted one (with_saved),
+    unless the answer was adjusted there."""
     plan = app.fill_plan
     if plan is None:
         known = known_actions(session, app, profile, data_dir)
         plan = [action.model_dump(exclude_none=True) for action in known]
     saved, _ = with_saved(app.fields_to_fill, plan, app.copilot_saved)
     keys, reported = page_keys(app.fields_to_fill), app.code_fill_reports or {}
+    adjusted = {i for i, key in keys.items() if SAVED + key in reported}
     actions = [
-        dict(new if SAVED + keys.get(new["field"], "") in reported else drafted)
+        dict(new if SAVED in reported and new["field"] not in adjusted else drafted)
         for drafted, new in zip(plan, saved, strict=True)
     ]
     for action in actions:
+        action.pop("replaces", None)  # applAI's own (applai.apply.code_refill)
         if action["kind"] == "attach":  # as applai.apply.copilot_status serves it
             action["value"] = f"/api/applications/{app.id}/files/{action['value']}"
     return [FillAction.model_validate(action) for action in actions]
