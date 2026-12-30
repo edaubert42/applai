@@ -143,7 +143,8 @@ class Round:
 
     def runs(self) -> list[tuple[str, str]]:
         steps = self.client.get(f"{self.of_app}/trace").json()["steps"]
-        return [(step["agent"], step["outcome"]) for step in steps if step["kind"] == "run"][1:]
+        ran = [(step["agent"], step["outcome"]) for step in steps if step["kind"] == "run"]
+        return [run for run in ran if run[0] != "prep_sheet"]
 
 
 def _add_round(client: TestClient, app_id: int, **values: Any) -> Round:
