@@ -32,9 +32,10 @@ from questions import BOT, comments
 from applai.texts.pdf.printing import run_in_chromium
 
 Run = Callable[..., subprocess.CompletedProcess[str]]
+_ROUND_SCREENS = ("rounds", "debrief", "training")
 SCREENS = (
     "review", "applications", "validation", "correct", "trace", "settings", "insights", "sent",
-    "generate", *panel_screen.SCREENS,
+    "generate", *_ROUND_SCREENS, *panel_screen.SCREENS,
 )  # fmt: skip
 DEFAULT_SCREEN, BRANCH, MARKER = "applications", "screenshots", "<!-- applai-screenshots -->"
 # The screen of a changed file (its path's end), in the order that settles a PR changing several.
@@ -42,7 +43,11 @@ _FILE_SCREENS = (
     ("SettingsScreen.tsx", "settings"), ("InsightsScreen.tsx", "insights"),
     ("TraceScreen.tsx", "trace"), ("ReviewScreen.tsx", "review"),
     ("CorrectScreen.tsx", "correct"), ("CvBlock.tsx", "correct"),
-    ("FinalValidationScreen.tsx", "validation"), ("SentPanel.tsx", "sent"),
+    ("FinalValidationScreen.tsx", "validation"),
+    ("Rounds.tsx", "rounds"), ("RoundForm.tsx", "rounds"), ("PrepSheet.tsx", "rounds"),
+    ("RoundButton.tsx", "rounds"), ("Debrief.tsx", "debrief"),
+    ("Training.tsx", "training"), ("TrainingAttempt.tsx", "training"),
+    ("SentPanel.tsx", "sent"), ("SentParts.tsx", "sent"),
     ("GenerateScreen.tsx", "generate"),
     ("extension/panel/cv.js", "panel-cv"), ("extension/panel/infos.js", "panel-infos"),
     ("extension/panel/answers.js", "panel-answer"), ("extension/panel*", "panel"),
@@ -73,12 +78,33 @@ def _check_png(data: bytes) -> None:
         raise ScreenshotError("empty or invalid PNG")
 
 
+def _open_round_screen(page: Page, screen: str) -> None:
+    """From the board, the panel of the application with an interview round, then the screen."""
+    page.get_by_role("button", name=LABELS["in_process_toggle"]).click()
+    row = page.get_by_role("listitem").filter(has_text=LABELS["round_position"])
+    row.get_by_role("button", name=LABELS["see_sent"]).first.click()
+    panel = page.get_by_role("tabpanel")
+    if screen == "rounds":
+        panel.get_by_role("heading", name=LABELS["prep_sheet_checks"]).wait_for()
+        panel.get_by_role("button", name=LABELS["add_round"]).click()
+        panel.get_by_role("heading", name=LABELS["add_round"]).wait_for()
+    elif screen == "debrief":
+        panel.get_by_role("button", name=LABELS["round_done"]).click()  # changes the demo
+        # said once the board, loaded again, shows the round done
+        panel.get_by_role("heading", name=LABELS["debrief_changes"]).wait_for()
+    else:
+        panel.get_by_role("button", name=LABELS["training"]).click()
+        # it opens on a question not tried: a tried one also shows its attempt and feedback
+        panel.locator("button:has([data-done=true])").first.click()
+        panel.get_by_role("heading", name=LABELS["feedback_works"]).wait_for()
+
+
 def _open_screen(page: Page, base: str, screen: str) -> None:
     errors: list[object] = []
     page.on("pageerror", lambda err: errors.append(err))
     page.goto(base, wait_until="domcontentloaded")
     page.get_by_role("navigation").wait_for()
-    if screen in ("applications", "correct", "validation", "sent", "trace"):
+    if screen in ("applications", "correct", "validation", "sent", "trace", *_ROUND_SCREENS):
         page.get_by_role("button", name=LABELS["applications_tab"]).click()
         board = page.get_by_role("button", name=LABELS["to_finalize"])
         back = page.get_by_role("button", name=LABELS["back"])
@@ -96,6 +122,8 @@ def _open_screen(page: Page, base: str, screen: str) -> None:
         page.get_by_role("button", name=LABELS["sent_toggle"]).click()
         page.get_by_role("button", name=LABELS["see_sent"]).first.click()
         page.get_by_role("tablist", name=LABELS["sent_tabs"]).wait_for()
+    elif screen in _ROUND_SCREENS:
+        _open_round_screen(page, screen)
     elif screen == "review":
         # main still names the tab « À revoir » when the before shot is taken
         page.get_by_role("button", name=LABELS["review_tab"]).click()

@@ -20,7 +20,15 @@
     "settings_tab": "Réglages",
     "appearance": "Apparence",
     "generate_tab": "Générer",
-    "generate_cv": "Générer un CV"
+    "generate_cv": "Générer un CV",
+    "in_process_toggle": "^En process",
+    "round_position": "Étape .+ sur ",
+    "prep_sheet_checks": "Ce que cette étape vérifie",
+    "add_round": "^Ajouter une étape$",
+    "round_done": "^Fait$",
+    "debrief_changes": "Ce que ça change pour la suite",
+    "training": "^Entraînement$",
+    "feedback_works": "Ce qui marche"
   },
   "demo_gif": {
     "offers_tab": "^Offres$",
