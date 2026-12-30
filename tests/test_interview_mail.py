@@ -153,7 +153,6 @@ def test_an_invitation_after_the_candidates_own_click_keeps_the_clicks_date(
             "Brindille : je vous propose un premier échange, quels sont vos créneaux ?",
             "« je vous propose un premier échange, quels sont vos créneaux ? »",
         ),
-        ("Brindille : l'entretien de jeudi est annulé.", "a cancelled interview"),
     ],
 )
 def test_a_near_miss_answered_other_records_nothing_and_the_prompt_names_it(

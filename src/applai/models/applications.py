@@ -1,6 +1,6 @@
 """The tables of an application: its form, texts, corrections and supervision."""
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
 from sqlalchemy import JSON, ForeignKey, UniqueConstraint
@@ -178,9 +178,9 @@ class Application(Base):
 
 class InterviewRound(Base):
     """One meeting or exercise of the hiring process of a sent application, as the candidate wrote
-    it (applai.rounds): a fact, never a stage. position orders an application's rounds, with holes
-    once one is deleted. No id is given twice, so a page still showing a deleted round never changes
-    a later one."""
+    it (applai.rounds) or a mail gave it (applai.watch.match.meeting): a fact, never a stage.
+    position orders an application's rounds, with holes once one is deleted. No id is given twice,
+    so a page still showing a deleted round never changes a later one."""
 
     __tablename__ = "interview_rounds"
     __table_args__ = (
@@ -197,7 +197,16 @@ class InterviewRound(Base):
     ends_at: Mapped[datetime | None]  # alone, an exercise's deadline
     person: Mapped[str | None]
     link: Mapped[str | None]
-    status: Mapped[str]  # planned until the candidate says done or cancelled
+    status: Mapped[str]  # planned until the candidate says done or cancelled, or a mail cancels it
+    # The names of the values above a mail wrote, which a later one may replace: the candidate typed
+    # every other value.
+    from_mail: Mapped[list[str]] = mapped_column(JSON, server_default="[]")
+    # The day a mail gave with no time, in the candidate's time zone; none once starts_at is known.
+    starts_on: Mapped[date | None]
+    # The day it was on before it last moved, and its time then when known: a later mail about that
+    # move moves no other round.
+    was_on: Mapped[date | None]
+    was_at: Mapped[datetime | None]
 
 
 class CvChange(Base):

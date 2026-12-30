@@ -21,7 +21,7 @@ from reply_mails import (
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
-from applai.agents import AgentResult, FakeBackend, Usage
+from applai.agents import FakeBackend
 from applai.models import Application, Offer
 from applai.watch.page.logos import LOGOS_DIR
 
@@ -46,8 +46,8 @@ def _read_again(
     microsoft.mails.append(
         Mail("reply-2", "talents@example.org", RECEIVED + timedelta(minutes=15), REFUSAL)
     )
-    output = {"kind": "refusal", "applications": [app_id], "sure": False, "quote": quote}
-    answer = AgentResult(output=output, usage=Usage(model="claude-haiku-5-5"))
+    answer = agent_answer("refusal", [app_id], sure=False)
+    answer = answer.model_copy(update={"output": answer.output | {"quote": quote}})
     assert read_the_replies(engine, tmp_path, microsoft, FakeBackend([answer])) == []
 
 
