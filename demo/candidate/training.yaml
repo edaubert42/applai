@@ -1,0 +1,35 @@
+# The interview round of the demo, on a sent application of history.yaml, and Jeanne Dupont's
+# training on it (applai.demo.demo_training). Every person and company here is invented.
+
+company: Thym Livraison
+description: >-
+  Thym Livraison organise les tournées de 800 livreurs dans 14 villes. Au sein d'une équipe data de
+  quatre personnes à Lyon, vous modélisez les données de livraison, fiabilisez les prévisions de
+  délai et préparez les tableaux de bord des responsables d'entrepôt. Vous travaillez en SQL et
+  Python. Une expérience du suivi des livraisons en temps réel avec Kafka est attendue. Au moins
+  deux ans d'expérience. CDI.
+kind: technical
+person: Alex Perrin
+# The questions the candidate added after the prep sheet's, with their attempts, oldest first.
+# suggested: what a visitor finds typed; its feedback is recorded too.
+questions:
+  - text: Comment vérifiez-vous qu'une prévision est fiable ?
+    attempts:
+      - >-
+        Chez Brindille Logistique j'ai construit une prévision des délais de livraison. Elle a servi
+        à tous les entrepôts d'Europe et j'en suis fière.
+      - >-
+        Chez Brindille Logistique, j'ai construit la prévision des délais de livraison. 120
+        entrepôts l'utilisent, donc une erreur se voyait tout de suite dans leur planning.
+    mark: ready
+  - text: Racontez un traitement que vous avez rendu plus rapide.
+    attempts:
+      - >-
+        At Ventolune Énergie the nightly pipeline took six hours. I rebuilt it with incremental
+        loads and now it runs in forty minutes.
+    mark: to_work_on
+  - text: Pourquoi quitter l'énergie pour la livraison ?
+    suggested: >-
+      J'ai commencé dans la logistique, chez Brindille Logistique, et c'est là que mon travail se
+      voyait le plus vite. Je dirige aujourd'hui une équipe de dix personnes et je veux revenir à la
+      livraison.

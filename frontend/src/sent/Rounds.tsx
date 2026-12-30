@@ -8,6 +8,7 @@ import { button } from "../shared/lib/styles";
 import PrepSheet from "./PrepSheet";
 import RoundButton, { orGone } from "./RoundButton";
 import RoundForm from "./RoundForm";
+import Training from "./Training";
 
 const PILLS = {
   "rounds.status.done": "border-plus-border bg-plus-bg text-plus",
@@ -33,13 +34,19 @@ export default function Rounds({ row, onChanged }: { row: Row; onChanged: () => 
   const open = row.state === "sent";
   const [editing, setEditing] = useState<Round | "new" | null>(null);
   const [deleting, setDeleting] = useState<number | null>(null);
+  const [training, setTraining] = useState<number | null>(null); // the round trained on, in place of the list
+  const [typed, setTyped] = useState<Record<number, string>>({}); // by question: kept when the training closes
+  const trained = row.rounds.find((round) => round.id === training);
   const opener = useRef<HTMLElement | null>(null); // the button to give the focus back to
   const edit = (what: Round | "new", from: HTMLElement) => {
     opener.current = from;
     setEditing(what);
   };
   const close = () => {
-    flushSync(() => setEditing(null)); // the button is enabled again before it takes the focus
+    flushSync(() => { // the button is enabled, or shown, again before it takes the focus
+      setEditing(null);
+      setTraining(null);
+    });
     opener.current?.focus();
   };
   const status = (round: Round) => {
@@ -49,7 +56,9 @@ export default function Rounds({ row, onChanged }: { row: Row; onChanged: () => 
   };
 
   return (
-    <div className="space-y-5">
+    <>
+    {trained && <Training key={trained.id} id={id} round={trained} typed={typed} setTyped={setTyped} onBack={close} onChanged={onChanged} />}
+    <div hidden={trained !== undefined} className="space-y-5">
       {row.rounds.length === 0 && <p className="text-muted">{t("rounds.none")}</p>}
       <ol className="space-y-5">
         {row.rounds.map((round, at) => {
@@ -79,6 +88,11 @@ export default function Rounds({ row, onChanged }: { row: Row; onChanged: () => 
                 <button type="button" disabled={editing !== null} onClick={(event) => edit(round, event.currentTarget)} className={button}>
                   {t("rounds.change")}
                 </button>
+                {round.status !== "cancelled" && (
+                  <button type="button" disabled={editing !== null} onClick={(event) => { opener.current = event.currentTarget; setTraining(round.id); }} className={button}>
+                    {t("training.title")}
+                  </button>
+                )}
                 {deleting !== round.id && (
                   <button type="button" onClick={() => setDeleting(round.id)} className={button}>{t("rounds.delete")}</button>
                 )}
@@ -102,5 +116,6 @@ export default function Rounds({ row, onChanged }: { row: Row; onChanged: () => 
       )}
       {editing && <RoundForm id={id} round={editing === "new" ? null : editing} refused={!open} onClose={close} onChanged={onChanged} />}
     </div>
+    </>
   );
 }

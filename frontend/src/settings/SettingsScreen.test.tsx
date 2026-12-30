@@ -206,7 +206,7 @@ describe("the Settings page", () => {
   });
 
   it.each(["fr", "en"] as const)("names every agent of the pipeline in %s", async (language) => {
-    const ids = ["triage", "form_capture", "company_reader", "drafting", "cv_tailoring", "filling", "review", "prep_sheet"] as const;
+    const ids = ["triage", "form_capture", "company_reader", "drafting", "cv_tailoring", "filling", "review", "prep_sheet", "training_feedback", "training_translation"] as const;
     const { words } = await openPage(language, servicesRoutes({ ...services, agents: ids.map((id) => aService({ id })) }), "agents");
 
     const rows = within(screen.getByRole("region", { name: words["settings.category.agents"] })).getAllByRole("listitem");

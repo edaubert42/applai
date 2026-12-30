@@ -1136,6 +1136,114 @@
       "output_tokens": 475
     }
   },
+  "prep_sheet:f9cdfe33ec20a5111b7a2341dc1cec75728e32f2ebdbc7760210c4cf1cfa5373": {
+    "output": {
+      "checks": "Cet entretien technique vérifie la façon de résoudre un problème concret du poste, comme modéliser des données de livraison ou fiabiliser une prévision de délai. Il porte aussi sur les choix faits dans des réalisations passées et sur les outils cités par l'offre : SQL, Python et Kafka.",
+      "questions": [
+        {
+          "facts": [
+            "F3"
+          ],
+          "question": "Comment construiriez-vous une prévision de délai de livraison, et quels choix avez-vous déjà faits sur un sujet de ce type ?"
+        },
+        {
+          "facts": [],
+          "question": "Nos livreurs envoient leur position et leurs statuts en continu : comment utiliseriez-vous Kafka pour suivre les livraisons en temps réel, et quelle est votre expérience de cet outil ?"
+        },
+        {
+          "facts": [
+            "F2"
+          ],
+          "question": "Un traitement de nuit prend plusieurs heures et retarde les tableaux de bord du matin : comment vous y prenez-vous pour le raccourcir ?"
+        },
+        {
+          "facts": [],
+          "question": "Quelles tables créeriez-vous pour représenter les tournées, les livreurs et les livraisons de 14 villes, et à quel niveau de détail ?"
+        },
+        {
+          "facts": [],
+          "question": "En SQL, comment calculeriez-vous le retard moyen par entrepôt et par semaine, sans compter deux fois une livraison reprogrammée ?"
+        },
+        {
+          "facts": [],
+          "question": "Nos prévisions de délai se dégradent dans une seule ville : quelles vérifications faites-vous, et dans quel ordre ?"
+        },
+        {
+          "facts": [],
+          "question": "Quels indicateurs mettriez-vous dans le tableau de bord d'un responsable d'entrepôt, et lesquels laisseriez-vous de côté ?"
+        },
+        {
+          "facts": [
+            "F3",
+            "F1"
+          ],
+          "question": "Votre candidature fait le lien entre la logistique et nos flux d'entrepôts : sur quelle réalisation précise vous appuyez-vous ?"
+        }
+      ],
+      "requirements": [
+        {
+          "requirement": "Suivi des livraisons en temps réel avec Kafka",
+          "to_confirm": []
+        },
+        {
+          "requirement": "SQL",
+          "to_confirm": []
+        },
+        {
+          "requirement": "Python",
+          "to_confirm": []
+        },
+        {
+          "requirement": "Prévisions de délai de livraison",
+          "sentences": [
+            {
+              "facts": [
+                "F3"
+              ],
+              "text": "Chez Brindille Logistique, j'ai construit la prévision des délais de livraison utilisée par 120 entrepôts."
+            }
+          ]
+        },
+        {
+          "requirement": "Modélisation des données de livraison",
+          "to_confirm": []
+        },
+        {
+          "requirement": "Tableaux de bord pour les responsables d'entrepôt",
+          "to_confirm": []
+        },
+        {
+          "requirement": "Au moins deux ans d'expérience",
+          "sentences": [
+            {
+              "facts": [
+                "F1"
+              ],
+              "text": "J'ai six ans d'expérience comme data engineer, chez Brindille Logistique puis chez Ventolune Énergie."
+            }
+          ]
+        },
+        {
+          "requirement": "CDI à Lyon",
+          "to_confirm": []
+        }
+      ],
+      "to_ask": [
+        "Comment mesurez-vous aujourd'hui la qualité des prévisions de délai, et où se trompent-elles le plus ?",
+        "Quelle part du suivi des livraisons passe déjà par Kafka, et quelle part reste à construire ?",
+        "Quels outils utilisez-vous pour stocker les données, organiser les transformations et publier les tableaux de bord ?",
+        "Comment le travail se répartit-il entre les quatre personnes de l'équipe data ?",
+        "Quel serait le premier sujet confié à la personne recrutée, et qu'en attendez-vous après trois mois ?"
+      ]
+    },
+    "usage": {
+      "cost_usd": 0.139328,
+      "duration_ms": 16876,
+      "input_tokens": 12387,
+      "model": "claude-opus-5-6",
+      "output_tokens": 2012
+    }
+  },
   "review:3d5c80729a5455d7cb537f19bdf8694b559d34b5099b83782357561824bd99ad": {
     "output": {
       "problems": [
@@ -1230,6 +1338,305 @@
       "input_tokens": 20089,
       "model": "claude-sonnet-5-6",
       "output_tokens": 682
+    }
+  },
+  "training_feedback:40efd6b2b68e9dc0c02679edb61c420bdf8e6a2b386b907333ccc25f179b958b": {
+    "output": {
+      "stronger": [],
+      "to_correct": [
+        {
+          "facts": [
+            "F3"
+          ],
+          "quotes": [
+            "tous les entrepôts d'Europe"
+          ]
+        },
+        {
+          "advice": "Répondez à la question : dites comment vous avez vérifié cette prévision.",
+          "why": "Votre réponse dit ce que vous avez construit, pas comment vous saviez que c'était fiable : expliquez, selon ce que vous avez réellement fait, à quoi vous compariez les délais prévus, quel écart vous acceptiez et ce que vous suiviez ensuite."
+        },
+        {
+          "advice": "Remplacez la fierté par un choix technique que vous avez fait.",
+          "why": "Un entretien technique porte sur votre raisonnement : un cas où la prévision se trompait, et ce que vous avez décidé alors, en dit plus que votre sentiment sur le projet."
+        }
+      ],
+      "works": "Vous partez d'un exemple réel et proche du poste : la prévision des délais de livraison que vous avez construite chez Brindille Logistique."
+    },
+    "usage": {
+      "cost_usd": 0.115796,
+      "duration_ms": 9946,
+      "input_tokens": 12188,
+      "model": "claude-opus-5-6",
+      "output_tokens": 915
+    }
+  },
+  "training_feedback:86844b2226f1115f48b4cc8e8b90850ab6907a7f867fd8b6237c3abc27ed7193": {
+    "output": {
+      "stronger": [
+        {
+          "facts": [
+            "F2"
+          ],
+          "text": "At Ventolune Énergie, the nightly pipeline took six hours, and I brought it down to forty minutes."
+        },
+        {
+          "facts": [
+            "F2"
+          ],
+          "text": "I did it with incremental loads: each run processes the new or changed data instead of loading everything again."
+        },
+        {
+          "facts": [
+            "F1",
+            "F3"
+          ],
+          "text": "Before that, at Brindille Logistique, I built the delivery-time forecast used by 120 warehouses, so I have already worked on a subject close to yours."
+        }
+      ],
+      "to_correct": [
+        {
+          "advice": "Explain why you chose incremental loads.",
+          "why": "A technical interviewer wants your reasoning: say what made the pipeline slow, how you found it, and which other options you ruled out."
+        },
+        {
+          "advice": "Say how you kept the data correct.",
+          "why": "Incremental loads raise questions about late or corrected records, so describe how you actually handled them and how you checked the results."
+        },
+        {
+          "advice": "End with a link to this job.",
+          "why": "The role covers delivery data and delay forecasts, and your delivery-time forecast at Brindille Logistique is close to that."
+        }
+      ],
+      "works": "You answer the question directly with one real case, a clear before and after (six hours to forty minutes), and the technique that made the difference."
+    },
+    "usage": {
+      "cost_usd": 0.103607,
+      "duration_ms": 9997,
+      "input_tokens": 12180,
+      "model": "claude-opus-5-6",
+      "output_tokens": 900
+    }
+  },
+  "training_feedback:88370b38f9b02562f0a49c2dc45c1389e1efebdbd477f5c72515e10630c2004f": {
+    "output": {
+      "stronger": [
+        {
+          "facts": [
+            "F1"
+          ],
+          "text": "J'ai commencé dans la logistique, chez Brindille Logistique, et c'est là que mon travail se voyait le plus vite."
+        },
+        {
+          "facts": [
+            "F3"
+          ],
+          "text": "J'y ai construit la prévision de délai de livraison utilisée par 120 entrepôts."
+        },
+        {
+          "facts": [
+            "F1",
+            "F2"
+          ],
+          "text": "Ensuite, chez Ventolune Énergie, j'ai ramené le pipeline de nuit de 6 heures à 40 minutes grâce à des chargements incrémentaux."
+        },
+        {
+          "facts": [
+            "F2",
+            "F3"
+          ],
+          "text": "Je veux maintenant revenir à la livraison avec ces deux expériences, pour travailler sur la fiabilité de vos prévisions de délai."
+        }
+      ],
+      "to_correct": [
+        {
+          "facts": [
+            "F1"
+          ],
+          "quotes": [
+            "Je dirige aujourd'hui une équipe de dix personnes"
+          ]
+        },
+        {
+          "advice": "Prouvez votre lien avec la livraison par une réalisation.",
+          "why": "La prévision de délai de livraison que vous avez construite pour 120 entrepôts touche directement à une mission de l'offre, et un entretien technique attend ce type d'exemple."
+        },
+        {
+          "advice": "Dites ce que vous apportez de votre passage dans l'énergie.",
+          "why": "Le pipeline de nuit ramené de 6 heures à 40 minutes montre que vous revenez à la livraison avec une expérience technique en plus."
+        }
+      ],
+      "works": "Vous répondez directement à la question : vous partez de votre début chez Brindille Logistique et vous donnez une raison personnelle de revenir à la livraison, sans critiquer l'énergie."
+    },
+    "usage": {
+      "cost_usd": 0.109587,
+      "duration_ms": 11379,
+      "input_tokens": 12210,
+      "model": "claude-opus-5-6",
+      "output_tokens": 1187
+    }
+  },
+  "training_feedback:acf961898b66ab932cc503bd2edf3522c7c071552988cb114758f06a80ab62e0": {
+    "output": {
+      "stronger": [],
+      "to_correct": [
+        {
+          "facts": [
+            "F3"
+          ],
+          "quotes": [
+            "une erreur se voyait tout de suite dans leur planning"
+          ]
+        },
+        {
+          "advice": "Répondez à la question : dites comment vous vérifiez la prévision.",
+          "why": "Votre réponse dit qui utilise la prévision, pas comment vous la contrôlez : expliquez, étape par étape, ce que vous avez réellement fait, par exemple si vous avez comparé les délais prévus aux délais constatés."
+        },
+        {
+          "advice": "Donnez le critère qui vous fait dire qu'une prévision est fiable.",
+          "why": "Un entretien technique porte sur vos choix : nommez la mesure d'erreur que vous suiviez, le seuil accepté et ce que vous faisiez quand il était dépassé, seulement si vous pouvez le détailler."
+        }
+      ],
+      "works": "Vous partez d'un exemple réel et proche du poste : la prévision des délais de livraison que vous avez construite chez Brindille Logistique, avec son nombre d'entrepôts utilisateurs."
+    },
+    "usage": {
+      "cost_usd": 0.106931,
+      "duration_ms": 11026,
+      "input_tokens": 12198,
+      "model": "claude-opus-5-6",
+      "output_tokens": 1059
+    }
+  },
+  "training_translation:0106fc04203b83c8087a454af4a7eb89e234505dc60ed8f0427c1df8c7895cd1": {
+    "output": {
+      "question": "In SQL, how would you calculate the average delay per warehouse and per week, without counting a rescheduled delivery twice?"
+    },
+    "usage": {
+      "cost_usd": 0.002098,
+      "duration_ms": 3998,
+      "input_tokens": 10638,
+      "model": "claude-haiku-5-5",
+      "output_tokens": 166
+    }
+  },
+  "training_translation:0f3266fbcfa597fb990e85852b99b503e928f1011394a58abc3fce8c5612278e": {
+    "output": {
+      "question": "What tables would you create to represent the delivery routes, the drivers and the deliveries for 14 cities, and how much detail would you go into?"
+    },
+    "usage": {
+      "cost_usd": 0.002145,
+      "duration_ms": 3215,
+      "input_tokens": 10637,
+      "model": "claude-haiku-5-5",
+      "output_tokens": 261
+    }
+  },
+  "training_translation:15a6e1df39f9d2192cad369fa3efff6a0a51938c3d09e6ead167f2aa72d4030c": {
+    "output": {
+      "question": "Our delivery forecasts are getting worse in just one city: what checks do you run, and in what order?"
+    },
+    "usage": {
+      "cost_usd": 0.002054,
+      "duration_ms": 3233,
+      "input_tokens": 10628,
+      "model": "claude-haiku-5-5",
+      "output_tokens": 81
+    }
+  },
+  "training_translation:2c6a6831f5418b38f60b6ad8bab65580c05af111706888a10f61064d6215d26a": {
+    "output": {
+      "question": "Why are you leaving the energy sector for delivery?"
+    },
+    "usage": {
+      "cost_usd": 0.002184,
+      "duration_ms": 4185,
+      "input_tokens": 10602,
+      "model": "claude-haiku-5-5",
+      "output_tokens": 352
+    }
+  },
+  "training_translation:31e8c069fd46b5b74e69467e9bffac7ee2583eb86421de92d67a11b22d7628b1": {
+    "output": {
+      "question": "A nightly batch job takes several hours and delays the morning dashboards: how would you go about shortening it?"
+    },
+    "usage": {
+      "cost_usd": 0.002131,
+      "duration_ms": 2755,
+      "input_tokens": 10635,
+      "model": "claude-haiku-5-5",
+      "output_tokens": 232
+    }
+  },
+  "training_translation:986dd73cf1e19f576e5b923ce547b6a24c61e5c24a8703ba20709787178df76d": {
+    "output": {
+      "question": "Tell me about a process you made faster."
+    },
+    "usage": {
+      "cost_usd": 0.002083,
+      "duration_ms": 3254,
+      "input_tokens": 10602,
+      "model": "claude-haiku-5-5",
+      "output_tokens": 150
+    }
+  },
+  "training_translation:a1da24ed9d4d7d07e88c069db398123dd949b9a8645a42214f362921710e9ae4": {
+    "output": {
+      "question": "How would you build a delivery-time forecast, and what choices have you already made on a subject like this?"
+    },
+    "usage": {
+      "cost_usd": 0.002233,
+      "duration_ms": 2822,
+      "input_tokens": 10635,
+      "model": "claude-haiku-5-5",
+      "output_tokens": 213
+    }
+  },
+  "training_translation:a898fbfca40dc78f98990c6cd55f50ae36d98cdc57c0217fe4c8be373d104a0f": {
+    "output": {
+      "question": "Your application links logistics and our warehouse flows: which specific project do you rely on for that?"
+    },
+    "usage": {
+      "cost_usd": 0.002053,
+      "duration_ms": 3076,
+      "input_tokens": 10632,
+      "model": "claude-haiku-5-5",
+      "output_tokens": 78
+    }
+  },
+  "training_translation:a8d689a21f174300efa94ce2733e105e992f9ffebf85ef3262496641974dcf3c": {
+    "output": {
+      "question": "Our delivery drivers continuously send their position and their statuses: how would you use Kafka to track deliveries in real time, and what is your experience with this tool?"
+    },
+    "usage": {
+      "cost_usd": 0.002172,
+      "duration_ms": 3986,
+      "input_tokens": 10655,
+      "model": "claude-haiku-5-5",
+      "output_tokens": 306
+    }
+  },
+  "training_translation:cf19681a50fef00f36b1cc484aa3b8155a804974c7a282877b298167f5db178d": {
+    "output": {
+      "question": "How do you verify that a forecast is reliable?"
+    },
+    "usage": {
+      "cost_usd": 0.002108,
+      "duration_ms": 3346,
+      "input_tokens": 10604,
+      "model": "claude-haiku-5-5",
+      "output_tokens": 200
+    }
+  },
+  "training_translation:fc15f216a60922df58f13a3ba58150955ef39ffb82a8fcbd8b42b5a5daf69103": {
+    "output": {
+      "question": "Which indicators would you put on a warehouse manager's dashboard, and which would you leave out?"
+    },
+    "usage": {
+      "cost_usd": 0.002153,
+      "duration_ms": 5156,
+      "input_tokens": 10638,
+      "model": "claude-haiku-5-5",
+      "output_tokens": 276
     }
   },
   "triage:04043a62096492aa0684b1868268a28e45ef66f59eb996b69f0789f1b9c3c647": {

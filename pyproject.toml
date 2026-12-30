@@ -136,7 +136,7 @@ layers = [
     "applai.app : applai.api : applai.cli : applai.demo",
     "applai.applications : applai.costs",
     "applai.control : applai.bench",
-    "applai.pipeline",
+    "applai.pipeline : applai.training",
     "applai.apply",
     "applai.form",
     "applai.texts",

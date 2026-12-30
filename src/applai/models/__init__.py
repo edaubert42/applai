@@ -6,7 +6,7 @@ only way to change one, along its transition table: a state assigned on an objec
 by an UPDATE that move() did not mark with MOVE_OPTION, is refused (models.guards). Times are
 UTC, stored without a time zone, which SQLite cannot keep.
 
-One module per group of tables: offers, applications, watch and runs, over base.
+One module per group of tables: offers, applications, training, watch and runs, over base.
 """
 
 from applai.models.applications import (
@@ -31,6 +31,7 @@ from applai.models.base import LOCAL_USER_ID, Base
 from applai.models.guards import MOVE_OPTION
 from applai.models.offers import Label, Offer, OfferOrigin, OfferState, Triage
 from applai.models.runs import AgentRun, StateChange
+from applai.models.training import TrainingAttempt, TrainingQuestion
 from applai.models.watch import (
     AlertStop,
     AtsSearch,
@@ -73,6 +74,8 @@ __all__ = [
     "StateChange",
     "StreetAnswer",
     "Supervision",
+    "TrainingAttempt",
+    "TrainingQuestion",
     "Triage",
     "WritingRule",
     "forget_fill",

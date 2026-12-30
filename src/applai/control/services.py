@@ -30,6 +30,7 @@ from applai.texts.form_reader import AGENT as FORM_READER
 from applai.texts.form_reader import CHROME_NOT_CONNECTED, KEPT, TAB_UNUSABLE
 from applai.texts.prep_sheet import SHEET_REFUSED
 from applai.trace import INTERRUPTED, OK, RUNNING
+from applai.training.agent import FEEDBACK_REFUSED
 from applai.watch.account.linkedin_stop import WARNINGS, current_stop
 from applai.watch.alerts import SOURCES
 from applai.watch.details import api_failed, offer_removed, on_linkedin, read_by_extension
@@ -59,6 +60,7 @@ Hint = Literal[
     "claude_login",
     "invalid_citation",
     "prep_sheet_refused",
+    "training_feedback_refused",
     "reconnect_chrome",
     "mail_login",
     "scan_errors",
@@ -252,6 +254,7 @@ _AGENT_HINT: Hint = "claude_login"
 _AGENT_HINTS: dict[str, Hint] = {
     INVALID_CITATION: "invalid_citation",
     SHEET_REFUSED: "prep_sheet_refused",
+    FEEDBACK_REFUSED: "training_feedback_refused",
     CHROME_NOT_CONNECTED: "reconnect_chrome",
 }
 _NOT_ENDED = (RUNNING, INTERRUPTED, FailureKind.STOPPED)

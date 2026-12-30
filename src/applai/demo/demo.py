@@ -9,7 +9,8 @@ as the candidate would, its form is the demo's own (applai.demo.demo_fill), and 
 (Drafting, the judge, CV tailoring). The others are only triaged. The candidate then acts on
 the drafted ones (run_demo): the fill of the checked ones is replayed (applai.demo.demo_fill) and
 reviewed, and the first goes on to sent as the candidate's labels. Nothing reaches a form.
-Each offer's company but UNRATED has a Glassdoor rating, as a scan would have read it.
+Each offer's company but UNRATED has a Glassdoor rating, as a scan would have read it. A sent
+application of the history has an interview round, trained on (applai.demo.demo_training).
 
 applai demo serves the demo (demo_app): each start builds the board again in a new
 database, so whatever a visitor changed is gone at the next one.
@@ -17,7 +18,8 @@ database, so whatever a visitor changed is gone at the next one.
 applai demo record runs it with the real agents through a Recorder and writes every run to
 demo/candidate/recordings.json: the runs the file holds are answered from it, so only the
 missing ones call Claude, and the file keeps the others. It also plans the fill of every
-drafted application, its answers checked as drafted, and replays the fills demo/fills holds.
+drafted application, its answers checked as drafted, and replays the fills demo/fills holds, and
+runs what a visitor may ask for in the training (demo_training.record_visit).
 """
 
 import shutil
@@ -37,7 +39,7 @@ from applai.backends.replay import ReplayBackend, read_recordings, recording_key
 from applai.bench.drafting import OfferCase, load_cases
 from applai.bench.triage import DEMO_DIR, BenchError
 from applai.database import open_database
-from applai.demo import demo_fill, demo_history
+from applai.demo import demo_fill, demo_history, demo_training
 from applai.form.fill_files import CV_PDF, LETTER_PDF, Slot
 from applai.form.filling import FillingError, write_cv
 from applai.form.sent import SentError, keep, read_files, record_checked
@@ -113,6 +115,7 @@ def run_demo(runner: AgentRunner, database: Engine, data_dir: Path) -> list[str]
     failures += _send_first(database, data_dir, checked)
     _seed_scan(database)
     _seed_ratings(database)
+    failures += demo_training.seed_training(runner, database, data_dir)
     return failures + _stuck(database, checked)
 
 
@@ -348,6 +351,8 @@ def record(backend: Backend, path: Path) -> tuple[Recorder, list[str]]:
                 failures, checked = _build(runner, database)
                 failures += _replay_fills(runner, database, data_dir, checked)
                 failures += _send_first(database, data_dir, checked)
+                failures += demo_training.seed_training(runner, database, data_dir)
+                failures += demo_training.record_visit(runner, database, data_dir)
             finally:
                 database.dispose()
     finally:

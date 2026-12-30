@@ -11,6 +11,7 @@ from applai.texts.draft.checks import ANSWER_TOO_LONG, INVALID_CITATION, LETTER_
 from applai.texts.prep_sheet import NO_DESCRIPTION as SHEET_NO_DESCRIPTION
 from applai.texts.prep_sheet import SHEET_REFUSED
 from applai.trace import INTERRUPTED, UNEXPECTED
+from applai.training.agent import FEEDBACK_REFUSED
 
 LOCALES = Path(__file__).parents[1] / "frontend" / "src" / "locales"
 # Recorded by earlier versions, still in the candidate's database.
@@ -33,6 +34,7 @@ def _codes() -> set[str]:
         NO_DESCRIPTION,
         SHEET_NO_DESCRIPTION,
         SHEET_REFUSED,
+        FEEDBACK_REFUSED,
         INTERRUPTED,
         UNEXPECTED,
         *PAST,

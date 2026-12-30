@@ -260,9 +260,10 @@ def test_the_board_has_a_sent_application_with_every_stage_in_its_trace(
         board = client.get("/api/applications").json()
         # Keep the newest row per state (the demo's own, sorted above the backdated history).
         traces: dict[str, Any] = {}
-        for group in board.values():
+        for name, group in board.items():
+            # The trained-on application is from the history: it ran none of these stages.
             for row in group:
-                if row["state"] not in traces:
+                if name != "interviews" and row["state"] not in traces:
                     traces[row["state"]] = client.get(f"/api/applications/{row['id']}/trace").json()
         return {"board": board, "traces": traces}
 
@@ -272,6 +273,7 @@ def test_the_board_has_a_sent_application_with_every_stage_in_its_trace(
     # A reviewed application waits for the candidate's final validation.
     assert sorted(row["state"] for row in board["waiting"]) == ["drafted", "reviewed", "reviewed"]
     assert board["in_progress"] == []
+    assert [row["state"] for row in board["interviews"]] == ["sent"]  # trained on
     assert {row["state"] for row in board["sent"]} == {"sent"} and len(board["sent"]) > 1
     assert {row["state"] for row in board["dropped"]} == {"dropped"} and len(board["dropped"]) > 1
     drafted = ["triage", "drafting", "drafting_judge", "cv_tailoring"]
@@ -321,7 +323,7 @@ def test_the_demo_costs_are_those_recorded_with_its_replayed_runs(
             if any(s["kind"] == "run" and s["agent"] == "drafting" for s in t["steps"])
         ]
         return {"costs": client.get("/api/costs").json(), "drafted": drafted,
-                "sent": len(board["sent"])}  # fmt: skip
+                "sent": len(board["interviews"]) + len(board["sent"])}  # fmt: skip
 
     seen = _run_demo(monkeypatch, visit)
 
@@ -401,7 +403,8 @@ def test_sending_answers_403_in_demo_mode_and_the_application_does_not_move(
 ):
     def visit(client: TestClient) -> list[tuple[str, int, str]]:
         app: FastAPI = client.app  # pyright: ignore[reportAssignmentType]
-        sent_before = client.get("/api/applications").json()["sent"]
+        before = client.get("/api/applications").json()
+        sent_before = before["interviews"] + before["sent"]
         application_id = _validated(client)
         answers = [
             ("authorize-send", client.post(f"/api/applications/{application_id}/authorize-send")),
@@ -431,7 +434,8 @@ def test_sending_answers_403_in_demo_mode_and_the_application_does_not_move(
             assert set(sent) == {row["id"] for row in sent_before}
             assert len(sent) == len(sent_before)
             assert session.scalars(select(Label).where(Label.offer_id == offer["id"])).all() == []
-        assert client.get("/api/applications").json()["sent"] == sent_before
+        after = client.get("/api/applications").json()
+        assert after["interviews"] + after["sent"] == sent_before
         assert client.get("/api/review", params={"view": "screened_out"}).json()[0] == offer
         return [(name, a.status_code, a.json()["detail"]) for name, a in answers]
 

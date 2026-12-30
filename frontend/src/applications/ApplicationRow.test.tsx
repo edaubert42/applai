@@ -73,7 +73,7 @@ describe("who acts next on an application", () => {
     ["fr", fr],
     ["en", en],
   ] as const)("shows a spinning mark and the stage's name on a row an agent runs on, in %s", async (language, words) => {
-    const agents = ["form_capture", "company_reader", "drafting", "drafting_judge", "cv_tailoring", "filling", "review", "prep_sheet"] as const;
+    const agents = ["form_capture", "company_reader", "drafting", "drafting_judge", "cv_tailoring", "filling", "review", "prep_sheet", "training_feedback", "training_translation"] as const;
     const rows = agents.map((agent, i) => aRow({ id: i + 1, offer_id: i + 1, title: `Poste ${agent}`, state: "created", running: agent }));
     await openScreen(applicationsRoutes({ in_progress: rows }), language);
 
