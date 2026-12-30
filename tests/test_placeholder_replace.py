@@ -21,9 +21,7 @@ FUNCTION = (
     r"|\((?:[^()]|\([^()]*\))*\)\s*(?::[^=;\n]*)?=>)"
 )
 # The whole argument: `"a" + b` and a template with `${}` are not literals.
-LITERAL = (
-    r"""(?:"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\$]|\\.|\$(?!\{))*`)\s*,?\s*\)"""
-)
+LITERAL = r"""(?:"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\$]|\\.|\$(?!\{))*`)\s*,?\s*\)"""
 LEAK = re.compile(
     rf"\.replace(?:All)?\(\s*(?:{PLACEHOLDER})\s*,(?!\s*(?:{FUNCTION}|{LITERAL}))",
 )
