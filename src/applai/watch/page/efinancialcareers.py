@@ -67,7 +67,7 @@ class _Reader(HTMLParser):
             self._card = None
         elif tag in {"h3", "div"}:
             self._fields = []
-        elif tag == "span" and len(self._fields) > 1:
+        elif tag == "span" and "contract" in self._fields:
             self._fields.pop(0)
 
     def handle_data(self, data: str) -> None:

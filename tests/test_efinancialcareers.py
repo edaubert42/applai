@@ -69,7 +69,7 @@ RESULTS = (
         f"{FIRST}?utm_source=x",
         "Ingénieur IA &amp; agents (H/F)",
         "Banque Pivoine",
-        _spans("Lyon, France", "CDI"),
+        _spans("Lyon, France", "CDI", "Temps plein"),
     )
     + _card(
         SECOND.removeprefix(SITE),
