@@ -4,18 +4,27 @@ import json
 import shutil
 from collections import Counter
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import denylist
 import pii
 import pytest
 from conftest import build_once  # type: ignore[import-not-found]
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 from letters import padded
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
 from applai.agents import AgentError, AgentResult, AgentRunner, AgentSpec, FailureKind, Usage
-from applai.backends.replay import ReplayBackend, read_recordings, recording_key
+from applai.backends import replay
+from applai.backends.replay import (
+    ReplayBackend,
+    read_recordings,
+    recording_key,
+    write_recordings,
+)
 from applai.bench.triage import DEMO_DIR
 from applai.cli import main
 from applai.database import open_database
@@ -64,7 +73,29 @@ def _review(_: dict[str, Any]) -> dict[str, Any]:
     return {"problems": [problem]}
 
 
+def _sheet(_: dict[str, Any]) -> dict[str, Any]:
+    cited = {"facts": ["F3"]}
+    matched = {"requirement": "Prévisions", "sentences": [{"text": "Une prévision."} | cited]}
+    return {
+        "checks": "Votre méthode.",
+        "requirements": [matched],
+        "questions": [{"question": "Que mesurez-vous ?"} | cited],
+        "to_ask": ["Qui ?"],
+    }
+
+
+def _feedback(sent: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "works": f"Un exemple : {len(sent['answer'])} signes.",
+        "to_correct": [],
+        "stronger": [{"text": "Ma prévision sert 120 entrepôts.", "facts": ["F3"]}],
+    }
+
+
 OUTPUTS = {
+    "prep_sheet": _sheet,
+    "training_feedback": _feedback,
+    "training_translation": lambda sent: {"question": f"In English: {sent['question']}"},
     "triage": _card,
     "drafting": _draft,
     "drafting_judge": _judge,
@@ -151,6 +182,12 @@ def recordings(
     return path
 
 
+def _served(tmp_path: Path) -> tuple[FastAPI, list[str]]:
+    """The demo as applai demo serves it, on the recordings of the test."""
+    (tmp_path / "db").mkdir()
+    return demo.demo_app(tmp_path / "db", tmp_path / "bak")
+
+
 @pytest.fixture
 def empty_recordings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Empty recordings.json and no recorded fill."""
@@ -197,6 +234,71 @@ def test_a_recorded_demo_replays_whole_as_served_its_drafts_given_the_historys_e
     finally:
         engine.dispose()
     assert outcomes == {OK}
+
+
+def test_the_demo_replays_a_training_and_what_a_visitor_asks_of_it(
+    recordings: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    main(["demo", "record"], runner=AgentRunner(Models()))
+    monkeypatch.setattr(replay, "time", SimpleNamespace(sleep=lambda _: None))
+    app, failures = _served(tmp_path)
+
+    assert failures == []
+    with TestClient(app, base_url="http://127.0.0.1") as visitor:
+        [row] = visitor.get("/api/applications").json()["interviews"]
+        assert (row["company"], row["rounds"][0]["person"]) == ("Thym Livraison", "Alex Perrin")
+        path = f"/api/applications/{row['id']}/rounds/{row['rounds'][0]['id']}/training"
+        found = visitor.get(path).json()
+        on_sheet, compared, hard, asked = found["questions"]
+        assert on_sheet["text"] == "Que mesurez-vous ?"
+        assert [bool(a["feedback"]) for a in compared["attempts"]] == [True, True]
+        assert (compared["mark"], hard["mark"]) == ("ready", "to_work_on")
+        assert (found["next"], asked["attempts"]) == (asked["id"], [])
+
+        # The answer typed for the visitor has its feedback, and each question its translation.
+        send = f"{path}/questions/{asked['id']}/attempts"
+        assert visitor.post(send, json={"answer": asked["suggested"]}).status_code == 202
+        for question in found["questions"]:
+            translate = f"{path}/questions/{question['id']}/translation"
+            assert visitor.post(translate).status_code == 202
+        after = visitor.get(path).json()["questions"]
+        assert after[-1]["attempts"][0]["feedback"]["works"].startswith("Un exemple")
+        assert after[-1]["suggested"] is None
+        assert all(q["translation"].startswith("In English") for q in after)
+
+        # Their own has no recording: it is kept, and the page says why.
+        assert visitor.post(send, json={"answer": "Autre chose."}).status_code == 202
+        own = visitor.get(path).json()["questions"][-1]["attempts"][-1]
+        assert (own["answer"], own["error"]) == ("Autre chose.", "no_recording")
+
+
+def test_without_a_recorded_training_the_demo_has_no_round_and_nothing_failed(
+    recordings: Path, tmp_path: Path
+):
+    main(["demo", "record"], runner=AgentRunner(Models()))
+    kept = read_recordings(recordings).items()
+    write_recordings(recordings, {k: v for k, v in kept if not k.startswith("training_")})
+
+    app, failures = _served(tmp_path)
+
+    assert failures == []
+    with TestClient(app, base_url="http://127.0.0.1") as visitor:
+        assert visitor.get("/api/applications").json()["interviews"] == []
+
+
+def test_a_training_run_that_fails_is_printed_and_the_next_record_runs_it(
+    recordings: Path, capsys: pytest.CaptureFixture[str]
+):
+    for name in ("prep_sheet", "training_feedback", "training_translation"):
+        recordings.unlink(missing_ok=True)
+        main(["demo", "record"], runner=AgentRunner(Models(failing=name)))
+        assert ": timeout" in capsys.readouterr().out
+
+        retry = Models()
+        main(["demo", "record"], runner=AgentRunner(retry))
+
+        assert name in {spec.name for spec in retry.specs}
+        assert "Failed" not in capsys.readouterr().out
 
 
 def test_a_failed_run_is_printed_and_the_next_record_runs_only_what_is_missing(

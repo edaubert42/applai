@@ -23,7 +23,17 @@ from fastapi.staticfiles import StaticFiles
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from applai import trace
-from applai.api import applications, apply, browser, control, form, notifications, offers, texts
+from applai.api import (
+    applications,
+    apply,
+    browser,
+    control,
+    form,
+    notifications,
+    offers,
+    texts,
+    training,
+)
 from applai.api import demo as demo_api
 from applai.api import watch as watch_api
 from applai.apply import code_fill, copilot_tab, copilot_take_over
@@ -218,6 +228,7 @@ def create_app(
     app.include_router(watch_api.router)
     app.include_router(offers.router)
     app.include_router(applications.router)
+    app.include_router(training.router)
     app.include_router(texts.router)
     app.include_router(form.router)
     app.include_router(apply.router)
