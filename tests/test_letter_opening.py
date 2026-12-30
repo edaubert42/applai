@@ -626,7 +626,18 @@ def test_a_letter_whose_company_fact_is_no_longer_stored_is_adjusted_and_judged_
 
 
 @pytest.mark.parametrize(
-    "ids", ["(#C1, #F1)", "(#F1, C1)", "(#C1, C2)", "[#F1; C2]", "(#C1 C2)", "#F1,C1"]
+    "ids",
+    [
+        "(#C1, #F1)",
+        "(#F1, C1)",
+        "(#C1, C2)",
+        "[#F1; C2]",
+        "(#C1 C2)",
+        "#F1,C1",
+        "(#C1 C2 C3)",
+        "[#F1 C1, C2]",
+        "#C1, C2",
+    ],
 )
 def test_a_company_facts_id_written_in_the_letter_is_taken_out(
     data_dir: Path, engine: Engine, ids: str
@@ -638,6 +649,27 @@ def test_a_company_facts_id_written_in_the_letter_is_taken_out(
         _ask(client, engine, aid, "first")
 
     assert "Votre modèle me plaît, avec mon anglais C1." in _letter(engine, aid).text
+
+
+@pytest.mark.parametrize(
+    ("written", "read"),
+    [
+        ("anglais #F1, C1 certifié", "anglais, C1 certifié"),
+        ("anglais #F1 C1 certifié", "anglais C1 certifié"),
+        ("anglais (#F1), C1 certifié", "anglais, C1 certifié"),
+        ("anglais (C1) #F1 certifié", "anglais (C1) certifié"),
+    ],
+)
+def test_a_level_of_english_beside_a_facts_id_stays_in_the_letter(
+    data_dir: Path, engine: Engine, written: str, read: str
+):
+    aid = _application(engine, company_facts=COMPANY_FACTS)
+    opening = f"Votre modèle me plaît, avec mon {written}."
+
+    with client_with(data_dir, FakeBackend(_run(opening, cited="C1"))) as client:
+        _ask(client, engine, aid, "first")
+
+    assert f"Votre modèle me plaît, avec mon {read}." in _letter(engine, aid).text
 
 
 @pytest.mark.parametrize(

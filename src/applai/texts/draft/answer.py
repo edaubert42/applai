@@ -84,10 +84,12 @@ _NEGATIONS = re.compile(rf"\b(?:{_NEGATION}|\w+n t)\b")
 # A bracket, a colon or the dot of « Min. » can sit between a bound and its number: no cut.
 _CLAUSE_END = re.compile(r"[,;\n]|(?<!\bmin)(?<!\bmax)[.!?](?=\s|$)", re.IGNORECASE)
 _THOUSANDS = re.compile(r"(?<=\d)[,.](?=\d{3}\b)")  # « 1,000 » reads 1000
-# Facts' ids and company facts'. « C1 » is also a level of English: without its # it is an id only
-# after an id, past a comma or before a closing bracket.
+# Facts' ids and company facts'. « C1 » is also a level of English (« anglais #F1, C1 certifié »):
+# without its # it is an id only in a bracket of ids alone, or outside one right after a comma with
+# no space (« #F1,C1 ») or past a comma after a company fact's id (« #C1, C2 »).
 _CITED_IDS = re.compile(
-    r"\s*[(\[]?#[FC]\d+(?:(?:\s*[,;]\s*#?[FC]|\s+(?:#?F|#C)|\s+C(?=\d+[)\]]))\d+)*[)\]]?"
+    r"\s*[(\[]#[FC]\d+(?:[,;\s]+#?[FC]\d+)*[)\]]"
+    r"|\s*[(\[]?#[FC]\d+(?:(?:[,;\s]+(?:#?F|#C)|[,;]C|(?<=C\d)\s*[,;]\s*C)\d+)*[)\]]?"
 )
 
 
