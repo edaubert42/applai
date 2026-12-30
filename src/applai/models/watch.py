@@ -52,8 +52,9 @@ class CompanyRating(Base):
 
 
 class AtsSearch(Base):
-    """A Google site: search on an ATS host, and when the extension last read it
-    (applai.watch.ats_search). A search not read yet has no row."""
+    """A Google site: search on an ATS host (applai.watch.ats_search) or an eFinancialCareers
+    search, its URL (applai.watch.page.efinancialcareers), and when the extension last read it.
+    A search not read yet has no row."""
 
     __tablename__ = "ats_searches"
     __table_args__ = (UniqueConstraint("user_id", "query"),)

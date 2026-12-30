@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "applAI",
-  "version": "0.4.99",
+  "version": "0.4.100",
   "minimum_chrome_version": "116",
   "description": "Reads offer pages with this Chrome's session, locks the filling agents' tabs against sending, and starts copilot from its window.",
   "permissions": ["alarms", "contextMenus", "notifications", "scripting", "sidePanel", "storage", "tabGroups"],
@@ -26,6 +26,8 @@
     "https://*.myworkdaysite.com/*",
     "https://*.recruitee.com/*",
     "https://*.hellowork.com/*",
+    "https://*.efinancialcareers.fr/*",
+    "https://*.efinancialcareers.com/*",
     "https://*.lesjeudis.com/*",
     "http://127.0.0.1/*"
   ],

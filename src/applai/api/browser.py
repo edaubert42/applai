@@ -236,7 +236,7 @@ def glassdoor_logo(body: GlassdoorLogoSent, request: Request) -> None:
 
 class AtsSearchToRead(BaseModel):
     query: str | None  # none: the extension reads nothing more
-    url: str | None  # its Google search
+    url: str | None  # its results page, Google's or eFinancialCareers'
 
 
 class AtsSearchSent(BaseModel):
@@ -246,7 +246,8 @@ class AtsSearchSent(BaseModel):
 
 @router.get("/ats-search")
 def ats_search_asked(request: Request) -> AtsSearchToRead:
-    """The Google site: search the extension reads next (applai.watch.ats_search)."""
+    """The search the extension reads next, on Google or eFinancialCareers
+    (applai.pipeline.scan_reads)."""
     query, url = scan_reads.next_search(request.app.state)
     return AtsSearchToRead(query=query, url=url)
 
@@ -255,9 +256,9 @@ def ats_search_asked(request: Request) -> AtsSearchToRead:
 def ats_search_sent(
     body: AtsSearchSent, request: Request, later: BackgroundTasks
 ) -> AtsSearchToRead:
-    """Make each ATS offer of a results page not known yet a new offer, screened, read and triaged
-    in the background as the scan does, and keep the search read; a page that is not the results
-    is recorded on the last scan, whose other searches then wait. Answers the next search."""
+    """Make each offer of a results page not known yet a new offer, screened, read and triaged in
+    the background as the scan does, and keep the search read; a page that is not the results is
+    recorded on the last scan, whose other searches of that site then wait. Answers the next."""
     state = request.app.state
     watch: Watch | None = state.watch
     if watch is None:

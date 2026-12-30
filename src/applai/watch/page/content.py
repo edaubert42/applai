@@ -41,8 +41,9 @@ _CLOSED_MARKERS = tuple(
         "offre pourvue",
         "cette offre d'emploi n'est plus disponible",  # Workable's
         "les candidatures ne sont pas acceptées pour le moment",  # LinkedIn's
-        "les candidatures ne sont plus acceptées",
-    )  # LinkedIn's too
+        "les candidatures ne sont plus acceptées",  # LinkedIn's too
+        "la page recherchée ne peut être trouvée",  # eFinancialCareers', read in Chrome: its 404
+    )
 )
 _SKIPPED = {"head", "script", "style", "noscript", "template", "svg", "nav", "header", "footer"}
 # The elements whose text is never a part of a name.

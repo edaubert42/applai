@@ -27,6 +27,7 @@ WTTJ = "https://www.welcometothejungle.com/fr/companies/givre-energie/jobs/data-
 WORKDAY = "https://givre-energie.wd3.myworkdayjobs.com/fr-FR/Careers/job/Paris/Data-Engineer_JR100"
 WORKABLE = "https://apply.workable.com/givre-energie/j/A1B2C3D4E5"
 HELLOWORK = "https://www.hellowork.com/fr-fr/emplois/4242.html"
+EFINANCIALCAREERS = "https://www.efinancialcareers.fr/emploi-France-Paris-Data_Engineer.id25000001"
 SITE = "https://jobs.example.org/pivoine-analytics/data-engineer"
 
 
@@ -184,8 +185,8 @@ def test_a_to_do_old_workflow_offer_whose_page_fails_twice_is_set_aside_not_aske
 
 
 # Workday refuses applAI's requests (HTTP 429), Workable draws its pages by script, HelloWork's
-# Cloudflare challenge answers 403: Chrome reads.
-@pytest.mark.parametrize("url", [WTTJ, WORKDAY, WORKABLE, HELLOWORK])
+# Cloudflare challenge answers 403, eFinancialCareers' captcha 405: Chrome reads.
+@pytest.mark.parametrize("url", [WTTJ, WORKDAY, WORKABLE, HELLOWORK, EFINANCIALCAREERS])
 def test_a_scan_leaves_an_extension_site_offer_new_unread_without_error(
     data_dir: Path, asked: list[str], app: FastAPI, url: str
 ):

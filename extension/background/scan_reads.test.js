@@ -247,7 +247,19 @@ test("a search tab that does not load is posted with no HTML", async () => {
   assert.deepEqual(calls.at(-1), [ATS_SEARCH, { ...SENT, body: JSON.stringify({ query: "site:taleez.com (\"Data engineer\") (Lyon)" }) }]);
 });
 
-test("a search off Google is never opened, and applAI not running reads nothing", async () => {
+test("an eFinancialCareers search is read as a Google one, 10 s at least after the page before, as its robots.txt asks", async () => {
+  const [ia, agents] = ["IA", "agents"].map((words) => `https://www.efinancialcareers.fr/jobs/${words}/in-Paris?pageSize=100`);
+  const calls = await readAtsSearchWith([ia, agents], { url: (query) => query });
+
+  assert.deepEqual(opened(calls), [ia, agents]);
+  assert.deepEqual(calls.at(-1), [ATS_SEARCH, { ...SENT, body: JSON.stringify({ query: agents, html: "<html>results</html>" }) }]);
+  const waits = calls.filter(([kind, ms]) => kind === "wait" && ms >= 5000).map(([, ms]) => ms);
+  assert.equal(waits.length, 1);
+  assert.ok(waits[0] >= 10_000 && waits[0] <= 15_000, `waited ${waits[0]} ms`);
+  assert.ok(manifest.host_permissions.includes("https://*.efinancialcareers.fr/*"));
+});
+
+test("a search off Google and eFinancialCareers is never opened, and applAI not running reads nothing", async () => {
   const off = await readAtsSearchWith(["x"], { url: () => "https://www.example.org/search?q=x" });
   const calls = [];
   await readAtsSearch(async () => { throw new Error("down"); }, chromeWith(calls), async () => {});

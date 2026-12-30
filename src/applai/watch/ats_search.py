@@ -103,9 +103,9 @@ def search_url(query: str) -> str:
 
 
 def next_query(
-    session: Session, profile: Profile, now: datetime, scan_started: datetime, user_id: int
+    session: Session, searches: list[str], now: datetime, scan_started: datetime, user_id: int
 ) -> str | None:
-    """The search to read next: never read, then read longest ago, if due; none once
+    """The one of searches to read next: never read, then read longest ago, if due; none once
     MAX_PER_SCAN were read since the scan started."""
     read = {
         row.query: row.read_at
@@ -113,7 +113,7 @@ def next_query(
     }
     if sum(at >= scan_started for at in read.values()) >= MAX_PER_SCAN:
         return None
-    due = [q for q in queries(profile) if q not in read or read[q] <= now - REREAD_AFTER]
+    due = [q for q in searches if q not in read or read[q] <= now - REREAD_AFTER]
     due.sort(key=lambda q: (q in read, read.get(q, now)))  # stable: in the order built
     return due[0] if due else None
 

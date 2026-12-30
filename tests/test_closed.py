@@ -139,7 +139,8 @@ def test_a_page_saying_it_no_longer_accepts_applications_sets_the_offer_aside(
     ["Cette offre a expiré.", "Offre expirée", "Poste pourvu : offre pourvue.",
      "Cette offre n\N{RIGHT SINGLE QUOTATION MARK}accepte plus de candidatures.",
      "Les candidatures ne sont pas acceptées pour le moment",
-     "Les candidatures ne sont plus acceptées"],
+     "Les candidatures ne sont plus acceptées",
+     "Oups! Nous vous avons perdu. La page recherchée ne peut être trouvée."],
 )  # fmt: skip
 def test_each_closed_marker_of_the_list_sets_the_offer_aside(
     engine: Engine, tmp_path: Path, network: Network, sentence: str
