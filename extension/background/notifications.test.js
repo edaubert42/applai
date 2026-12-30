@@ -443,7 +443,7 @@ test("a copilot tab whose lock failed or was lifted, still open, comes to the fr
     };
     await syncLocks();
     fake.state.locks = [];
-    for (const _ of [1, 2]) await syncLocks(); // kept from one sync to the next
+    for (let sync = 0; sync < 2; sync++) await syncLocks(); // kept from one sync to the next
     assert.deepEqual(Object.values(lastLocks.tabs).map(({ copilot }) => copilot), [undefined, undefined, undefined]); // code types in none
     assert.deepEqual([await front(), fake.session], [[7], {}], lock);
 

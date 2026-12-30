@@ -60,7 +60,7 @@
         lock.state = answer?.locked === false ? "free" : answer?.reads ? "reads" : "locked";
         lock.hosts = Array.isArray(answer?.hosts) ? answer.hosts.filter((host) => typeof host === "string") : [];
         lock.copilot = answer?.copilot === true;
-        if (lock.state === "reads" || lock.copilot) [loadForms(), lock.guardTrees?.(document)];
+        if (lock.state === "reads" || lock.copilot) { loadForms(); lock.guardTrees?.(document); }
         if (lock.late && lock.state !== "locked") window.dispatchEvent(new Event(LIFTED));
       }, silent);
       setTimeout(silent, ANSWER_MS);

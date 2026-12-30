@@ -142,7 +142,7 @@ export async function codeFill(
       const [href] = await browser.scripting.executeScript({ target: { tabId }, func: applyHref });
       const [file] = await browser.scripting.executeScript({ target: { tabId }, func: asksFile });
       if (!Array.isArray(read?.result)) return;
-      const fields = read.result.map(({ unnamed, ...field }) => field);
+      const fields = read.result.map((field) => ({ ...field, unnamed: undefined })); // JSON drops it
       const seen = JSON.stringify(fields); // a page is its fields, as applAI stores it
       if (turned !== null) {
         if (seen === turned && waiting < LOADING) { // the next page may still load: not yet refused

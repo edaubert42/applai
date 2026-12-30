@@ -62,7 +62,7 @@ function tenant(page = STEP, drawnAfterMs: number | null = 30, drawsNothing: str
 }
 
 // Chrome injects each function's source alone, without its module.
-const inject = <T,>(func: T) => new Function(`return (${String(func)})`)() as T;
+const inject = <T>(func: T) => new Function(`return (${String(func)})`)() as T;
 const labels = () => [...document.querySelectorAll("label")].map((l) => l.textContent!.trim());
 
 afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); });

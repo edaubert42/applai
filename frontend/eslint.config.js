@@ -5,10 +5,26 @@ import globals from "globals";
 import tseslint from "typescript-eslint";
 
 export default tseslint.config(
-  { ignores: ["dist"] },
+  { ignores: ["**/dist"] },
   js.configs.recommended,
   tseslint.configs.recommended,
   reactHooks.configs.flat.recommended,
+  {
+    // Deprecated in ESLint 9 and gone in 11: that upgrade moves them to @stylistic.
+    rules: {
+      "key-spacing": "error",
+      "comma-spacing": "error",
+      "object-curly-spacing": ["error", "always"],
+    },
+  },
+  {
+    files: ["extension/**/*.js"],
+    languageOptions: { globals: { ...globals.browser, ...globals.webextensions } },
+  },
+  {
+    files: ["extension/**/*.test.js"],
+    languageOptions: { globals: globals.node },
+  },
   {
     files: ["**/*.{ts,tsx}"],
     languageOptions: { globals: globals.browser },

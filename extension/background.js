@@ -1,11 +1,11 @@
 // The applAI extension's service worker: it reads offer pages with this Chrome's session, locks the
 // tabs of the filling agents against sending (ADR 0011), and submits only what the candidate
 // authorized (ADR 0003). The form_filler agent, and on copilot code_fill.js, fill the forms. Setup: docs/extension.md.
-import { APPLAI, send } from "./background/connection.js";
+import { APPLAI } from "./background/connection.js";
 import { addMenu, menuClicked } from "./background/menu.js";
 import { readApplyPages, readPages } from "./background/reads.js";
 import { readAtsSearch, readGlassdoor, readMatches } from "./background/scan_reads.js";
-import { reportTabs, sleep } from "./background/tabs.js";
+import { reportTabs } from "./background/tabs.js";
 import { COPILOT_FIELDS, COPILOT_SAVED, copilotFields, copilotSaved, saveEdits } from "./background/copilot_edits.js";
 import { CANCELLED, clearLocksOnStartup, LOCK, lockAnswer, lockLost, sayCancelled, syncLocks, tabLeft } from "./background/send_lock.js";
 import { COPILOT_SEND, copilotSend, flushCopilotSends, sendForms } from "./background/sends.js";

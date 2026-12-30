@@ -70,7 +70,7 @@ function tenant(page = STEP) {
 }
 
 // Chrome injects each function's source alone, without its module.
-const inject = <T,>(func: T) => new Function(`return (${String(func)})`)() as T;
+const inject = <T>(func: T) => new Function(`return (${String(func)})`)() as T;
 const lists = () => document.querySelectorAll("[role=listbox][id]").length;
 
 afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); });

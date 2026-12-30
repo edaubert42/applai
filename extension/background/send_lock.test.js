@@ -283,7 +283,7 @@ test("a copilot tab closes once sent, with its agent's blank tab; the candidate'
   const listed = [{ application_id: 3, tab_id: 7, set: true, copilot: true, working: true }, // its group never reported
     { application_id: 4, tab_id: 8, set: true, copilot: true, working: true, group_tab_id: 50 }];
   await locksWith(listed, tabs, { known }).sync();
-  await locksWith(listed.map(({ working, ...lock }) => ({ ...lock, send: "candidate" })), tabs, { known }).sync();
+  await locksWith(listed.map((lock) => ({ ...lock, working: undefined, send: "candidate" })), tabs, { known }).sync();
   const sent = locksWith([], tabs, { known, statuses: { 3: ENDED, 4: ENDED } });
   await sent.sync();
   assert.deepEqual([sent.closed, known.tabs], [[7, 8, 50], {}]);

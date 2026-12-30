@@ -42,7 +42,8 @@ async function sendFormsWith(
         get: async (key) => (key in stored ? { [key]: structuredClone(stored[key]) } : {}),
         set: async (items) => {
           if (storeFails) throw new Error("quota");
-          calls.push(["store", Object.keys(items)]) && Object.assign(stored, structuredClone(items));
+          calls.push(["store", Object.keys(items)]);
+          Object.assign(stored, structuredClone(items));
         },
         remove: async (key) => { delete stored[key]; },
       },
