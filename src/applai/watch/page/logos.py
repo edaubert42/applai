@@ -20,6 +20,8 @@ MAX_LOGO_BYTES = 1_000_000
 _LOGOS_LOCK = threading.Lock()  # a logo is looked for, then written, by one thread at a time
 # Sites whose og:image and favicon are theirs on every page, Google's consent page among them.
 _BOARD_IMAGES = (
+    "efinancialcareers.fr",
+    "efinancialcareers.com",
     "hellowork.com",
     "lesjeudis.com",
     "lever.co",

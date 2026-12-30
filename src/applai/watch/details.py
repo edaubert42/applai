@@ -48,9 +48,11 @@ from applai.watch.page.logos import LOGOS_DIR, offer_logo
 TIMEOUT = 20.0  # seconds
 USER_AGENT = f"applAI/{version('applai')}"
 # Chrome reads them with its session: WTTJ's CloudFront answers 403 to every request of ours.
-# Workday: HTTP 429; Workable: no text without script; HelloWork: Cloudflare's challenge, 403.
+# Workday: HTTP 429; Workable: no text without script; HelloWork: Cloudflare's challenge, 403;
+# eFinancialCareers: AWS's captcha, HTTP 405.
 EXTENSION_SITES = ("jobteaser.com", "welcometothejungle.com", "google.com", "google.fr",
-                   "myworkdayjobs.com", "workable.com", "hellowork.com")  # fmt: skip
+                   "myworkdayjobs.com", "workable.com", "hellowork.com",
+                   "efinancialcareers.fr", "efinancialcareers.com")  # fmt: skip
 MAX_PAGE_FAILURES = 2  # then the extension's offer is described by its alert (applai.api.browser)
 ALERT_ONLY = "Full text not read; the job alert gives only: "  # then the alert's fields
 LESJEUDIS_API = "https://api.lesjeudis.com/api/v1/offers/"

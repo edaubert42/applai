@@ -1,6 +1,6 @@
 """What the extension reads while a scan runs: Welcome to the Jungle's matches, the Google
-site: searches of offers posted only on an ATS (ADR 0018) and Glassdoor's ratings. The routes
-(applai.api.browser) keep only HTTP; the rules sit here.
+site: searches of offers posted only on an ATS (ADR 0018), eFinancialCareers' searches and
+Glassdoor's ratings. The routes (applai.api.browser) keep only HTTP; the rules sit here.
 
 Welcome to the Jungle's matches (applai.watch.wttj): GET /wttj-matches gives their first page
 until the extension answers, with a page's HTML or a failure; each page posted gives its new
@@ -10,7 +10,9 @@ scan. The extension reads them again at the next scan.
 Offers posted only on an ATS (applai.watch.ats_search): GET /ats-search gives the next Google
 site: search to read, POST /ats-search takes its results page's HTML (none: the tab did not
 load), adds each ATS offer not known yet, and answers the next; a blocked page is recorded on the
-last scan, which reads no more searches.
+last scan, which reads no more of them. eFinancialCareers' searches
+(applai.watch.page.efinancialcareers) are given and read in the same round, first when none was
+read yet; a blocked page of theirs stops them alone, as one of Google's stops Google's alone.
 
 Glassdoor ratings (applai.watch.glassdoor): while a scan runs, GET /glassdoor gives the next company
 to read, POST /glassdoor takes its search page's HTML (none: the tab did not load) and answers
@@ -39,6 +41,7 @@ from applai.offers.screening import screen_offer
 from applai.pipeline.scan import read_new_offer
 from applai.profile import Profile, ProfileError, load_profile
 from applai.watch import ats_search, glassdoor, wttj
+from applai.watch.page import efinancialcareers
 from applai.watch.page.logos import LOGOS_DIR, cached_logo, keep_logo
 from applai.watch.scan import SCAN_ERRORS_LOCK, Watch
 
@@ -108,8 +111,8 @@ def receive_matches(
 
 
 def next_search(state: State) -> tuple[str | None, str | None]:
-    """The next search to read, while a scan runs, and its Google URL: none once the scan was
-    blocked, or read as many as it may (applai.watch.ats_search)."""
+    """The next search to read, while a scan runs, and its URL: none once the scan was blocked on
+    both sites, or read as many as it may (applai.watch.ats_search)."""
     scanner = state.scanner  # applai.pipeline.scanner.Scanner, or none
     try:
         profile = load_profile(state.data_dir)
@@ -119,26 +122,31 @@ def next_search(state: State) -> tuple[str | None, str | None]:
         scan = last_scan(session)
         running = state.watch is not None and scanner is not None and scanner.status().running
         query = None
-        if running and scan is not None and ats_search.BLOCKED not in scan.errors:
+        if running and scan is not None:
+            sites = (efinancialcareers, ats_search)
+            left = [q for s in sites if s.BLOCKED not in scan.errors for q in s.queries(profile)]
             now = utc(state.clock())
-            query = ats_search.next_query(session, profile, now, scan.started_at, LOCAL_USER_ID)
-    return query, query and ats_search.search_url(query)
+            query = ats_search.next_query(session, left, now, scan.started_at, LOCAL_USER_ID)
+    if query is None or efinancialcareers.is_search(query):
+        return query, query
+    return query, ats_search.search_url(query)
 
 
 def receive_search(state: State, query: str, html: str | None) -> list[int]:
-    """Make each ATS offer of a results page not known yet a new offer, and keep the search read;
-    a page that is not the results is recorded on the last scan, whose other searches then wait.
-    The new offers' ids."""
-    found = ats_search.read_results(html) if html is not None else None
+    """Make each offer of a results page not known yet a new offer, and keep the search read; a
+    page that is not the results is recorded on the last scan, whose other searches of that site
+    then wait. The new offers' ids."""
+    site = efinancialcareers if efinancialcareers.is_search(query) else ats_search
+    found = site.read_results(html) if html is not None else None
     added: list[int] = []
     now = utc(state.clock())
     # Serialised: two posts of one page read the known offers in turn, and add each once.
     with SCAN_ERRORS_LOCK, Session(state.engine) as session, session.begin():
         hold_write_lock(session)
         if found is None:
-            add_errors(session, [ats_search.BLOCKED])
+            add_errors(session, [site.BLOCKED])
         else:
-            added = wttj.add_matches(session, found, now, source=ats_search.SOURCE)
+            added = wttj.add_matches(session, found, now, source=site.SOURCE)
             ats_search.record(session, LOCAL_USER_ID, query, now)
     return added
 

@@ -41,6 +41,7 @@ def _missing(sources: Path, locales: Path) -> dict[str, list[str]]:
 def test_the_codes_read_include_the_ats_search_and_the_linkedin_ones():
     assert _codes(SOURCES) >= {
         "ats_search_blocked",
+        "efinancialcareers_blocked",
         "glassdoor_unreadable",
         "wttj_signed_out",
         "linkedin_not_set",

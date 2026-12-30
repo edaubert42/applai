@@ -1,5 +1,5 @@
 // What applAI asks for during a scan (src/applai/pipeline/scan_reads.py): WTTJ's matches, Glassdoor's ratings
-// and logos, the Google searches on ATS hosts. Each is read in an inactive tab, with the candidate's session.
+// and logos, the Google and eFinancialCareers searches. Each is read in an inactive tab, with the candidate's session.
 import { matchesDrawn, readHtml } from "../forms.js";
 import { applaiFetch, send } from "./connection.js";
 import { htmlOf, inTab, onHosts } from "./reads.js";
@@ -83,11 +83,13 @@ async function readGlassdoorLogo(fetch, browser, { company, url }) {
   await send(fetch, browser, "/api/browser/glassdoor/logo", body);
 }
 
-// During a scan, applAI gives the Google site: search on an ATS it wants read (applai.watch.ats_search);
-// its first page is read in an inactive tab, with the candidate's session, and its HTML posted (no
-// HTML: the tab did not load). applAI answers the next search, or none: once a page was blocked, or
-// enough were read in this scan. 5 to 10 s pass between two searches; MAX_SEARCHES only bounds this round.
+// During a scan, applAI gives the search it wants read: a Google site: one on an ATS (applai.watch.ats_search)
+// or an eFinancialCareers one (applai.watch.page.efinancialcareers); its first page is read in an inactive
+// tab, with the candidate's session, and its HTML posted (no HTML: the tab did not load). applAI answers the next search, or none: once a page was blocked, or
+// enough were read in this scan. 5 to 10 s pass between two searches, 5 s more before one of
+// eFinancialCareers (its robots.txt asks for 10); MAX_SEARCHES only bounds this round.
 const MAX_SEARCHES = 15;
+const EFINANCIALCAREERS = "https://*.efinancialcareers.fr/*"; // as the manifest's host permission
 export async function readAtsSearch(fetch = globalThis.fetch, browser = globalThis.chrome, wait = sleep) {
   let asked;
   try {
@@ -97,8 +99,8 @@ export async function readAtsSearch(fetch = globalThis.fetch, browser = globalTh
   } catch {
     return; // applAI is not running
   }
-  for (let read = 0; read < MAX_SEARCHES && asked?.query && onHosts(asked.url, ["https://*.www.google.com/*"]); read++) {
-    if (read) await wait(5000 + Math.random() * 5000);
+  for (let read = 0; read < MAX_SEARCHES && asked?.query && onHosts(asked.url, ["https://*.www.google.com/*", EFINANCIALCAREERS]); read++) {
+    if (read) await wait((onHosts(asked.url, [EFINANCIALCAREERS]) ? 10_000 : 5000) + Math.random() * 5000);
     let html;
     try {
       html = await inTab(asked.url, browser, wait, (tab) => htmlOf(tab, browser, wait));

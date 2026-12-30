@@ -136,6 +136,9 @@ class Targets(_Section):
         default=(), exclude=True
     )
     linkedin_place: str = Field(default="", exclude=True)
+    # The searches of eFinancialCareers (applai.watch.page.efinancialcareers), around the first of
+    # search_places; without both: none. As above.
+    efinancialcareers_searches: tuple[_Phrase, ...] = Field(default=(), exclude=True)
 
 
 class CvSources(_Section):

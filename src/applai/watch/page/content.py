@@ -40,6 +40,7 @@ _CLOSED_MARKERS = tuple(
         "cette offre a expiré",
         "offre pourvue",
         "cette offre d'emploi n'est plus disponible",  # Workable's
+        "la page recherchée ne peut être trouvée",  # eFinancialCareers' 404, read in Chrome
         "les candidatures ne sont pas acceptées pour le moment",  # LinkedIn's
         "les candidatures ne sont plus acceptées",
     )  # LinkedIn's too
