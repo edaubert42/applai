@@ -99,7 +99,7 @@ async function openDebrief(rounds: Round[], state: "sent" | "refused" = "sent") 
   if (state === "refused") localStorage.setItem("applai.toggle", "ended");
   const { now, routes } = server(rounds, state);
   const calls = await openBoard(routes);
-  fireEvent.click(within(card()).getByRole("button", { name: fr["validation.open_sent"] }));
+  fireEvent.click(within(card()).getByRole("button", { name: "Agent de transit" }));
   fireEvent.click((await panel().findAllByRole("button", { name: fr["debrief.title"] }))[0] as HTMLElement);
   return { now, calls };
 }

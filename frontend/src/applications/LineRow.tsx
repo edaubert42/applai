@@ -1,0 +1,128 @@
+import { useRef, useState } from "react";
+import { api, type Row } from "../api";
+import ConfirmPanel from "./ConfirmPanel";
+import ExchangeButton from "../shared/ExchangeButton";
+import InterviewButton from "../shared/InterviewButton";
+import MoreMenu from "./MoreMenu";
+import { FailureSlot } from "../shared/OneClickButton";
+import { Logo } from "../shared/ReviewCard";
+import RefusalButton from "../shared/RefusalButton";
+import RefusalNote from "./RefusalNote";
+import RoundButton from "../sent/RoundButton";
+import { DuplicateLine, RowLinks } from "./RowParts";
+import { currentRound, useRoundTime } from "../shared/lib/rounds";
+import { useSettings } from "../shared/lib/settings";
+import { button } from "../shared/lib/styles";
+
+/** A sent or ended application on one line, its actions behind « ⋯ ». What asks for an answer, or says a
+ * failure, shows under it. */
+export default function LineRow({
+  row,
+  selected,
+  onView,
+  onDebrief,
+  onTrace,
+  onStale,
+}: {
+  row: Row;
+  selected: boolean;
+  onView: (row: Row, from: HTMLElement) => void;
+  /** Opens the panel on the debrief of a round, by its id; from: the button to give the focus back to. */
+  onDebrief: (row: Row, round: number, from: HTMLElement | null) => void;
+  onTrace: (row: Row) => void;
+  onStale: () => void;
+}) {
+  const { t, lookup, formatTime, formatDay } = useSettings();
+  const time = useRoundTime();
+  const id = row.id;
+  const sent = row.state === "sent" || row.state === "refused"; // a refusal does not unsend it
+  // The furthest a sent application went: an interview, else an exchange.
+  const fact = row.state !== "sent" ? null : row.interview_at ? "interview" : row.exchange_at ? "exchange" : null;
+  const round = currentRound(row);
+  const toRecord = row.process === "to_record" ? round : undefined;
+  const titleButton = useRef<HTMLButtonElement>(null);
+  const [failures, setFailures] = useState<HTMLElement | null>(null);
+  const canRescue = id !== null && row.state === "dropped";
+  const [confirmRescue, setConfirmRescue] = useState(false);
+  // A dropped one says why, one in process where it stands: else the contract type.
+  const place =
+    row.reasons.map((reason) => lookup(`reason.${reason}`) ?? reason).join(", ") ||
+    (row.state === "sent" && row.round_position !== null
+      ? t("rounds.position", { n: row.round_position, count: row.round_count })
+      : fact
+        ? t(`applications.${fact}`)
+        : row.contract_type && t(`contract.${row.contract_type}`));
+  const noted = fact === "interview" ? row.interview_at : row.exchange_at;
+  const when =
+    row.process === "waiting" || row.process === "to_schedule"
+      ? t(`rounds.process.${row.process}`)
+      : row.process
+        ? round && time(round)
+        : fact && noted
+          ? t(fact === "interview" ? "applications.noted_on" : "applications.since", { day: formatDay(noted) })
+          : formatTime(row.changed_at);
+
+  return (
+    <li
+      aria-current={selected ? "true" : undefined}
+      className={`flex flex-wrap items-center gap-x-3 rounded-block bg-surface px-3 py-2 ${selected ? "ring-2 ring-link" : ""}`}
+    >
+      <FailureSlot.Provider value={failures}>
+        {/* Never wraps: in a narrow column, the texts are cut. */}
+        <div className="flex min-w-0 basis-full items-center gap-2 [&_summary]:border-transparent [&_summary]:px-3">
+          <Logo card={row} className="size-9 shrink-0 rounded-xl" />
+          <span title={row.company} className="max-w-40 min-w-12 flex-1 truncate text-sm font-semibold text-link">{row.company}</span>
+          <h3 className="min-w-24 flex-2 font-semibold">
+            {id !== null && sent ? (
+              <button
+                ref={titleButton}
+                type="button"
+                title={row.title}
+                onClick={(event) => onView(row, event.currentTarget)}
+                className="block min-h-11 w-full cursor-pointer truncate text-left hover:underline focus-visible:outline-2 focus-visible:outline-link"
+              >
+                {row.title}
+              </button>
+            ) : (
+              <span title={row.title} className="block min-h-11 truncate leading-11">{row.title}</span>
+            )}
+          </h3>
+          {place && (
+            <span title={place} className={`max-w-48 min-w-0 truncate text-sm ${fact ? "rounded-pill bg-raised px-3 py-1 font-semibold text-link" : "text-muted"}`}>
+              {place}
+            </span>
+          )}
+          <time dateTime={row.changed_at} title={when ?? undefined} className={`min-w-0 truncate text-sm ${round && fact ? "font-semibold" : "text-muted"}`}>
+            {when}
+          </time>
+          {id !== null && toRecord && (
+            <RoundButton id={id} round={toRecord} status="done" onDone={onStale} onMarked={() => onDebrief(row, toRecord.id, titleButton.current)} />
+          )}
+          <MoreMenu label={t("applications.more")}>
+            {canRescue && !confirmRescue && (
+              <button type="button" onClick={() => setConfirmRescue(true)} className={button}>
+                {t("applications.rescue.open")}
+              </button>
+            )}
+            {id !== null && sent && (
+              <>
+                {row.state === "sent" && row.rounds.length === 0 && <InterviewButton id={id} recorded={row.interview_at !== null} onDone={onStale} />}
+                {row.state === "sent" && row.interview_at === null && <ExchangeButton id={id} recorded={row.exchange_at !== null} onDone={onStale} />}
+                <RefusalButton id={id} refused={row.state === "refused"} onDone={onStale} />
+              </>
+            )}
+            <hr className="border-border first:hidden" />
+            <RowLinks row={row} formUrl={row.form_url} onTrace={onTrace} />
+          </MoreMenu>
+        </div>
+        {row.state === "sent" && <RefusalNote row={row} onDone={onStale} />}
+        <DuplicateLine row={row} />
+        {canRescue && confirmRescue && (
+          <ConfirmPanel kind="rescue" call={() => api.rescueApplication(id)} onDone={onStale} onCancel={() => setConfirmRescue(false)} />
+        )}
+        {/* The menu hides its content once closed: a failure of one of its actions shows here. */}
+        <div ref={setFailures} className="basis-full empty:hidden" />
+      </FailureSlot.Provider>
+    </li>
+  );
+}

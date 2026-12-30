@@ -15,7 +15,7 @@ const said = fr["applications.acknowledged"].replace("{day}", day);
 const card = (title: string) => within(screen.getByRole("heading", { name: title }).closest("li") as HTMLElement);
 
 describe("an acknowledgment read in a mail", () => {
-  it("shows its date on a sent or refused row, and nothing on a row without one", async () => {
+  it("shows its date in the panel of a sent or refused one, and nothing in one without", async () => {
     fakeApi({
       ...reviewRoutes(),
       ...applicationsRoutes({
@@ -31,9 +31,13 @@ describe("an acknowledgment read in a mail", () => {
     fireEvent.click(screen.getByRole("button", { name: fr["nav.applications"] }));
     await screen.findAllByRole("region");
 
-    expect(card("Agent de transit").getByText(said)).toBeTruthy();
-    expect(card("Déclarant en douane").queryByText(/Réception confirmée/)).toBeNull();
+    const panel = async (title: string) => {
+      fireEvent.click(card(title).getByRole("button", { name: title }));
+      return within(await screen.findByRole("complementary"));
+    };
+    expect((await panel("Agent de transit")).getByText(said)).toBeTruthy();
+    expect((await panel("Déclarant en douane")).queryByText(/Réception confirmée/)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: `${fr["applications.toggle.ended"]} 1` }));
-    expect(card("Affréteur").getByText(said)).toBeTruthy();
+    expect((await panel("Affréteur")).getByText(said)).toBeTruthy();
   });
 });

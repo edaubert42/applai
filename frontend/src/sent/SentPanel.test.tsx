@@ -62,11 +62,14 @@ async function openBoard(
   localStorage.setItem("applai.toggle", "sent");
   render(<App />);
   fireEvent.click(screen.getByRole("button", { name: words["nav.applications"] }));
-  await screen.findAllByRole("button", { name: words["validation.open_sent"] });
+  await screen.findAllByRole("heading", { level: 3 });
   return { calls, words };
 }
 
-const viewButtons = (words: typeof fr) => screen.getAllByRole("button", { name: words["validation.open_sent"] });
+/** Each row's title, which opens its panel. */
+const viewButtons = (words: typeof fr) =>
+  within(screen.getByRole("region", { name: words["applications.toggle.sent"] }))
+    .getAllByRole("heading", { level: 3 }).map((heading) => within(heading).getByRole("button"));
 const panel = () => screen.findByRole("complementary");
 
 describe("the side panel of a sent application", () => {

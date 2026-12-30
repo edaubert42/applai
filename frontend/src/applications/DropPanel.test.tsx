@@ -51,8 +51,7 @@ describe("dropping an application", () => {
     noDrop("Envoyée");
     await choose("ended", words);
     noDrop("Abandonnée");
-    expect(rowOf("Abandonnée").getByText(words["reason.salary"])).toBeTruthy();
-    expect(rowOf("Abandonnée").getByText(words["reason.offer_closed"])).toBeTruthy();
+    expect(rowOf("Abandonnée").getByText(`${words["reason.salary"]}, ${words["reason.offer_closed"]}`)).toBeTruthy();
   });
 
   it.each([
@@ -136,7 +135,7 @@ describe("dropping an application", () => {
     fireEvent.keyDown(document, { key: "Enter" });
     await waitFor(() => expect(screen.queryByText(fr["drop.title"])).toBeNull());
     await choose("ended");
-    expect(screen.getByText(fr["applications.state.dropped"])).toBeTruthy();
+    expect(screen.getByRole("region", { name: fill(fr["applications.group.dropped"], { n: 1 }) })).toBeTruthy();
     expect(calls.filter((call) => call.method === "POST").map((call) => call.body)).toEqual([
       { reasons: ["company"] },
       { reasons: ["company"] },
@@ -161,7 +160,7 @@ describe("dropping an application", () => {
     board = boardOf({ dropped: [aRow({ state: "dropped", reasons: ["company"] })] });
     answer(new Response(null, { status: 204 }));
     await choose("ended");
-    expect(screen.getByText(fr["applications.state.dropped"])).toBeTruthy();
+    expect(screen.getByRole("region", { name: fill(fr["applications.group.dropped"], { n: 1 }) })).toBeTruthy();
     expect(screen.queryByText(fr["drop.title"])).toBeNull();
     expect(calls.filter((call) => call.method === "POST")).toHaveLength(1);
   });
@@ -180,7 +179,7 @@ describe("dropping an application", () => {
     fireEvent.keyDown(document, { key: "Enter" });
 
     await choose("sent");
-    expect(screen.getByText(fr["applications.state.sent"])).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Chef de quai" })).toBeTruthy();
     expect(screen.queryByText(fr["drop.title"])).toBeNull();
     expect(screen.queryByRole("button", { name: fr["validation.drop"] })).toBeNull();
   });

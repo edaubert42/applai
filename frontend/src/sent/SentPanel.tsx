@@ -6,6 +6,7 @@ import InterviewButton from "../shared/InterviewButton";
 import Paragraphs from "../shared/Paragraphs";
 import PdfDialog from "../shared/PdfDialog";
 import RefusalButton from "../shared/RefusalButton";
+import RefusalNote from "../applications/RefusalNote";
 import { CompanyLine } from "../shared/ReviewCard";
 import Rounds from "./Rounds";
 import { FieldList, PdfCard, Questions, SentFields, type Slot } from "./SentParts";
@@ -56,7 +57,7 @@ function contents(review: FormReview) {
 export default function SentPanel({ row, debrief, onDebrief, onClose, onChanged }: {
   row: Row; debrief: number | null; onDebrief: (round: number | null) => void; onClose: () => void; onChanged: () => void;
 }) {
-  const { t, lookup, formatTime } = useSettings();
+  const { t, lookup, formatTime, formatDay } = useSettings();
   const id = row.id as number;
   const [review, setReview] = useState<FormReview | null>(null);
   const [failed, setFailed] = useState(false);
@@ -123,6 +124,15 @@ export default function SentPanel({ row, debrief, onDebrief, onClose, onChanged 
               {t("validation.sent_by_fast_apply")}
             </p>
           )}
+          {/* The company's acknowledgment of receipt, read in a mail: a fact, not a stage. */}
+          {row.acknowledged_at && (
+            <p className="text-sm text-muted">{t("applications.acknowledged", { day: formatDay(row.acknowledged_at) })}</p>
+          )}
+          {row.exchange_at && <p className="text-sm text-muted">{t("applications.exchanged", { day: formatDay(row.exchange_at) })}</p>}
+          {row.interview_at && row.rounds.length === 0 && (
+            <p className="text-sm text-muted">{t("applications.interviewed", { day: formatDay(row.interview_at) })}</p>
+          )}
+          {row.state === "refused" && <RefusalNote row={row} onDone={onChanged} />}
           <div className="mt-2 flex flex-wrap items-center gap-3">
             {row.state === "sent" && row.rounds.length === 0 && <InterviewButton id={id} recorded={row.interview_at !== null} onDone={onChanged} />}
             {row.state === "sent" && row.interview_at === null && <ExchangeButton id={id} recorded={row.exchange_at !== null} onDone={onChanged} />}

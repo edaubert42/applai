@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { GROUPS, api, type Applications, type Group, type Row } from "../api";
 import ContractFilter, { matches, useContractChoice } from "../shared/ContractFilter";
 import ApplicationRow from "./ApplicationRow";
+import LineRow from "./LineRow";
 import CorrectScreen from "../correct/CorrectScreen";
 import { useDemo } from "../shared/lib/demo";
 import FinalValidationScreen from "../final-validation/FinalValidationScreen";
@@ -192,8 +193,18 @@ function Board({
                     {t(`applications.group.${heading}`, { n: list.length })}
                   </h2>
                 )}
-                <ul className="space-y-3">
-                  {list.map((row) => (
+                <ul className={name === "to_finalize" ? "space-y-3" : "space-y-2"}>
+                  {list.map((row) => name !== "to_finalize" ? (
+                    <LineRow
+                      key={row.offer_id}
+                      row={row}
+                      onView={view}
+                      onDebrief={openDebrief}
+                      selected={row.id !== null && row.id === viewing?.row.id}
+                      onTrace={onTrace}
+                      onStale={reload}
+                    />
+                  ) : (
                     <ApplicationRow
                       key={row.offer_id}
                       row={row}
@@ -201,9 +212,6 @@ function Board({
                       extensionConnected={extensionConnected || demo}
                       onCorrect={onCorrect}
                       onValidate={onValidate}
-                      onView={view}
-                      onDebrief={openDebrief}
-                      selected={row.id !== null && row.id === viewing?.row.id}
                       onTrace={onTrace}
                       onStale={reload}
                       dropping={row.id !== null && row.id === dropping}
