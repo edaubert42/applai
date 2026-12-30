@@ -218,6 +218,11 @@ class AgentRunner:
         with self._guard:
             return sum(1 for name, at in self._locked if name == agent and on in (None, at))
 
+    def locked(self) -> set[str]:
+        """The agents whose lock is held now, on any subject."""
+        with self._guard:
+            return {name for name, _ in self._locked}
+
     def stage(
         self, name: str, application_id: int, refused: Callable[[str], None]
     ) -> AbstractContextManager[None]:

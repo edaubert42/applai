@@ -207,6 +207,10 @@ class InterviewRound(Base):
     # move moves no other round.
     was_on: Mapped[date | None]
     was_at: Mapped[datetime | None]
+    # The prep sheet (applai.texts.prep_sheet.stored), kept until a newer one is ready, and why the
+    # last one asked for is not there: interrupted from its start on, until it ends.
+    prep_sheet: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    prep_error: Mapped[str | None]
 
 
 class CvChange(Base):

@@ -1,6 +1,6 @@
 import { vi } from "vitest";
 import type {
-  Answer, Applications, BenchResults, BrowserStatus, Card, Control, Costs, CvChange, Draft, FormReview, ReviewedField, Round, Row, ScanStatus, Service, Services, WritingRule,
+  Answer, Applications, BenchResults, BrowserStatus, Card, Control, Costs, CvChange, Draft, FormReview, PrepSheet, ReviewedField, Round, Row, ScanStatus, Service, Services, WritingRule,
 } from "./api";
 
 export interface Call {
@@ -135,7 +135,27 @@ export function aRow(overrides: Partial<Row> = {}): Row {
 
 /** A fictional interview round, planned with no date yet. */
 export function aRound(overrides: Partial<Round> = {}): Round {
-  return { id: 1, position: 1, kind: "first_call", starts_at: null, ends_at: null, person: null, link: null, status: "planned", ...overrides };
+  return {
+    id: 1, position: 1, kind: "first_call", starts_at: null, ends_at: null, person: null, link: null, status: "planned",
+    prep_sheet: null, prep_error: null, preparing: false, ...overrides,
+  };
+}
+
+/** A fictional prep sheet: one requirement matched, one gap, one a fact to confirm would cover. */
+export function aPrepSheet(overrides: Partial<PrepSheet> = {}): PrepSheet {
+  return {
+    kind: "technical",
+    checks: "Votre façon d’organiser un quai.",
+    requirements: [
+      { requirement: "Gestion d’un quai", sentences: [{ text: "J’ai réduit les retards de 20 %.", facts: ["F2"] }] },
+      { requirement: "Permis cariste", to_confirm: [] },
+      { requirement: "Encadrement", to_confirm: ["F4"] },
+    ],
+    questions: [{ question: "Racontez un retard évité.", facts: ["F2"] }, { question: "Conduisez-vous un chariot ?", facts: [] }],
+    to_ask: ["Combien de camions par jour ?"],
+    facts: { F2: "Retards de livraison réduits de 20 % en 2024.", F4: "Encadre trois caristes." },
+    ...overrides,
+  };
 }
 
 /** The routes of the Applications dashboard with these rows in each group. */

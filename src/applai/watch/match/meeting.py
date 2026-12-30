@@ -91,30 +91,33 @@ class _Said(NamedTuple):
     link: str | None
 
 
-def record(session: Session, application: Application, meeting: Meeting, mail: Reply) -> None:
+def record(
+    session: Session, application: Application, meeting: Meeting, mail: Reply
+) -> InterviewRound | None:
     """Change the round of the application the mail is about, or add it, in the session's
-    transaction; nothing when a check fails or code cannot tell which round it is."""
+    transaction; nothing when a check fails or code cannot tell which round it is. Returns the
+    round it added, if any."""
     if application.state not in (ApplicationState.VALIDATED, ApplicationState.SENT):
-        return  # refused or dropped meanwhile: its rounds are read only
+        return None  # refused or dropped meanwhile: its rounds are read only
     when, before = (_when(text, meeting.time_zone) for text in (meeting.starts, meeting.moved_from))
     if (meeting.starts and when is None) or (meeting.moved_from and before is None):
-        return
+        return None
     known, link = rounds.of(session, application.id), _link(meeting.link, mail.text)
     if meeting.does == "cancels":
         round = _named(known, when, link, mail.received_at)
         # The only one to come, but the mail names another by its link: which one is it?
         if round is not None and (when or not link or round.link in (None, link)):
             round.status = "cancelled"
-        return
+        return None
     if meeting.does == "none" or (when is not None and _past(when, mail.received_at)):
-        return
+        return None
     ends = _when(meeting.ends, meeting.time_zone)
     ends_at = ends.at if ends and when and when.at and ends.at and ends.at >= when.at else None
     person = " ".join(meeting.person.split())[:MAX_PERSON].strip() or None
     said = _Said(when, ends_at, person, link)
     if meeting.does == "moves" and _move(known, said, before, mail.received_at):
-        return
-    _set(session, application, known, said, mail.received_at)
+        return None
+    return _set(session, application, known, said, mail.received_at)
 
 
 def _move(
@@ -174,8 +177,10 @@ def _set(
     known: list[InterviewRound],
     said: _Said,
     received_at: datetime,
-) -> None:
-    """Fill the round of the meeting the mail sets, or add it when it has a date and no round."""
+) -> InterviewRound | None:
+    """Fill the round of the meeting the mail sets, or add it when it has a date and no round;
+    the one added."""
+    added = None
     same = _at(known, said.when) or [
         round
         for round in known
@@ -185,11 +190,13 @@ def _set(
         empty = rounds.Written(
             kind="other", starts_at=None, ends_at=None, person=None, link=None, status="planned"
         )
-        same = [rounds.add(session, application, empty)]
-        same[0].from_mail = ["kind"]  # a round a mail made (rounds.mailed_only)
+        added = rounds.add(session, application, empty)
+        added.from_mail = ["kind"]  # a round a mail made (rounds.mailed_only)
+        same = [added]
     planned = [round for round in same if round.status == "planned"]
     if len(planned) == 1:
         _fill(planned[0], said)
+    return added
 
 
 def _named(

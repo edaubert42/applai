@@ -5,6 +5,7 @@ import ConfirmPanel from "../applications/ConfirmPanel";
 import { currentRound, stage, useRoundTime } from "../shared/lib/rounds";
 import { useSettings } from "../shared/lib/settings";
 import { button } from "../shared/lib/styles";
+import PrepSheet from "./PrepSheet";
 import RoundButton, { orGone } from "./RoundButton";
 import RoundForm from "./RoundForm";
 
@@ -83,6 +84,7 @@ export default function Rounds({ row, onChanged }: { row: Row; onChanged: () => 
                 )}
               </div>
             )}
+            <PrepSheet id={id} round={round} open={open && round.status === "planned"} shown={round.id === currentRound(row)?.id} onChanged={onChanged} />
             {open && deleting === round.id && (
               <ConfirmPanel
                 kind="delete_round" call={() => orGone(api.deleteRound(id, round.id))}

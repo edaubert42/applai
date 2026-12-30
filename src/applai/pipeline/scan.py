@@ -1,6 +1,7 @@
 """The scan's order: the watch finding new offers, and what each one goes through (ADR 0018).
 
-run_scan() reads the job alerts (applai.watch.scan, applai.watch.mail) and the old workflow's
+run_scan() reads the job alerts and the replies (applai.watch.scan, applai.watch.mail), preparing
+the sheet of each interview round a reply adds (applai.pipeline.prep_sheet), and the old workflow's
 Notion database (watch.notion), so « Déjà postulé » knows its offers; then it screens each new
 offer and reads its page (applai.offers.screening, applai.watch.details), reads the screened
 LinkedIn offers through the candidate's LinkedIn MCP server within its pacing
@@ -22,6 +23,7 @@ import time as time_module
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC
+from functools import partial
 from pathlib import Path
 
 from sqlalchemy import Engine, select
@@ -33,6 +35,7 @@ from applai.offers.closed import check_closed
 from applai.offers.screening import rescreen_waiting, screen_offer, screen_read_title
 from applai.offers.triage import TriageError, triage_offer
 from applai.orchestrator import StaleStateError
+from applai.pipeline.prep_sheet import prepare_added
 from applai.pipeline.row_logos import fill_logos
 from applai.pipeline.short_link import Landed, hand_over, watching_landing
 from applai.profile import Profile, ProfileError, load_profile
@@ -139,7 +142,8 @@ def run_scan(
     stopped = cancel.is_set if cancel is not None else _never_stop
     found = Found()
     report("mailbox")
-    found.new_offers = read_mail(engine, data_dir, watch, user_id, found.errors, stopped)
+    prepare = partial(prepare_added, engine, data_dir, watch.runner)
+    found.new_offers = read_mail(engine, data_dir, watch, user_id, found.errors, stopped, prepare)
     sync_for_scan(engine, data_dir)  # before any triage: « Déjà postulé » needs the old rows
     if stopped():
         return found

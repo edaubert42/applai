@@ -8,6 +8,8 @@ from applai.form import form_filler
 from applai.offers.triage import NO_DESCRIPTION
 from applai.texts import form_reader
 from applai.texts.draft.checks import ANSWER_TOO_LONG, INVALID_CITATION, LETTER_STRUCTURE
+from applai.texts.prep_sheet import NO_DESCRIPTION as SHEET_NO_DESCRIPTION
+from applai.texts.prep_sheet import SHEET_REFUSED
 from applai.trace import INTERRUPTED, UNEXPECTED
 
 LOCALES = Path(__file__).parents[1] / "frontend" / "src" / "locales"
@@ -29,6 +31,8 @@ def _codes() -> set[str]:
         LETTER_STRUCTURE,
         ANSWER_TOO_LONG,
         NO_DESCRIPTION,
+        SHEET_NO_DESCRIPTION,
+        SHEET_REFUSED,
         INTERRUPTED,
         UNEXPECTED,
         *PAST,

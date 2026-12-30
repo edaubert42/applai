@@ -145,7 +145,7 @@ The bench is the fixed set of cases every agent version is measured on. A change
 | End to end | fields the candidate changes before sending | ≤ 1 |
 | End to end | cost and duration per application | tracked |
 
-Two benches run today, on the fictional candidate of the demo: Triage (`bench/triage/`, 41 offers, each labeled accept or decline) and Drafting (`bench/drafting/`, 13 offers to draft and 5 sets of sentences labeled supported or unsupported by a human). Each case runs 3 times. The other rows are the plan.
+Three benches run today, on the fictional candidate of the demo: Triage (`bench/triage/`, 41 offers, each labeled accept or decline), Drafting (`bench/drafting/`, 13 offers to draft and 5 sets of sentences labeled supported or unsupported by a human) and the prep sheet (`bench/prep_sheet/`, 1 offer with a requirement no fact covers, to list as a gap). Each case runs 3 times. The other rows are the plan.
 
 Triage on the public bench, 9 December 2026, with `claude-haiku-5-5` (`bench/results/triage.json`):
 
@@ -161,9 +161,10 @@ Precision has no threshold on purpose. A wanted offer that Triage drops is lost,
 ```bash
 uv run python -m applai.bench triage     # recall, precision and cost per offer
 uv run python -m applai.bench drafting   # citations, forms, and the judge's kappa
+uv run python -m applai.bench prep_sheet # the gaps a prep sheet must list
 ```
 
-Both call the Claude CLI and exit 1 under their threshold. A private bench, on real offers the candidate labeled, runs locally with `--private`, and only its totals are printed. Its negatives include offers the candidate read and declined, not only those removed by simple rules: otherwise recall looks better than it is.
+Each calls the Claude CLI and exits 1 under its threshold. A private bench, on real offers the candidate labeled, runs locally with `--private`, and only its totals are printed. Its negatives include offers the candidate read and declined, not only those removed by simple rules: otherwise recall looks better than it is.
 
 ## Run it
 
@@ -232,7 +233,7 @@ applAI runs locally, for one candidate.
 │   ├── texts/                # reading the form, writing, checking: capture, form_reader, drafting, correct, cv, letter...; pdf/ (cv_source: the CV source, read, refused, tailored; printing: an HTML page printed to a checked A4 PDF); gate/ (the answers gate's decisions: decision, cv, rewrite, writing_rules); draft/ (agent, company, fields, answer, base, checks, judge)
 │   ├── form/                 # filling in Chrome, review, final validation: filling, code_fields, sections, form_filler, validation, sent..., and `review/` (`agent`, `problems`, `screen`)
 │   ├── apply/                # the other ways to apply: fast_apply, copilot, copilot_send, copilot_status, by_hand, apply_page
-│   ├── pipeline/             # what runs after what: the only place that names the order (ADR 0018): drafting, the next fill (filling.py), the scan's order (scan.py), what the extension reads while it runs (scan_reads.py), the logos Notion rows miss (row_logos.py) and its schedule (scanner.py), the LinkedIn search beside it (linkedin_search.py) and the reading of what it finds (linkedin_round.py)
+│   ├── pipeline/             # what runs after what: the only place that names the order (ADR 0018): drafting, the next fill (filling.py), the scan's order (scan.py), what the extension reads while it runs (scan_reads.py), the logos Notion rows miss (row_logos.py) and its schedule (scanner.py), the LinkedIn search beside it (linkedin_search.py) and the reading of what it finds (linkedin_round.py), the prep sheet of an interview round (prep_sheet.py)
 │   ├── control/              # control, supervisor, services
 │   ├── demo/                 # the public demo
 │   └── bench/                # the bench runners

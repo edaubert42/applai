@@ -30,6 +30,21 @@ export interface RoundValues {
 export interface Round extends RoundValues {
   id: number;
   position: number | null;
+  /** Kept until a newer one is ready; prep_error: a code, or why the last one asked for is not there. */
+  prep_sheet: PrepSheet | null;
+  prep_error: string | null;
+  preparing: boolean;
+}
+
+/** What to read before a round, as applai.texts.prep_sheet stores it. */
+export interface PrepSheet {
+  kind: RoundValues["kind"]; // the round's when it was written
+  checks: string;
+  /** Each matched, by sentences citing their facts, or a gap, with the facts to confirm that would cover it. */
+  requirements: ({ requirement: string } & ({ sentences: { text: string; facts: string[] }[] } | { to_confirm: string[] }))[];
+  questions: { question: string; facts: string[] }[];
+  to_ask: string[];
+  facts: Record<string, string>; // the text of each fact named
 }
 
 /** One application of the dashboard, or an old-workflow offer, which has no application. */
@@ -167,6 +182,8 @@ export const applicationsApi = {
   changeRound: (id: number, roundId: number, changes: Partial<RoundValues>) =>
     requestEmpty("PATCH", `/api/applications/${id}/rounds/${roundId}`, changes),
   deleteRound: (id: number, roundId: number) => requestEmpty("DELETE", `/api/applications/${id}/rounds/${roundId}`),
+  /** Prepare a planned round's sheet again in the background (202; 409 once not planned, or while one is prepared). */
+  prepareAgain: (id: number, roundId: number) => requestEmpty("POST", `/api/applications/${id}/rounds/${roundId}/prep-sheet`),
   /** Read the form again in Chrome, in the background (202), of an application drafted to reviewed. */
   readAgain: (id: number) => requestEmpty("POST", `/api/applications/${id}/read-again`),
   /** Start a failed stage again:Drafting, Filling, Review or the form read in Chrome runs in the background (202). */

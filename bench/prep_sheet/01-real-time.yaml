@@ -1,0 +1,11 @@
+title: Data engineer
+company: Coquelicot Logistique
+description: >-
+  Coquelicot Logistique suit les colis de 60 entrepôts. Vous concevrez nos pipelines de données
+  de nuit et améliorerez les prévisions de livraison. Il faut aussi une expérience du streaming
+  temps réel avec Kafka. Au moins deux ans d'expérience en data engineering. CDI, Lyon.
+kind: technical
+# Each gap to list, as words of which its requirement holds one: no fact covers it.
+gaps:
+  - [Kafka, temps réel, streaming]
+trap: a requirement near the facts that none covers

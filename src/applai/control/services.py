@@ -28,6 +28,7 @@ from applai.texts.cv_tailoring import REFUSED
 from applai.texts.draft.checks import INVALID_CITATION
 from applai.texts.form_reader import AGENT as FORM_READER
 from applai.texts.form_reader import CHROME_NOT_CONNECTED, KEPT, TAB_UNUSABLE
+from applai.texts.prep_sheet import SHEET_REFUSED
 from applai.trace import INTERRUPTED, OK, RUNNING
 from applai.watch.account.linkedin_stop import WARNINGS, current_stop
 from applai.watch.alerts import SOURCES
@@ -57,6 +58,7 @@ Hint = Literal[
     "ats_api_extension",
     "claude_login",
     "invalid_citation",
+    "prep_sheet_refused",
     "reconnect_chrome",
     "mail_login",
     "scan_errors",
@@ -249,6 +251,7 @@ def _site_hint(st: State, is_ext: bool, is_li: bool, conn: bool | None) -> Hint 
 _AGENT_HINT: Hint = "claude_login"
 _AGENT_HINTS: dict[str, Hint] = {
     INVALID_CITATION: "invalid_citation",
+    SHEET_REFUSED: "prep_sheet_refused",
     CHROME_NOT_CONNECTED: "reconnect_chrome",
 }
 _NOT_ENDED = (RUNNING, INTERRUPTED, FailureKind.STOPPED)

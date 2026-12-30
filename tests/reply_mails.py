@@ -38,10 +38,12 @@ PROPOSED = (
 GITHUB = "notifications@github.com"
 
 
-def sent_application(engine: Engine, company: str, title: str, state: str = "sent") -> int:
+def sent_application(
+    engine: Engine, company: str, title: str, state: str = "sent", offer_state: str = "new"
+) -> int:
     with Session(engine) as session, session.begin():
         offer = Offer(user_id=1, url=f"https://jobs.example.org/{company}/{title}", title=title,
-                      company=company)  # fmt: skip
+                      company=company, state=offer_state)  # fmt: skip
         session.add(offer)
         session.flush()
         application = Application(user_id=1, offer_id=offer.id, state=state)

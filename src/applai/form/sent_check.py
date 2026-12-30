@@ -66,7 +66,7 @@ def check_read(
     for slot, (source, content) in ((s, read[n]) for s, n in kept.FILES.items() if n in read):
         attached[slot] = {"file": source.name} | (
             {"title_line": title_line(source, content, profile.identity)} if slot == "cv"
-            else {"text": "\n".join(_pages(source, content))}
+            else {"text": "\n".join(pages(source, content))}
         )  # fmt: skip
     payload["attachments"] = attached
     payload["sent_answers"] = sent.model_dump(exclude={"notes"}) if sent else None  # not sent
@@ -83,11 +83,11 @@ def check_read(
 def title_line(source: Path, content: bytes, identity: Identity) -> str:
     """The CV's title line: the first line of page 1 that is not the candidate's name."""
     name = fold(f"{identity.first_name} {identity.last_name}")
-    lines = (line.strip() for line in _pages(source, content)[0].splitlines())
+    lines = (line.strip() for line in pages(source, content)[0].splitlines())
     return next((line for line in lines if line and fold(line) != name), "")
 
 
-def _pages(source: Path, content: bytes) -> list[str]:
+def pages(source: Path, content: bytes) -> list[str]:
     """The text of each page, at least one."""
     try:
         return [page.extract_text() for page in PdfReader(io.BytesIO(content)).pages] or [""]

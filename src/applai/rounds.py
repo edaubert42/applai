@@ -9,7 +9,7 @@ The functions that write do it in the caller's session, under the database's wri
 
 from datetime import UTC, date, datetime, timedelta
 from itertools import groupby
-from typing import Literal, NamedTuple, Self
+from typing import Any, Literal, NamedTuple, Self
 from urllib.parse import urlsplit
 
 from pydantic import (
@@ -91,6 +91,9 @@ class Listed(BaseModel):
     person: str | None
     link: str | None
     status: Status
+    prep_sheet: dict[str, Any] | None  # applai.texts.prep_sheet.stored
+    prep_error: str | None  # why the last one asked for is not there
+    preparing: bool = False  # set by applai.api.applications, which alone knows the runs
 
     @field_serializer("starts_at", "ends_at")
     def _utc(self, value: datetime | None) -> str | None:
@@ -134,9 +137,11 @@ def _ranked(rounds: list[InterviewRound]) -> list[Listed]:
     return found
 
 
-def write(round: InterviewRound, written: Written) -> None:
+def write(round: InterviewRound, written: Written) -> bool:
     """Replace every value of round by written's. One of a mail's that changes is the candidate's
-    from then on; one the page only sends back stays the mail's."""
+    from then on; one the page only sends back stays the mail's. Whether its prep sheet starts by
+    itself then: it becomes planned, and none was ever asked for."""
+    starts = written.status == "planned" != round.status
     before = {name: getattr(round, name) for name in MAILED}
     starts_at = written.starts_at and utc(written.starts_at)
     starts_on = round.starts_on if starts_at is None else None
@@ -146,6 +151,7 @@ def write(round: InterviewRound, written: Written) -> None:
     round.starts_at, round.starts_on = starts_at, starts_on
     round.ends_at = written.ends_at and utc(written.ends_at)
     round.from_mail = [name for name in round.from_mail if getattr(round, name) == before[name]]
+    return starts and round.prep_sheet is None and round.prep_error is None
 
 
 def note_move(round: InterviewRound, starts_at: datetime | None, starts_on: date | None) -> None:
@@ -158,14 +164,14 @@ def note_move(round: InterviewRound, starts_at: datetime | None, starts_on: date
         round.was_on, round.was_at = day, round.starts_at
 
 
-def change(round: InterviewRound, changes: dict[str, object]) -> None:
-    """Replace only the values changes names; the round they give is checked whole."""
+def change(round: InterviewRound, changes: dict[str, object]) -> bool:
+    """Replace only the values changes names; the round they give is checked whole. As write."""
     kept = Listed.model_validate(round).model_dump(include=set(Written.model_fields))
-    write(round, Written.model_validate(kept | changes))
+    return write(round, Written.model_validate(kept | changes))
 
 
 def add(session: Session, application: Application, written: Written) -> InterviewRound:
-    """Add a round after the application's last one."""
+    """Add a round after the application's last one, and give it its id."""
     position = max((round.position for round in of(session, application.id)), default=0) + 1
     round = InterviewRound(
         user_id=application.user_id,
@@ -175,6 +181,7 @@ def add(session: Session, application: Application, written: Written) -> Intervi
     )
     write(round, written)
     session.add(round)
+    session.flush()
     return round
 
 

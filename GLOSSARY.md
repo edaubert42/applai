@@ -52,6 +52,10 @@ _Avoid_: Closed (for an application), done
 One meeting or exercise of the company's hiring process on a sent application, with its kind, date, person and link, planned until the candidate says it is done or cancelled, or a mail of the company cancels it. A fact about the application, never a **Stage**, which is applAI's own work.
 _Avoid_: Stage, step
 
+**Prep sheet** (« Fiche de préparation »):
+What the candidate reads before an interview round, prepared once it is planned: what the round checks, each requirement of the offer matched by facts or said to be a gap, the likely questions and what to ask. It never turns a gap into an experience.
+_Avoid_: Briefing, cheat sheet, notes
+
 ## The pipeline
 
 **Stage**:
