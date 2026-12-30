@@ -50,7 +50,8 @@ class Agents(FakeBackend):
         super().__init__([])
         self.feedbacks = list(feedbacks) or [FEEDBACK]
         self.sheets = sheets or [_sheet(FIRST, SECOND)]
-        self.translations: list[Exception] = []
+        self.translations: list[Any] = []
+        self.late: threading.Event | None = None  # what the next translation waits for
         self.hold = threading.Event()
         self.hold.set()
 
@@ -70,6 +71,8 @@ class Agents(FakeBackend):
             output = {"question": f"{sent['language']}: {sent['question']}"}
             if self.translations:
                 output = self.translations.pop(0)
+            late, self.late = self.late, None
+            assert late is None or late.wait(10)
         if isinstance(output, Exception):
             raise output
         return AgentResult(output=output, usage=Usage(model=spec.model, cost_usd=0.1))
@@ -379,6 +382,30 @@ def test_a_question_is_asked_in_the_other_language_once_translated(opened: Opene
     assert "in the language of the answer, whatever the language of the question" in " ".join(
         spec.system_prompt.split()
     )
+
+
+def test_a_hard_question_translated_from_two_rounds_at_once_keeps_its_translation(
+    engine: Engine, opened: Opened
+):
+    agents = Agents()
+    training = opened(agents)
+    assert training.mark("to_work_on") == 204
+    other = _add_round(training.client, _application(engine, "Pivoine Analytics"))
+    agents.translations = [
+        AgentError("training_translation", FailureKind.TIMEOUT),
+        {"question": "Describe a forecast."},
+    ]
+    late = agents.late = threading.Event()  # the first run fails once the second has ended
+    with ThreadPoolExecutor() as pool:
+        first = pool.submit(training.translate)
+        model_asked(agents, 3)  # the two prep sheets, then this one
+        assert other.translate() == 202
+        late.set()
+        assert first.result() == 202
+
+    question = training.question()
+    assert question["translation"] == "Describe a forecast."
+    assert question["translation_error"] is None
 
 
 def test_training_starts_again_at_the_next_question_in_another_tab_too(

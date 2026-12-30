@@ -1,6 +1,6 @@
 import { vi } from "vitest";
 import type {
-  Answer, Applications, BenchResults, BrowserStatus, Card, Control, Costs, CvChange, Draft, FormReview, PrepSheet, ReviewedField, Round, Row, ScanStatus, Service, Services, WritingRule,
+  Answer, Applications, Attempt, BenchResults, BrowserStatus, Card, Control, Costs, CvChange, Draft, FormReview, PrepSheet, ReviewedField, Round, Row, ScanStatus, Service, Services, TrainingQuestion, WritingRule,
 } from "./api";
 
 export interface Call {
@@ -154,6 +154,29 @@ export function aPrepSheet(overrides: Partial<PrepSheet> = {}): PrepSheet {
     questions: [{ question: "Racontez un retard évité.", facts: ["F2"] }, { question: "Conduisez-vous un chariot ?", facts: [] }],
     to_ask: ["Combien de camions par jour ?"],
     facts: { F2: "Retards de livraison réduits de 20 % en 2024.", F4: "Encadre trois caristes." },
+    ...overrides,
+  };
+}
+
+/** A fictional question of a training, from the prep sheet, not tried yet. */
+export function aTrainingQuestion(overrides: Partial<TrainingQuestion> = {}): TrainingQuestion {
+  return {
+    id: 11, origin: "sheet", text: "Racontez un retard évité.", language: "fr", translation: null, translation_error: null,
+    translating: false, mark: null, done: false, attempts: [], suggested: null, ...overrides,
+  };
+}
+
+/** A fictional attempt with its feedback: one passage no fact covers, one advice. */
+export function anAttempt(overrides: Partial<Attempt> = {}): Attempt {
+  return {
+    id: 21, here: true, answer: "J’ai évité un retard dans tous les entrepôts d’Europe.", error: null, running: false,
+    created_at: "2026-12-29T09:00:00Z",
+    feedback: {
+      works: "Vous partez d’un exemple.",
+      to_correct: [{ quotes: ["tous les entrepôts d’Europe"], facts: ["F2"] }, { advice: "Donnez le point de départ", why: "On mesure mieux le progrès." }],
+      stronger: [{ text: "J’ai réduit les retards de 20 %.", facts: ["F2"] }],
+      facts: { F2: "Retards de livraison réduits de 20 % en 2024." },
+    },
     ...overrides,
   };
 }

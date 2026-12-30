@@ -11,6 +11,11 @@ const LOOKS = {
   gaps: ["border-unknown-border bg-unknown-bg", "text-unknown"],
 } as const;
 
+/** The facts named, each a chip with its text on hover. */
+export const factChips = (ids: string[], texts: Record<string, string>) => ids.map((fact) => (
+  <span key={fact} title={texts[fact]} className="inline-block rounded-pill bg-raised px-2 font-semibold whitespace-nowrap text-link">{fact}</span>
+));
+
 /** The prep sheet of a round, or why there is none, with « Refaire la fiche » while one can be prepared
  * (open: the round is planned, its application not refused). shown: unfolded at first. */
 export default function PrepSheet({ id, round, open, shown, onChanged }: {
@@ -47,9 +52,7 @@ export default function PrepSheet({ id, round, open, shown, onChanged }: {
 
 function Parts({ id, sheet }: { id: number; sheet: Sheet }) {
   const { t } = useSettings();
-  const facts = (ids: string[]) => ids.map((fact) => (
-    <span key={fact} title={sheet.facts[fact]} className="inline-block rounded-pill bg-raised px-2 font-semibold whitespace-nowrap text-link">{fact}</span>
-  ));
+  const facts = (ids: string[]) => factChips(ids, sheet.facts);
   const after = (ids: string[]) => facts(ids).flatMap((fact) => [" ", fact]); // in the line of the sentence
   const block = (name: "checks" | "strengths" | "gaps" | "questions" | "to_ask", body: ReactNode, count?: number) => {
     const [box, label] = LOOKS[name === "strengths" || name === "gaps" ? name : "plain"];

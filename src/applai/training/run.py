@@ -103,7 +103,8 @@ def write_translation(
 
     def end(session: Session, translation: str | None, error: str | None) -> None:
         question = session.get_one(TrainingQuestion, question_id)
-        question.translation, question.translation_error = translation, error
+        if question.translation is None:  # else asked for from another application's round too
+            question.translation, question.translation_error = translation, error
 
     _run(database, lock, start, translate, end)
 

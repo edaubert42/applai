@@ -56,6 +56,14 @@ _Avoid_: Stage, step
 What the candidate reads before an interview round, prepared once it is planned: what the round checks, each requirement of the offer matched by facts or said to be a gap, the likely questions and what to ask. It never turns a gap into an experience.
 _Avoid_: Briefing, cheat sheet, notes
 
+**Training** (« Entraînement »):
+What the candidate does on an interview round before it: applAI asks one question at a time, from the prep sheet, from the candidate, or marked to work on in another round, and gives feedback on each answer. It gives no score: the candidate alone marks a question ready or to work on.
+_Avoid_: Mock interview, simulation, practice, exercise (a kind of round)
+
+**Attempt** (« Essai »):
+One answer of the candidate to a question of the training, kept with its date and its feedback. A new attempt never replaces an earlier one.
+_Avoid_: Try, version, answer (alone: an application's)
+
 ## The pipeline
 
 **Stage**:
