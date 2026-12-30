@@ -278,6 +278,8 @@ export default {
   "window.no_offer": "No offer detected",
   "window.no_offer_here": "No offer on this page",
   "window.fill": "Fill with applAI",
+  "window.earlier": "You already applied {n} times at {company}, for “{title}” among others.",
+  "window.earlier.one": "You already applied at {company}: “{title}”.",
   "window.language": "Language",
   "window.no_cv.fr": "No CV in French",
   "window.no_cv.en": "No CV in English",

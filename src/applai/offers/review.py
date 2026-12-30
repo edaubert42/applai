@@ -31,14 +31,13 @@ from sqlalchemy.orm import Session
 
 from applai.models import Label, Offer, OfferState, Triage
 from applai.offers.contract import offer_contract_type
-from applai.offers.earlier import earlier_offers
+from applai.offers.earlier import EarlierApplication, earlier_finder
 from applai.offers.quota import Quota
 from applai.offers.reread import rereadable
 from applai.orchestrator import Actor, move
 from applai.watch.aside import CLOSED, UNREADABLE
 from applai.watch.details import ALERT_ONLY, MAX_PAGE_FAILURES
 from applai.watch.glassdoor import Rating
-from applai.watch.match.offer import company_names
 from applai.watch.notion import SENT_STATUS
 
 OFFER_LEVEL = "offer"
@@ -121,16 +120,6 @@ class DecisionRequest(BaseModel):
     def accepts(self) -> bool:
         """Whether the decision accepts the offer: interested, or fast_apply (ADR 0012)."""
         return self.decision in (Decision.INTERESTED, Decision.FAST_APPLY)
-
-
-class EarlierApplication(BaseModel):
-    """The latest application at the offer's company: its offer's title and company, its
-    status (sent, or the old workflow's Notion status as written), and how many there are."""
-
-    company: str
-    title: str
-    status: str
-    count: int
 
 
 class Card(BaseModel):
@@ -291,20 +280,9 @@ def _cards(session: Session, user_id: int, view: View, min_score: int) -> list[C
 def _mark_earlier(
     session: Session, user_id: int, applied_statuses: Collection[str], found: list[Card]
 ) -> None:
-    earlier = earlier_offers(session, user_id, applied_statuses)
-    names = {offer_id: company_names(entry[2].company) for offer_id, entry in earlier.items()}
+    find = earlier_finder(session, user_id, applied_statuses)
     for card in found:
-        mine = company_names(card.company)
-        same = [
-            entry
-            for offer_id, entry in earlier.items()
-            if offer_id != card.id and mine & names[offer_id]
-        ]
-        if same:
-            _, _, offer, status = max(same, key=lambda entry: entry[:2])
-            card.earlier_application = EarlierApplication(
-                company=offer.company, title=offer.title, status=status, count=len(same)
-            )
+        card.earlier_application = find(card.company, card.id)
 
 
 def _card(offer: Offer, triage: Triage | None, can_reread: bool = False) -> Card:

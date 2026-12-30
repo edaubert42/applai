@@ -20,10 +20,10 @@ from applai.chrome.extension import BROWSER_PREFIX, record_extension_version
 from applai.database import hold_write_lock
 from applai.models import LOCAL_USER_ID, Application, Offer
 from applai.models.base import utc
-from applai.offers.earlier import started_title
+from applai.offers.earlier import EarlierApplication, started_title
 from applai.offers.notifications import mark_shown, refusal, to_notify
 from applai.offers.quota import QuotaError, QuotaFull
-from applai.offers.review import Decision, DecisionRequest, EarlierApplication
+from applai.offers.review import Decision, DecisionRequest
 from applai.settings import SettingsError, notification_min_score
 from applai.watch import notion
 
