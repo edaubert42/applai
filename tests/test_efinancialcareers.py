@@ -71,7 +71,15 @@ RESULTS = (
         "Banque Pivoine",
         _spans("Lyon, France", "CDI"),
     )
-    + _card(SECOND.removeprefix(SITE), "AI Engineer - Finance", "Norvane", _spans("Lyon, France"))
+    + _card(
+        SECOND.removeprefix(SITE),
+        "AI <!----><span>Engineer</span> - Finance",
+        "Nor<b>vane</b>",
+        _spans("Lyon, France"),
+    )
+    # what stands after a result is no part of it
+    + f'<a class="job-title" href="{SITE}/x.id1"><h3>Alertes</h3></a><div class="company">Pub</div>'
+    + '<div class="location"><span>Nantes</span><span>CDD</span></div>'
     + _card(f"{KNOWN}?utm_source=x", "Data engineer", "Cèdre", _spans("Lyon, France", "CDI"))
     + _card(f"{SITE}/entreprise/ferrolis", "Ferrolis recrute", "Ferrolis", _spans("Lyon"))
     + MOST_VIEWED

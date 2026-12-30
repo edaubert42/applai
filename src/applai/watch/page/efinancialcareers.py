@@ -1,9 +1,8 @@
 """New offers on eFinancialCareers, from its public results pages.
 
 The site answers applAI's own requests with a captcha (HTTP 405), so the applAI extension reads
-each search in the candidate's Chrome, signed in to nothing (applai.pipeline.scan_reads, ADR
-0005): one per item of targets.efinancialcareers_searches, as typed in the site's box, within 40
-km (the site's own radius) of the first of targets.search_places; without both, none.
+each search in the candidate's Chrome (applai.pipeline.scan_reads, ADR 0005): one per item of
+targets.efinancialcareers_searches, around the first of targets.search_places.
 """
 
 import re
@@ -20,7 +19,6 @@ _SITE = "https://www.efinancialcareers.fr"
 _PERIOD = "filters.postedDate=SEVEN&pageSize=100"  # a week, on one page: the site's most relevant
 _OFFER = re.compile(rf"{re.escape(_SITE)}/[^/?#]+\.id\d+")
 _RESULT = "component-card-job-search"  # the « most viewed » cards beside the results lack it
-_NO_MATCH = "aucune offre ne correspond"
 
 
 def queries(profile: Profile) -> list[str]:
@@ -37,23 +35,21 @@ def is_search(query: str) -> bool:
 
 
 class _Reader(HTMLParser):
-    """The page's text and its result cards, each field of a card being one text."""
+    """The page's text and its result cards, by field."""
 
     def __init__(self) -> None:
         super().__init__()
         self.text: list[str] = []
         self.cards: list[dict[str, str]] = []
         self._card: dict[str, str] | None = None  # the open result
-        self._fields: list[str] = []  # what the card's next texts are
+        self._fields: list[str] = []  # the one read, then those of the next spans
         self._skip = False  # in a script or a style
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         attributes = {name: value or "" for name, value in attrs}
         classes = attributes.get("class", "").split()
         self._skip = tag in {"script", "style"}
-        if tag == "efc-job-card":
-            self._card = None
-        elif _RESULT in classes:
+        if _RESULT in classes:
             self._card = {}
             self.cards.append(self._card)
         elif self._card is not None and "job-title" in classes:
@@ -67,16 +63,19 @@ class _Reader(HTMLParser):
 
     def handle_endtag(self, tag: str) -> None:
         self._skip = False
-        if tag in {"h3", "div"}:
+        if tag == "efc-job-card":
+            self._card = None
+        elif tag in {"h3", "div"}:
             self._fields = []
+        elif tag == "span" and len(self._fields) > 1:
+            self._fields.pop(0)
 
     def handle_data(self, data: str) -> None:
-        text = " ".join(data.split())
-        if self._skip or not text:
+        if self._skip:
             return
-        self.text.append(text)
+        self.text.append(data)
         if self._card is not None and self._fields:
-            self._card[self._fields.pop(0)] = text
+            self._card[self._fields[0]] = self._card.get(self._fields[0], "") + data
 
 
 def read_results(html: str) -> list[Match] | None:
@@ -86,7 +85,8 @@ def read_results(html: str) -> list[Match] | None:
     reader.close()
     found: list[Match] = []
     for card in reader.cards:
-        url = _OFFER.match(urljoin(_SITE, card.pop("url", "")))
-        if url and card.get("title"):
-            found.append(Match(url=url[0], **card))
-    return found if found or _NO_MATCH in fold(" ".join(reader.text)) else None
+        fields = {name: " ".join(text.split()) for name, text in card.items() if text.strip()}
+        url = _OFFER.match(urljoin(_SITE, fields.pop("url", "")))
+        if url and "title" in fields:
+            found.append(Match(url=url[0], **fields))
+    return found if found or "aucune offre ne correspond" in fold(" ".join(reader.text)) else None
