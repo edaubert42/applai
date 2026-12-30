@@ -181,11 +181,10 @@ def _set(
     """Fill the round of the meeting the mail sets, or add it when it has a date and no round;
     the one added."""
     added = None
-    same = _at(known, said.when) or [
-        round
-        for round in known
-        if said.link and round.link == said.link and _to_come(round, received_at)
-    ]
+    linked = [round for round in known if said.link and round.link == said.link]
+    same = _at(known, said.when) or [round for round in linked if _to_come(round, received_at)]
+    if len(same) > 1:  # its link says which one
+        same = [round for round in same if round in linked] or same
     if not same and said.when is not None:
         empty = rounds.Written(
             kind="other", starts_at=None, ends_at=None, person=None, link=None, status="planned"
@@ -208,7 +207,7 @@ def _named(
     linked = [round for round in known if link and round.link == link]
     if when is None:
         found = linked or [round for round in known if _to_come(round, received_at)]
-    elif found := _at(known, when) if when.at else [r for r in known if _same(r, when)]:
+    elif found := _at(known, when):
         found = [round for round in found if round in linked] if len(found) > 1 else found
     else:
         found = [round for round in linked if round.starts_at is None and round.starts_on is None]
@@ -253,10 +252,11 @@ def _to_come(round: InterviewRound, at: datetime) -> bool:
 
 
 def _at(known: list[InterviewRound], when: _When | None) -> list[InterviewRound]:
-    """The rounds that start exactly then, else as far as both say."""
+    """The rounds that start exactly then, else as far as both say; of a day alone, each of that
+    day, with a time or not."""
     if when is None:
         return []
-    exact = [round for round in known if _starts(round, when)]
+    exact = [round for round in known if when.at and _starts(round, when)]
     return exact or [round for round in known if _same(round, when)]
 
 
