@@ -157,7 +157,8 @@ def test_a_letter_naming_the_company_without_its_legal_form_passes_the_answers_g
     draft_application(runner, engine, application_id, load_profile(data_dir), data_dir)
 
     with Session(engine) as session:
-        assert session.scalars(select(DraftAnswer.judge_issues)).one() == issues
+        stored = session.scalars(select(DraftAnswer.judge_issues)).one()
+    assert stored == [*issues, {"sentence": None, "reason": "opening_from_offer"}]
     if issues:
         assert _stopped_at(data_dir, engine, application_id, "drafted") == "judge_warning"
     else:

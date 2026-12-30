@@ -46,6 +46,7 @@ IDENTITY = [_field("Nom complet", "text"), _field("E-mail", "email"),
 QUESTION = _field("Pourquoi Pivoine Analytics ?", "textarea")
 EXTRA_DOCUMENTS = _field("Autres documents", "file")
 LETTER_FIELD = _field("Lettre de motivation", "textarea")
+FROM_OFFER = {"sentence": None, "reason": "opening_from_offer"}  # no company fact is stored
 SENTENCE = "J'ai construit la prévision des délais de livraison de 120 entrepôts."
 # Facts the agent must never see nor cite, beside the demo's F4 (to_confirm), F5 (forbidden).
 HIDDEN = (
@@ -376,7 +377,7 @@ def test_a_letter_is_stored_in_paragraphs_between_a_greeting_and_a_sign_off_in_t
     assert answer.text == f"{greeting}\n\n{BODY}\n\n{sign_off}\nJeanne Dupont"
     # Every sentence of every paragraph is kept with its citations, and judged.
     assert [s["facts"] for s in answer.sentences] == [["F1"], ["F3"], ["F2"], ["F1"]]
-    assert answer.judge_issues == []
+    assert answer.judge_issues == [FROM_OFFER]
     assert _get(engine, application_id).state == "drafted"
 
 
@@ -505,7 +506,8 @@ def test_a_message_field_with_no_letter_asked_elsewhere_gets_the_cover_letter(
     assert sent["questions"] == []
     assert sent["cover_letter"] == {"field": 4, "label": TO_RECRUITER["label"]}
     [answer] = _answers(engine)
-    assert (answer.kind, answer.field_index, answer.judge_issues) == ("cover_letter", 4, [])
+    assert (answer.kind, answer.field_index) == ("cover_letter", 4)
+    assert answer.judge_issues == [FROM_OFFER]
     letter = "\n\n".join(["Le suivi des ventes de Brasserie Lumen m'intéresse.",
                           *BODY.split("\n\n")[1:]])  # fmt: skip
     assert answer.text == f"Madame, Monsieur,\n\n{letter}\n\nCordialement,\nJeanne Dupont"
@@ -579,7 +581,8 @@ NAMED = [{"text": "Le suivi des prêts chez BRÎGHTLAKE m'intéresse.", "facts":
 
 @pytest.mark.parametrize(
     ("field", "body", "issues"),
-    [(LETTER_FIELD, PARAGRAPHS, [NOT_NAMED]), (LETTER_FIELD, [NAMED, *PARAGRAPHS[1:]], []),
+    [(LETTER_FIELD, PARAGRAPHS, [NOT_NAMED, FROM_OFFER]),
+     (LETTER_FIELD, [NAMED, *PARAGRAPHS[1:]], [FROM_OFFER]),
      (MESSAGE_FIELD, [_sentences("F3")], [NOT_NAMED]), (MESSAGE_FIELD, [NAMED], [])],
     ids=["letter", "letter-naming-it", "message", "message-naming-it"],
 )  # fmt: skip
@@ -618,11 +621,11 @@ def test_a_letter_or_a_message_that_never_names_the_company_gets_company_not_nam
 @pytest.mark.parametrize(
     ("company", "issues"),
     [
-        ("SA", [NOT_NAMED]),
-        ("", [NOT_NAMED]),
-        ("Brightlake SA", []),
-        ("Brightlake Groupe", []),
-        ("Groupe Brightlake", [NOT_NAMED]),
+        ("SA", [NOT_NAMED, FROM_OFFER]),
+        ("", [NOT_NAMED, FROM_OFFER]),
+        ("Brightlake SA", [FROM_OFFER]),
+        ("Brightlake Groupe", [FROM_OFFER]),
+        ("Groupe Brightlake", [NOT_NAMED, FROM_OFFER]),
     ],
     ids=["legal-form-alone", "empty", "sa-dropped", "groupe-dropped", "leading-groupe-kept"],
 )

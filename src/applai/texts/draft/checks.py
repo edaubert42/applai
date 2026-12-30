@@ -7,6 +7,7 @@ outcome says which, and DraftingError why. A passage written again alone
 run, or the candidate's own.
 """
 
+from collections.abc import Collection
 from typing import Any, NoReturn
 
 from sqlalchemy import Engine
@@ -21,6 +22,7 @@ from applai.texts.draft.answer import (
     length_problem,
     letter_problem,
 )
+from applai.texts.draft.company import company_facts
 
 INVALID_CITATION = "invalid_citation"  # the outcome of a run whose citations code refused
 # The outcome of a run whose letter code refused for its structure; past runs have
@@ -47,7 +49,8 @@ def check(
     structure, its body of words words, from and to, then each text's length. Else records the
     first problem's outcome on the run and raises DraftingError."""
     run_id = _run_id(run_id)
-    _check_citations(database, run_id, [sentences for _, _, sentences, _ in answers], profile)
+    cited = [(kind, sentences) for kind, _, sentences, _ in answers]
+    _check_citations(database, run_id, cited, profile)
     for kind, _, sentences, _ in answers:
         if kind == COVER_LETTER:
             _check_structure(database, run_id, sentences, words)
@@ -56,13 +59,26 @@ def check(
     return run_id
 
 
-def citation_problem(sentences: list[dict[str, Any]], profile: Profile) -> str | None:
-    """Why a sentence may not be written, or None: each cites only facts it may use."""
+def citation_problem(
+    sentences: list[dict[str, Any]], profile: Profile, company: Collection[str] | None = None
+) -> str | None:
+    """Why a sentence may not be written, or None: each cites only facts it may use. company holds
+    the ids of the company facts a cover letter may cite; None for any other answer, which may
+    cite none."""
     facts = {fact.id: fact for fact in profile.facts}
     for sentence in sentences:
         if not sentence["facts"]:
             return "a sentence cites no fact"
         for fact_id in sentence["facts"]:
+            if fact_id.startswith("C"):  # a company fact's id: a candidate's fact has an F
+                if company is None:
+                    return f"a sentence outside the cover letter cites #{fact_id}, a company fact"
+                if fact_id not in company:
+                    return (
+                        f"a sentence cites #{fact_id}, which is not a company fact of the"
+                        " application"
+                    )
+                continue
             fact = facts.get(fact_id)
             if fact is None:
                 return f"a sentence cites #{fact_id}, which is not in the profile"
@@ -80,11 +96,16 @@ def _run_id(run_id: int | None) -> int:
 
 
 def _check_citations(
-    database: Engine, run_id: int, answers: list[list[dict[str, Any]]], profile: Profile
+    database: Engine, run_id: int, answers: list[tuple[str, list[dict[str, Any]]]], profile: Profile
 ) -> None:
-    """Refuse the run if a sentence of its answers cites a fact it may not use (ADR 0008)."""
-    for sentences in answers:
-        if problem := citation_problem(sentences, profile):
+    """Refuse the run if a sentence of its answers, each with its kind, cites a fact it may not
+    use (ADR 0008): of the company, only its application's, in its cover letter."""
+    with Session(database) as session:
+        application_id = session.get_one(AgentRun, run_id).application_id
+        company = company_facts(session, application_id) if application_id is not None else {}
+    for kind, sentences in answers:
+        citable = company if kind == COVER_LETTER else None
+        if problem := citation_problem(sentences, profile, citable):
             _refuse(database, run_id, INVALID_CITATION, problem)
 
 

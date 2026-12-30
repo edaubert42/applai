@@ -8,8 +8,9 @@ too many facts or does not name the company, or a letter does not name it, is no
 4 paragraphs of 250 to 300 words, or opens or ends as the base letter does (form_mismatch): the
 bench fails when any is. A letter is drafted with the demo candidate's base letter, as Drafting
 receives it. An offer case may give the candidate's past edits, as Drafting receives them,
-questions whose answer must then be a short title, and words its letter must leave unsaid: the
-bench fails when one is not. A judge case lists sentences citing facts, each
+questions whose answer must then be a short title, words its letter must leave unsaid, and
+company facts with the one its letter's first paragraph must cite: the bench fails when one is
+not. A judge case lists sentences citing facts, each
 labeled supported or unsupported by a human; the judge reads each case RUNS times, as it reads
 one application, and the bench fails when Cohen's kappa between its verdicts and the labels is
 under KAPPA_THRESHOLD. A failed Drafting run (its schema refuses an uncited sentence) fails the
@@ -68,6 +69,14 @@ class Edit(_Case):
     after: _Text
 
 
+class CompanyFact(_Case):
+    """One company fact, as applai.texts.draft.company.prompt_company_facts gives it, its id
+    being C and its place in the case's list."""
+
+    text: _Text
+    quote: _Text
+
+
 class OfferCase(_Case):
     title: _Text
     company: _Text
@@ -77,7 +86,14 @@ class OfferCase(_Case):
     edits: list[Edit] = []
     short_titles: list[_Text] = []  # questions whose answer must be a short title
     unsaid: list[_Text] = []  # words its cover letter must not say
+    company_facts: list[CompanyFact] = []
+    opens_on: _Text | None = None  # the company fact its cover letter's first paragraph must cite
     trap: _Text | None = None
+
+    @property
+    def sent_facts(self) -> list[dict[str, str]]:
+        """Its company facts as Drafting's input receives them."""
+        return [{"id": f"C{n}", **f.model_dump()} for n, f in enumerate(self.company_facts, 1)]
 
     @property
     def labels(self) -> list[str]:
@@ -90,8 +106,10 @@ class OfferCase(_Case):
             raise ValueError("an offer case needs questions or a cover letter")
         if not set(self.short_titles) <= set(self.labels):
             raise ValueError("a short title is expected only for a question of the case")
-        if self.unsaid and not self.cover_letter:
-            raise ValueError("words are unsaid only in a cover letter")
+        if (self.unsaid or self.company_facts) and not self.cover_letter:
+            raise ValueError("words are unsaid, and company facts cited, only in a cover letter")
+        if self.opens_on is not None and self.opens_on not in {f["id"] for f in self.sent_facts}:
+            raise ValueError("a letter opens only on a company fact of the case")
         return self
 
 
@@ -156,6 +174,8 @@ class _Totals:
     titles: int = 0  # answers expected as a short title
     short: int = 0  # of those, the ones that are
     said: int = 0  # letters that say a word their case wants unsaid
+    openings: int = 0  # letters expected to open on a company fact
+    opened: int = 0  # of those, the ones that do
 
     @property
     def invalid_rate(self) -> float | None:
@@ -248,9 +268,18 @@ def _draft(runner: AgentRunner, case: OfferCase, profile: Profile, totals: _Tota
     edits = [edit.model_dump() for edit in case.edits]
     totals.drafting_runs += 1
     totals.titles += len(case.short_titles)
+    totals.openings += case.opens_on is not None
     try:
         result = runner.run_agent(
-            drafting_spec(offer, fields, questions, letter, profile, edits=edits)
+            drafting_spec(
+                offer,
+                fields,
+                questions,
+                letter,
+                profile,
+                edits=edits,
+                company_facts=case.sent_facts,
+            )
         )
     except AgentError:
         totals.failed += 1
@@ -269,9 +298,12 @@ def _draft(runner: AgentRunner, case: OfferCase, profile: Profile, totals: _Tota
         body = paragraphed(result.output["cover_letter"])
         drafted.append((COVER_LETTER, fields[letter], body))
         totals.said += any(has_words(rendered(body), word) for word in case.unsaid)
-    sentences = [s for _, _, answer in drafted for s in answer]
-    totals.sentences += len(sentences)
-    totals.invalid += sum(citation_problem([s], profile) is not None for s in sentences)
+        totals.opened += any(case.opens_on in s["facts"] for s in body if s["paragraph"] == 0)
+    known = [fact["id"] for fact in case.sent_facts]
+    for kind, _, answer in drafted:
+        citable = known if kind == COVER_LETTER else None
+        totals.sentences += len(answer)
+        totals.invalid += sum(citation_problem([s], profile, citable) is not None for s in answer)
     checked = [form_mismatch(kind, f, answer, offer, profile) for kind, f, answer in drafted]
     totals.checked += sum(mismatch is not None for mismatch in checked)
     totals.mismatched += sum(mismatch is True for mismatch in checked)
@@ -305,6 +337,8 @@ def _failures(totals: _Totals) -> list[str]:
         failures.append("an answer expected as a short title is a sentence")
     if totals.said:
         failures.append(f"{totals.said} letters say a word their case wants unsaid")
+    if totals.opened < totals.openings:
+        failures.append("a letter does not open on the company fact its case expects")
     return failures
 
 
@@ -323,6 +357,8 @@ def _summary(totals: _Totals) -> list[str]:
         f"- Short titles: {totals.short} of {totals.titles} answers expected as a short title,"
         " threshold all",
         f"- Unsaid words: {totals.said} letters say one, threshold 0",
+        f"- Openings: {totals.opened} of {totals.openings} letters open on the company fact"
+        " expected, threshold all",
         f"- Cost: ${cost:.4f} in all, Drafting ${totals.drafting_cost:.4f}, judge"
         f" ${totals.judge_cost:.4f}",
         f"- Runs: {totals.drafting_runs} Drafting ({DRAFTING_MODEL}), {totals.judge_runs} judge"

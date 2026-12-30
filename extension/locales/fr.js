@@ -65,6 +65,8 @@ export default {
   "message.judge_answer.short_value": "un champ court attend une valeur, pas une phrase.",
   "message.judge_answer.company_not_named": "la lettre ou le message ne nomme pas l'entreprise.",
   "message.judge_answer.opening_reused": "la lettre commence comme une autre de vos lettres.",
+  "message.judge_answer.opening_without_company_fact": "l'ouverture ne cite aucun des faits trouvés sur l'entreprise.",
+  "message.judge_answer.opening_from_offer": "rien de solide trouvé sur l'entreprise : l'ouverture part de l'offre seule, elle est plus faible.",
   "message.refused_sent": "Cette candidature est déjà envoyée.",
   "message.refused_by_company": "L'entreprise a déjà refusé cette candidature.",
   "message.refused_dropped": "Cette candidature est abandonnée.",

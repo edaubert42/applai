@@ -50,7 +50,8 @@ class AnswerRequest(BaseModel):
 
 class CitedFact(BaseModel):
     id: str
-    text: str | None  # none: no longer in the profile
+    text: str | None  # none: no longer in the profile, or a company fact no longer stored
+    url: str | None = None  # a company fact's page
 
 
 class NotFound(Exception):

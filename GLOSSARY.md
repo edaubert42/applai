@@ -13,7 +13,7 @@ A job posting found by the watch, identified by its official URL.
 _Avoid_: Job, listing, posting, opportunity
 
 **Company fact** (« Fait sur l'entreprise »):
-One precise thing the company did or does that matters for the job (a client project, a product, a way of working), with the sentence that says it and its page. It says nothing about the candidate: a **Fact** does.
+One precise thing the company did or does that matters for the job (a client project, a product, a way of working), with the sentence that says it and its page. A cover letter opens on one and cites it (`C1`). It says nothing about the candidate: a **Fact** does.
 _Avoid_: Company info, company news, fact (alone)
 
 **Application** (« Candidature »):
@@ -170,7 +170,7 @@ One job, internship or project in the candidate's past, detailed enough to answe
 _Avoid_: Position, role, job (for past work)
 
 **Fact** (« Fait », `#F12`):
-One numbered statement about the candidate that agents are allowed to write. Every drafted sentence cites one.
+One numbered statement about the candidate that agents are allowed to write. Every drafted sentence cites one, or a **Company fact** in a cover letter.
 _Avoid_: Claim, data point, info
 
 **Fact status**:

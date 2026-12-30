@@ -43,12 +43,12 @@ from applai.texts.draft.answer import (
     AnswerStatus,
     answer_text,
     paragraphed,
-    sentence_text,
 )
 from applai.texts.draft.checks import DraftingError, _run_id, check
+from applai.texts.draft.company import company_facts, prompt_company_facts
 from applai.texts.draft.judge import judge_answers
 from applai.texts.draft.opening import flag_opening, prompt_openings
-from applai.texts.gate.decision import CitedFact, GateRefused, NotFound, owned_application
+from applai.texts.gate.decision import GateRefused, NotFound, owned_application
 from applai.texts.gate.rewrite import answer_label
 
 VARIANTS, KEPT = 3, 2  # the versions asked, and the fewest an ask keeps
@@ -134,10 +134,11 @@ def ask(
                 variants = application.answer_variants or {}
                 application.answer_variants = variants | {str(on.answer_id): stored}
                 application.draft_error = kept_error(application)
+                company = company_facts(session, on.application_id)
         except (AgentError, DraftingError) as error:
             _record(database, on, error)
             raise
-    return [_view(version, profile) for version in stored["versions"]]
+    return [_view(version, profile, company) for version in stored["versions"]]
 
 
 def _record(database: Engine, on: On, error: Exception) -> None:
@@ -165,11 +166,14 @@ def _drafted(
         lang, formal = application.copilot_language, answer.formal
         by_hand = application.by_hand_at is not None  # as a rewrite's
         written = prompt_written(session, application.id, index) if by_hand else None
-        openings = prompt_openings(session, application.id, kind == COVER_LETTER)
+        opens = (  # what a letter's opening is written from
+            prompt_openings(session, application.id, kind == COVER_LETTER),
+            prompt_company_facts(session, application.id, kind == COVER_LETTER),
+        )
     letter, ids = kind == COVER_LETTER, (offer.id, on.application_id)
     questions, at = ([], index) if letter else ([index], None)
     spec = drafting_spec(
-        sent, fields, questions, at, profile, None, None, rules, edits, lang, written, openings
+        sent, fields, questions, at, profile, None, None, rules, edits, lang, written, *opens
     )
     spec = _spec(spec, letter, asked)
     result = runner.run_agent(spec, database=database, offer_id=ids[0], application_id=ids[1])
@@ -201,15 +205,8 @@ def _drafted(
     return {"run_id": run_id, "instruction": request.instruction, "versions": versions}
 
 
-def _view(version: dict[str, Any], profile: Profile) -> Variant:
-    facts = {fact.id: fact.text for fact in profile.facts}
-    sentences = [
-        c.Sentence(
-            text=sentence_text(s["text"]),
-            facts=[CitedFact(id=i, text=facts.get(i)) for i in s["facts"]],
-        )
-        for s in version["sentences"]
-    ]
+def _view(version: dict[str, Any], profile: Profile, company: dict[str, dict[str, str]]) -> Variant:
+    sentences = c.cited_sentences(version["sentences"], profile, company)
     warnings = c.judge_warnings(version["judge_issues"])
     return Variant(text=version["text"], sentences=sentences, warnings=warnings)
 
