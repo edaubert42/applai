@@ -1,7 +1,10 @@
 """An offer's public LinkedIn page, read signed in to nothing (applai.pipeline.linkedin_round), and
 the header that opens the text the MCP server gives (applai.watch.linkedin)."""
 
+from datetime import datetime
+
 import httpx2
+from sqlalchemy.orm import Session
 
 from applai.models import Offer
 from applai.watch.details import PageError, page_answered
@@ -10,15 +13,16 @@ from applai.watch.page.content import linkedin_text, read_page
 from applai.watch.page.linkedin_search import get_signed_out
 
 
-def read_offer(http: httpx2.Client, url: str) -> str:
-    """The HTML of the page of the offer at url, which gives its text or says it is closed; else
-    PageError: an HTTP error, a sign-in page, a page without the text. A redirect is followed once,
-    to the same offer's address only: a removed offer's leads to other offers."""
+def read_offer(session: Session, http: httpx2.Client, offer: Offer, now: datetime) -> str:
+    """The HTML of the offer's page, which gives its text or says it is closed; else PageError: an
+    HTTP error, a sign-in page, a page without the text. A redirect is followed once, to the same
+    offer's address only: a removed offer's leads to other offers. Commits each request, at now."""
+    offer_id, url = offer.id, offer.url
     try:
-        response = get_signed_out(http, url)
+        response = get_signed_out(session, http, url, now, offer_id)
         moved = str(response.next_request.url) if response.next_request else ""
         if moved and linkedin_job_id(moved) == linkedin_job_id(url):
-            response = get_signed_out(http, moved)
+            response = get_signed_out(session, http, moved, now, offer_id)
     except httpx2.HTTPError as error:
         raise PageError(f"the page could not be read: {type(error).__name__}") from None
     if response.status_code != 200:
