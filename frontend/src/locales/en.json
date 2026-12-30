@@ -238,6 +238,7 @@
   "rounds.process.to_record": "To record",
   "rounds.process.to_schedule": "To schedule",
   "rounds.process.waiting": "Waiting",
+  "rounds.hint.answer_late": "The date they gave for their answer has passed ({day})",
   "rounds.until": "until {at}",
   "rounds.kind.first_call": "First call",
   "rounds.kind.team": "Team interview",

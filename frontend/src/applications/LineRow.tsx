@@ -32,7 +32,7 @@ export default function LineRow({
   onTrace: (row: Row) => void;
   onStale: () => void;
 }) {
-  const { t, lookup, formatTime, formatDay } = useSettings();
+  const { t, lookup, formatTime, formatDay, formatDate } = useSettings();
   const time = useRoundTime();
   const id = row.id;
   const sent = row.state === "sent" || row.state === "refused"; // a refusal does not unsend it
@@ -71,8 +71,8 @@ export default function LineRow({
         {/* Never wraps: in a narrow column, the texts are cut. */}
         <div className="flex min-w-0 basis-full items-center gap-2 [&_summary]:border-transparent [&_summary]:px-3">
           <Logo card={row} className="size-9 shrink-0 rounded-xl" />
-          <span title={row.company} className="max-w-40 min-w-12 flex-1 truncate text-sm font-semibold text-link">{row.company}</span>
-          <h3 className="min-w-24 flex-2 font-semibold">
+          <span title={row.company} className="w-40 min-w-12 truncate text-sm font-semibold text-link">{row.company}</span>
+          <h3 className="min-w-24 flex-1 font-semibold">
             {id !== null && sent ? (
               <button
                 ref={titleButton}
@@ -87,17 +87,16 @@ export default function LineRow({
               <span title={row.title} className="block min-h-11 truncate leading-11">{row.title}</span>
             )}
           </h3>
-          {place && (
-            <span title={place} className={`max-w-48 min-w-0 truncate text-sm ${fact ? "rounded-pill bg-raised px-3 py-1 font-semibold text-link" : "text-muted"}`}>
-              {place}
-            </span>
-          )}
-          <time dateTime={row.changed_at} title={when ?? undefined} className={`min-w-0 truncate text-sm ${row.process === "upcoming" || row.process === "to_record" ? "font-semibold" : "text-muted"}`}>
-            {when}
-          </time>
           {id !== null && toRecord && (
             <RoundButton id={id} round={toRecord} status="done" onDone={onStale} onMarked={() => onDebrief(row, toRecord.id, titleButton.current)} />
           )}
+          {/* Fixed widths, the place kept even empty: the columns line up from one row to the next. */}
+          <span title={place || undefined} className={`w-28 min-w-0 truncate text-sm ${fact ? "rounded-pill bg-raised px-3 py-1 text-center font-semibold text-link" : "text-muted"}`}>
+            {place}
+          </span>
+          <time dateTime={row.changed_at} title={when ?? undefined} className={`w-40 min-w-0 truncate text-right text-sm ${row.process === "upcoming" || row.process === "to_record" ? "font-semibold" : "text-muted"}`}>
+            {when}
+          </time>
           <MoreMenu label={t("applications.more")}>
             {canRescue && !confirmRescue && (
               <button type="button" onClick={() => setConfirmRescue(true)} className={button}>
@@ -116,6 +115,7 @@ export default function LineRow({
           </MoreMenu>
         </div>
         {row.state === "sent" && <RefusalNote row={row} onDone={onStale} />}
+        {row.answer_late && <p className="basis-full text-sm text-muted">{t("rounds.hint.answer_late", { day: formatDate(row.answer_late) })}</p>}
         <DuplicateLine row={row} />
         {canRescue && confirmRescue && (
           <ConfirmPanel kind="rescue" call={() => api.rescueApplication(id)} onDone={onStale} onCancel={() => setConfirmRescue(false)} />

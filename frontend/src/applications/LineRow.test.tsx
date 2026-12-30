@@ -131,6 +131,35 @@ describe("a line of Sent, In process or Ended", () => {
     expect(within(li()).getByText(fr["applications.duplicate_of"].replace("{title}", "Cariste").replace("{company}", "Quai Nord"))).toBeTruthy();
   });
 
+  it("keeps the same columns on every line, filled or not, Done on their left", async () => {
+    await open("in_process", {
+      interviews: [
+        app({ ...round({ ends_at: AT }), process: "to_record" }),
+        app({ id: 5, offer_id: 5, title: "Cariste", interview_at: AT }),
+      ],
+    });
+    const columns = (title: string) => {
+      const cells = [...(li(title).querySelector("h3")?.parentElement?.children ?? [])];
+      return cells.slice(cells.findIndex((cell) => cell.tagName === "H3") + 1).map((cell) => cell.tagName);
+    };
+
+    expect(columns(TITLE)).toEqual(["BUTTON", "SPAN", "TIME", "DETAILS"]);
+    expect(columns("Cariste")).toEqual(["SPAN", "TIME", "DETAILS"]);
+    cleanup();
+    await open("sent", { sent: [app({ title: "Magasinier", contract_type: null })] });
+    expect(columns("Magasinier")).toEqual(["SPAN", "TIME", "DETAILS"]);
+  });
+
+  it.each([
+    ["past", "2027-01-12", 1],
+    ["not given or not past", null, 0],
+  ])("says under the row that their answer date has passed: %s", async (_, late, shown) => {
+    await open("in_process", { interviews: [app({ ...round({ status: "done" }), process: "waiting", answer_late: late })] });
+
+    const said = fr["rounds.hint.answer_late"].replace("{day}", "12 janvier 2027");
+    expect(within(li()).queryAllByText(said)).toHaveLength(shown);
+  });
+
   it.each([
     ["applications.interview", "interview", "applications.interview_failed"],
     ["applications.exchange", "exchange", "applications.exchange_failed"],
