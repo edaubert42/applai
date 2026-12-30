@@ -7,6 +7,7 @@ import hashlib
 import json
 import re
 import time
+import unicodedata
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -37,6 +38,12 @@ class Mail:
     received: datetime
     html: str  # the body: Graph's text of it when asked for text, as listed here
     subject: str = ""
+    name: str = "Alerte"  # the sender's
+
+
+def _plain(text: str) -> str:
+    """As Graph's search compares: without case nor accents, apostrophes as they are."""
+    return re.sub(r"[̀-ͯ]", "", unicodedata.normalize("NFKD", text)).lower()
 
 
 def alert_mail(sender: str, received: datetime = NOW - timedelta(hours=1), id: str = "") -> Mail:
@@ -63,6 +70,8 @@ class FakeMicrosoft:
         self.redirects_loop = False  # a click-tracking link that never leads anywhere
         self.offers_by_query = False  # the offer's site tells its offers apart by the query
         self.consent_targets: list[str] | None = None  # Google sends clicks to its consent page
+        self.searches: list[str] = []  # the $search of each search of the mailbox
+        self.search_failures: list[int | Exception] = []  # what the next searches get instead
         self.filters: list[str] = []  # of each listing of the mailbox
         self.listed: list[str] = []  # the id of each mail a listing gave
         self.bodies_read: list[str] = []
@@ -163,6 +172,8 @@ class FakeMicrosoft:
                 200, json={"body": {"contentType": "html", "content": mail.html}}
             )
         params = request.url.params
+        if "$search" in params:
+            return self._search(request)
         asked = re.fullmatch(
             r"receivedDateTime ge (\S+) and from/emailAddress/address ne '([^']+)'",
             params["$filter"],
@@ -177,9 +188,47 @@ class FakeMicrosoft:
             key=lambda m: m.received,
         )
         self.listed += [mail.id for mail in mails[skip : skip + 2]]
+        return self._page(request, mails)
+
+    def _search(self, request: httpx2.Request) -> httpx2.Response:
+        """The mails that match, newest first, as Graph searched a real personal mailbox (#1551):
+        a phrase matches from the start of a word on, the date goes inside the outer quotes, and
+        no $filter nor $orderby goes with it."""
+        params = request.url.params
+        if not params.get("$skip"):
+            self.searches.append(params["$search"])
+        if self.search_failures:
+            failure = self.search_failures.pop(0)
+            if isinstance(failure, Exception):
+                raise failure
+            return httpx2.Response(failure, json={"error": {"code": "ServiceUnavailable"}})
+        asked = re.fullmatch(r'"(.+) AND received>=(\d{4}-\d\d-\d\d)"', params["$search"])
+        if asked is None or re.search(r'(?<!\\)"', asked[1]) or {"$filter", "$orderby"} & {*params}:
+            return httpx2.Response(400, json={"error": {"code": "BadRequest"}})
+        terms = [
+            re.fullmatch(r'(?:(from|subject):)?(?:\\"(.+)\\"|(\w+))', term)
+            for term in asked[1].strip("()").split(" OR ")
+        ]
+
+        def matches(mail: Mail) -> bool:
+            parts = {"from": f"{mail.name} {mail.sender}", "subject": mail.subject}
+            parts[""] = " ".join([*parts.values(), *mail.html.split()])
+            return any(
+                re.search(rf"(?<!\w){re.escape(_plain(t[2] or t[3]))}", _plain(parts[t[1] or ""]))
+                for t in terms
+                if t
+            )
+
+        since = datetime.fromisoformat(asked[2]).replace(tzinfo=UTC)
+        found = [mail for mail in self.mails if mail.received >= since and matches(mail)]
+        return self._page(request, sorted(found, key=lambda m: m.received, reverse=True))
+
+    def _page(self, request: httpx2.Request, mails: list[Mail]) -> httpx2.Response:
+        """The two mails of the page asked, and the link to the next one."""
+        skip = int(request.url.params.get("$skip", 0))
         page: dict[str, object] = {"value": [{
             "id": mail.id, "receivedDateTime": f"{mail.received:%Y-%m-%dT%H:%M:%SZ}",
-            "from": {"emailAddress": {"name": "Alerte", "address": mail.sender}},
+            "from": {"emailAddress": {"name": mail.name, "address": mail.sender}},
             "subject": mail.subject, "body": {"contentType": "text", "content": mail.html},
         } for mail in mails[skip : skip + 2]]}  # fmt: skip
         if len(mails) > skip + 2:

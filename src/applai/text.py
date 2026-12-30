@@ -140,6 +140,14 @@ def same_company(name: str, company: str) -> bool:
     return bool(words) and words == _company_words(company)
 
 
+def company_written(company: str) -> str:
+    """A company's name as it is written, without the legal form and the country names_company
+    leaves out (« L'Atelier » for « L'Atelier SAS »): for a search that does not fold."""
+    name = " ".join(_company_words(company))
+    cuts = (company[:end] for end in range(1, len(company)))
+    return next((cut for cut in cuts if fold(cut) == name), company)
+
+
 def _company_words(company: str) -> list[str]:
     """A company's folded words, without one trailing legal form, then one trailing country."""
     words = fold(company).split()

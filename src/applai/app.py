@@ -36,7 +36,7 @@ from applai.api import (
 )
 from applai.api import demo as demo_api
 from applai.api import watch as watch_api
-from applai.apply import code_fill, copilot_tab, copilot_take_over
+from applai.apply import code_fill, copilot_infos, copilot_status, copilot_tab, copilot_take_over
 from applai.control import supervisor
 from applai.database import open_database
 from applai.demo import demo_fill
@@ -237,6 +237,8 @@ def create_app(
     app.include_router(code_fill.router)
     app.include_router(copilot_tab.router)
     app.include_router(copilot_take_over.router)
+    app.include_router(copilot_status.router)
+    app.include_router(copilot_infos.router)
     if demo:
         app.include_router(demo_api.router)
     # Mounted last: the API's routes come first.

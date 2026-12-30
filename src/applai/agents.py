@@ -16,7 +16,8 @@ AgentRunner.lock() and the lock is released when the run ends, however it ends. 
 live in this process, the only one applAI runs.
 
 AgentRunner.running() says, without locking anything, which agent runs now on which
-application: the Applications dashboard reads it.
+application: the Applications dashboard reads it. A run beside the stages (AgentSpec.beside) is not
+among them.
 
 AgentRunner.ended() ends every run on an application and starts none meanwhile: the candidate
 takes it over (applai.apply.copilot_take_over). A run it ended fails, whatever it answers late.
@@ -103,6 +104,9 @@ class AgentSpec(_Frozen):
     system_prompt: Annotated[str, Field(min_length=1)]
     json_schema: dict[str, Any]
     input: Annotated[str, Field(repr=False)]
+    # Whether it runs beside the application's stages, which never wait for it: running() leaves it
+    # out, where it would hide theirs.
+    beside: bool = False
 
     @field_validator("json_schema")
     @classmethod
@@ -431,7 +435,7 @@ class AgentRunner:
         """The call's result, once a slot is free, or STOPPED when ended() told the run to end
         before it was over: what it answered then is dropped."""
         stopped = AgentError(run.spec.name, FailureKind.STOPPED)
-        with self._observed(run.spec.name, run.application_id):
+        with self._observed(run.spec.name, None if run.spec.beside else run.application_id):
             with self._guard:
                 run.ended = run.application_id in self._ending
                 self._runs.append(run)

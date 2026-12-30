@@ -72,6 +72,17 @@ REPLIES: dict[str, Any] = {  # what the panel reads of each, no failure
         "filled": 6,
         "cv_title_line": _TITLE,
         "cv_intro": _INTRO,
+        "contact": {
+            "state": "found",
+            "checking": False,
+            "company": "Brightlake",
+            "contact": {
+                "sure": True,
+                "person": "Camille Martin",
+                "on": "2026-12-22",
+                "quote": "Seriez-vous disponible jeudi pour un premier appel ?",
+            },
+        },
     },
     "/api/applications/42/draft": {
         "title": _TITLE,

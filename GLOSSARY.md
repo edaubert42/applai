@@ -16,6 +16,10 @@ _Avoid_: Job, listing, posting, opportunity
 One precise thing the company did or does that matters for the job (a client project, a product, a way of working), with the sentence that says it and its page. A cover letter opens on one and cites it (`C1`). It says nothing about the candidate: a **Fact** does.
 _Avoid_: Company info, company news, fact (alone)
 
+**Company contact** (« Contact avec l'entreprise »):
+A person of a company, or a recruiter for it, who wrote to the candidate or invited them about a job there, whatever applAI knows of it.
+_Avoid_: Exchange (recorded on a sent application), lead
+
 **Application** (« Candidature »):
 Everything applAI prepares for one candidate on one offer, from the moment the offer is accepted until it is sent or dropped.
 _Avoid_: Submission, dossier, file
