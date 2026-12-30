@@ -28,7 +28,7 @@ from applai.watch.account.linkedin_stop import without_ended
 from applai.watch.details import describe_offer
 from applai.watch.linkedin import MIN_INTERVAL, READING
 from applai.watch.page.linkedin_offer import read_offer
-from applai.watch.scan import SCAN_ERRORS_LOCK, Clock, Watch, read_linkedin
+from applai.watch.scan import SCAN_ERRORS_LOCK, Clock, Watch, read_linkedin, utc
 
 log = logging.getLogger(__name__)
 
@@ -89,7 +89,7 @@ class Round:
                     continue
                 asked = self.clock()
                 try:
-                    html = read_offer(self.watch.http, offer.url)
+                    html = read_offer(session, self.watch.http, offer, utc(asked))
                     describe_offer(session, offer, self.data_dir, self.watch.http, html)
                     session.commit()
                 except TransitionError:  # the candidate decided it meanwhile: nothing is written

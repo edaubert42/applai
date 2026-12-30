@@ -77,10 +77,21 @@ class LinkedInSearch(Base):
     asked_at: Mapped[datetime]  # the last request, answered or not
     read_at: Mapped[datetime | None]  # the last one answered with its offers, the account's too
     error: Mapped[str | None]  # the last request's code, kept until the public page answers
-    # The public page's refusals since it last answered: from the second on, the candidate's
-    # account runs the search (applai.watch.account.linkedin_search).
-    refusals: Mapped[int] = mapped_column(default=0, server_default="0")
     account_error: Mapped[str | None]  # why the account did not answer the last request instead
+
+
+class LinkedInRequest(Base):
+    """One request to a public LinkedIn page, without the candidate's account
+    (applai.watch.page.linkedin_search.get_signed_out), for an offer, or without one for a search:
+    how often LinkedIn refuses, and after what."""
+
+    __tablename__ = "linkedin_requests"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int]
+    offer_id: Mapped[int | None] = mapped_column(ForeignKey("offers.id"))
+    asked_at: Mapped[datetime]
+    status: Mapped[int | None]  # HTTP; none when the page did not load
 
 
 class LinkedInRead(Base):
