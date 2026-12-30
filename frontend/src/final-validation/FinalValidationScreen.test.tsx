@@ -372,6 +372,19 @@ describe("FinalValidationScreen", () => {
     ]));
   });
 
+  it.each(["fr", "en"] as const)("shows a detail or reason holding $', $& and $$ as written in %s", async (language) => {
+    const [detail, reason] = ["cv $' $& $$.yaml", "quais $$ $& $' lus"];
+    const review = aFormReview({ cv_warning: `cv_no_photo_file:${detail}`, fill_error: `cv_checks_failed:${detail}:${reason}` });
+    const { words } = await openValidation({}, language, review);
+
+    const warning = words["message.cv_no_photo_file"].replace("{detail}", () => detail);
+    const failed = words["message.cv_checks_failed"].replace("{detail}", () => detail).replace("{reason}", () => reason);
+    expect(screen.getAllByRole("alert").map((alert) => alert.textContent)).toEqual(expect.arrayContaining([
+      words["validation.cv_warning"].replace("{warning}", () => warning),
+      words["validation.fill_error"].replace("{error}", () => failed),
+    ]));
+  });
+
   it.each(["fr", "en"] as const)("lists the choices made with what each rests on, and the choice fields left blank, in %s", async (language) => {
     expect([fr["validation.choices.title"], fr["validation.choices.blank"]]).toEqual(["Choix faits", "Laissé vide"]);
     const review = aFormReview({
