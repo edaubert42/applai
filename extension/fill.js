@@ -423,7 +423,8 @@ export async function fillFields(root, actions, files) {
   // A submit in a shadow root is heard there only: each is guarded, one drawn meanwhile once the page changes.
   const guarded = new Set(), watch = new win.MutationObserver(() => guardRoots());
   const guardTree = (tree) => {
-    guarded.add(tree), watch.observe(tree, { childList: true, subtree: true });
+    guarded.add(tree);
+    watch.observe(tree, { childList: true, subtree: true });
     tree.addEventListener("submit", cancel, true); // the same listener again is none
   };
   const guardRoots = () => [root, ...all(root, "*").map((el) => el.shadowRoot).filter(Boolean)].forEach(guardTree);
@@ -492,7 +493,8 @@ export async function fillFields(root, actions, files) {
     }
     return gone() ? null : results; // null: what is left of the page they left is not reported
   } finally {
-    done(), watch.disconnect();
+    done();
+    watch.disconnect();
     for (const type of ["submit", "click"]) win.removeEventListener(type, cancel, true);
     for (const tree of guarded) tree.removeEventListener("submit", cancel, true);
     if (--guard.running === 0) { FormProto.submit = guard.submit; delete win.__applaiFill; }

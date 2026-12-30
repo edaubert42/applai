@@ -580,7 +580,7 @@ describe("FinalValidationScreen", () => {
     });
   });
 
-  it.each(["fr", "en"] as const)("fills a form again in a new tab after a failed fill again, in %s",async (language) => {
+  it.each(["fr", "en"] as const)("fills a form again in a new tab after a failed fill again, in %s", async (language) => {
     const review = aFormReview({ state: "validated", send_authorized: true, fill_error: "fill_again_not_loaded" });
     const { calls, words } = await openValidation({
       "POST /api/applications/1/fill-again": new Response(null, { status: 204 }),

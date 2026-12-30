@@ -169,7 +169,7 @@ test.each(LANGUAGES)("in %s, a variant's warnings read as sentences, an agent's 
     fr: ["l'ouverture ne cite aucun des faits trouvés sur l'entreprise.", "rien de solide trouvé sur l'entreprise : l'ouverture part de l'offre seule, elle est plus faible.", "la lettre commence comme une autre de vos lettres.", "la lettre ou le message ne nomme pas l'entreprise.", "phrase 2 — « $&, $', $$ »", "le contrôle de la rédaction n'a pas relu cette réponse."],
     en: ["the opening cites none of the facts found about the company.", "nothing solid was found about the company: the opening relies on the offer alone and is weaker.", "the letter opens like another of your letters.", "the letter or message does not name the company.", "sentence 2 — « $&, $', $$ »", "the drafting check did not read this answer."],
   }[language];
-  const warnings = ["judge_answer:opening_without_company_fact", "judge_answer:opening_from_offer", "judge_answer:opening_reused","judge_answer:company_not_named", "judge_sentence:2 — « $&, $', $$ »", "not_judged", "Un chiffre : sans source."];
+  const warnings = ["judge_answer:opening_without_company_fact", "judge_answer:opening_from_offer", "judge_answer:opening_reused", "judge_answer:company_not_named", "judge_sentence:2 — « $&, $', $$ »", "not_judged", "Un chiffre : sans source."];
   const tab = await opened(language, LETTER_LABEL, { asks: [{ status: 200, body: [variant("Une autre lettre.", warnings), variant("Une lettre.")] }] });
   await click(tab, W[language].variants);
   expect(texts(tab.view, ".variants .note")).toEqual([...w, "Un chiffre : sans source."]);

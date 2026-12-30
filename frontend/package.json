@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "lint": "eslint .",
+    "lint": "cd .. && eslint -c frontend/eslint.config.js frontend extension",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "build": "vite build"
