@@ -141,7 +141,7 @@ def _date(  # noqa: PLR0913 - what _answered takes, and the fact
             found = rounds.of(session, application_id)
             if not all(map(rounds.mailed_only, found)):
                 raise HTTPException(409, f"Application {application_id} has an interview round.")
-            for round in found:  # no screen deletes them: the undo takes them back
+            for round in found:  # only mails wrote them: the undo takes them back
                 session.delete(round)
         setattr(application, column, None if undo else utc(request.app.state.clock()))
     s = request.app.state
