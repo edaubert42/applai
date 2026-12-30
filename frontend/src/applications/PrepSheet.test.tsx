@@ -58,6 +58,16 @@ it.each([["fr", fr], ["en", en]] as const)("shows a round's sheet: its strengths
   expect(within(panel).queryByText(/autre type|another type/)).toBeNull();
 });
 
+it("sets strengths beside gaps, counts the likely questions, and puts a sentence's facts under it", async () => {
+  const { panel } = await openTab({ prep_sheet: aPrepSheet() });
+  const region = (name: string) => within(panel).getByRole("region", { name });
+
+  expect(region(fr["prep_sheet.strengths"]).parentElement).toBe(region(fr["prep_sheet.gaps"]).parentElement);
+  expect(region(fr["prep_sheet.strengths"]).parentElement?.className).toContain("@md:grid-cols-2");
+  expect(region(fr["prep_sheet.questions"]).querySelector("[data-count]")?.textContent).toBe(String(aPrepSheet().questions.length));
+  expect(within(region(fr["prep_sheet.strengths"])).getByText("F2").parentElement?.className).toContain("flex");
+});
+
 it("says a sheet was written for another type of round once the type changed", async () => {
   const { panel } = await openTab({ kind: "final", prep_sheet: aPrepSheet() });
 

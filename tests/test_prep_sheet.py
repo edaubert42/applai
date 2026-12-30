@@ -191,6 +191,39 @@ def test_a_planned_round_gets_its_sheet_by_itself_once(engine: Engine, data_dir:
     assert sent["facts_to_confirm"] == [{"id": "F4", "text": FACTS["F4"]}]
 
 
+@pytest.mark.parametrize("filled", ["Vos tournées. Vos données.", "Vos tournées.Vos données."])
+def test_a_text_changed_in_the_tab_is_told_though_the_form_lost_its_line_break(
+    engine: Engine, data_dir: Path, app_id: int, filled: str
+):
+    ids = {"user_id": 1, "application_id": app_id}
+    label = "Pourquoi nous ?"
+    with Session(engine) as session, session.begin():
+        text = "Vos tournées.\nVos données."
+        session.add(
+            DraftAnswer(**ids, kind="question", field_index=0, label=label, sentences=[], text=text)
+        )
+        session.add(SendCorrection(**ids, label=label, filled=filled, sent="Vos entrepôts."))
+    backend = FakeBackend([_result(SHEET)])
+    with client_with(data_dir, backend) as client:
+        assert _add(client, app_id) == 204
+
+    changed = json.loads(backend.specs[0].input)["changed_before_sending"]
+    assert changed == [{"label": label, "filled": filled, "sent": "Vos entrepôts."}]
+
+
+def test_a_round_planned_again_by_replacing_it_gets_its_sheet(data_dir: Path, app_id: int):
+    backend = FakeBackend([_result(SHEET)])
+    with client_with(data_dir, backend) as client:
+        assert _add(client, app_id, status="done") == 204
+        id = _rounds(client, app_id)[0]["id"]
+        empty = {"starts_at": None, "ends_at": None, "person": None, "link": None}
+        body = {"kind": "technical", "status": "planned", **empty}
+
+        assert client.put(_url(app_id, id), json=body).status_code == 204
+
+        assert _prep(client, app_id) == (STORED, None, False)
+
+
 def test_of_an_application_sent_outside_applai_it_reads_what_was_kept(
     engine: Engine, data_dir: Path, app_id: int
 ):

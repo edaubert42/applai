@@ -30,7 +30,7 @@ export default function PrepSheet({ id, round, open, shown, onChanged }: {
       {sheet && (
         <details open={shown}>
           <summary className="cursor-pointer py-2.5 text-base font-semibold">{t("prep_sheet.title")}</summary>
-          <div className="mt-3 space-y-3">
+          <div className="@container mt-3 space-y-3">
             {sheet.kind !== round.kind && (
               <p role="note" className="text-unknown">{t("prep_sheet.other_kind", { kind: t(`rounds.kind.${sheet.kind}`) })}</p>
             )}
@@ -47,14 +47,19 @@ export default function PrepSheet({ id, round, open, shown, onChanged }: {
 
 function Parts({ id, sheet }: { id: number; sheet: Sheet }) {
   const { t } = useSettings();
-  const facts = (ids: string[]) => ids.map((fact) => (
-    <span key={fact} title={sheet.facts[fact]} className="ml-1 rounded-pill bg-raised px-2 py-0.5 font-semibold text-link">{fact}</span>
-  ));
-  const block = (name: "checks" | "strengths" | "gaps" | "questions" | "to_ask", body: ReactNode) => {
+  const facts = (ids: string[]) => ids.length > 0 && (
+    <span className="mt-1 flex flex-wrap gap-1">
+      {ids.map((fact) => <span key={fact} title={sheet.facts[fact]} className="rounded-pill bg-raised px-2 py-0.5 font-semibold text-link">{fact}</span>)}
+    </span>
+  );
+  const block = (name: "checks" | "strengths" | "gaps" | "questions" | "to_ask", body: ReactNode, count?: number) => {
     const [box, label] = LOOKS[name === "strengths" || name === "gaps" ? name : "plain"];
     return (
       <section aria-labelledby={`prep-${id}-${name}`} className={`space-y-2 rounded-block border p-4 [overflow-wrap:anywhere] ${box}`}>
-        <h4 id={`prep-${id}-${name}`} className={`text-[13px] font-semibold tracking-wide uppercase ${label}`}>{t(`prep_sheet.${name}` satisfies MessageKey)}</h4>
+        <div className={`flex justify-between gap-2 text-[13px] font-semibold ${label}`}>
+          <h4 id={`prep-${id}-${name}`} className="tracking-wide uppercase">{t(`prep_sheet.${name}` satisfies MessageKey)}</h4>
+          {count !== undefined && <span data-count>{count}</span>}
+        </div>
         {body}
       </section>
     );
@@ -64,6 +69,7 @@ function Parts({ id, sheet }: { id: number; sheet: Sheet }) {
   return (
     <>
       {block("checks", <p>{sheet.checks}</p>)}
+      <div className="grid gap-3 @md:grid-cols-2 @md:*:only:col-span-2">
       {strengths.length > 0 && block("strengths", strengths.map((item, at) => (
         <div key={at}>
           <p className="font-semibold">{item.requirement}</p>
@@ -79,7 +85,8 @@ function Parts({ id, sheet }: { id: number; sheet: Sheet }) {
           ))}
         </div>
       )))}
-      {block("questions", sheet.questions.map((item, at) => <p key={at}>{item.question}{facts(item.facts)}</p>))}
+      </div>
+      {block("questions", sheet.questions.map((item, at) => <p key={at}>{item.question}{facts(item.facts)}</p>), sheet.questions.length)}
       {block("to_ask", sheet.to_ask.map((question, at) => <p key={at}>{question}</p>))}
     </>
   );

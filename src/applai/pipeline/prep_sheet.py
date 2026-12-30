@@ -135,7 +135,8 @@ def _texts_sent(
             texts.append({"label": "cover_letter", "text": text})
         return {"texts_sent": texts}
     texts = prompt_written(session, application_id, -1)  # all of them: no field has this index
-    written = {text["text"] for text in texts}
+    # Compared without spaces: a form's box may turn a line break into one, or drop it.
+    written = {"".join(text["text"].split()) for text in texts}
     corrections = session.scalars(
         select(SendCorrection)
         .where(SendCorrection.application_id == application_id, SendCorrection.sent.is_not(None))
@@ -145,6 +146,6 @@ def _texts_sent(
     changed = [
         {"label": c.label, "filled": c.filled, "sent": c.sent or ""}
         for c in corrections
-        if c.filled in written
+        if "".join(c.filled.split()) in written
     ]
     return {"texts_sent": texts} | ({"changed_before_sending": changed} if changed else {})
