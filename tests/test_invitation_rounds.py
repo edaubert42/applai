@@ -480,6 +480,26 @@ def test_a_mail_that_names_a_day_two_meetings_share_changes_only_the_one_of_its_
         ]
 
 
+@pytest.mark.parametrize(
+    ("link", "filled"), [(LINK, "Alix Exemple"), (OTHER_LINK, "Noa Modèle"), ("", None)]
+)
+def test_a_reminder_of_a_day_two_meetings_share_fills_only_the_one_of_its_link(
+    inbox: Inbox, link: str, filled: str | None
+):
+    inbox.read(**AT_LATER, link=LINK)
+    inbox.read(**AT_START, link=OTHER_LINK)
+    inbox.read("moves", starts=NEXT_DAY, **FROM_START, link=OTHER_LINK)
+    assert inbox.dates() == [(LATER_UTC, "planned"), (None, "planned")]
+
+    inbox.read(starts=NEXT_DAY, person=filled or "Sacha Fictif", link=link)
+
+    timed, day_only = inbox.rounds()
+    assert (timed["link"], day_only["link"]) == (LINK, OTHER_LINK)
+    assert timed["person"] == (filled if link == LINK else None)
+    assert day_only["person"] == (filled if link == OTHER_LINK else None)
+    assert inbox.dates() == [(LATER_UTC, "planned"), (None, "planned")]
+
+
 @pytest.mark.parametrize("said", [AT_START | BY_LINK, ON_DAY])
 def test_the_interview_undo_takes_back_the_rounds_only_mails_wrote(
     inbox: Inbox, said: dict[str, str]

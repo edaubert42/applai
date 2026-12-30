@@ -111,11 +111,12 @@ def _prepare(database: Engine, data_dir: Path, runner: AgentRunner, round_id: in
         if not (offer.description or "").strip():  # its requirements would be made up
             raise _NotPrepared(NO_DESCRIPTION)
         kind, offer_id, application_id = round.kind, offer.id, application.id
+        starts = round.starts_at or round.starts_on  # its day alone, when a mail gives no time
         spec = sheet_spec(
             {"title": offer.title, "company": offer.company, "description": offer.description},
             {
                 "kind": kind,
-                "starts_at": round.starts_at and round.starts_at.isoformat(),
+                "starts_at": starts and starts.isoformat(),
                 "ends_at": round.ends_at and round.ends_at.isoformat(),
                 "person": round.person,
             },
