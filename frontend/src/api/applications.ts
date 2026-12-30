@@ -1,6 +1,6 @@
 /** The applications' board and their trace, as src/applai/api/applications.py serves them. */
 
-import { ApiError, requestEmpty, request } from "./client";
+import { requestEmpty, request } from "./client";
 import type { Card, DropReason } from "./offers";
 
 /** The stages whose failure the board retries: the end of their endpoint's path, but for "capture",
@@ -163,14 +163,9 @@ export const applicationsApi = {
   undoExchange: (id: number) => requestEmpty("DELETE", `/api/applications/${id}/exchange`),
   /** Add, change or delete an interview round (409 once the application is not sent, 404 once the round is gone). */
   addRound: (id: number, values: RoundValues) => requestEmpty("POST", `/api/applications/${id}/rounds`, values),
-  /** Only these values: the route replaces them all, so the others are read again first. */
-  changeRound: async (id: number, roundId: number, changes: Partial<RoundValues>) => {
-    const rounds = await request<Round[]>("GET", `/api/applications/${id}/rounds`);
-    const found = rounds.find((round) => round.id === roundId);
-    if (!found) throw new ApiError("GET", `round ${roundId}`, 404);
-    const { kind, starts_at, ends_at, person, link, status } = found;
-    await requestEmpty("PUT", `/api/applications/${id}/rounds/${roundId}`, { kind, starts_at, ends_at, person, link, status, ...changes });
-  },
+  /** Only these values: the server keeps the others, even changed elsewhere meanwhile. */
+  changeRound: (id: number, roundId: number, changes: Partial<RoundValues>) =>
+    requestEmpty("PATCH", `/api/applications/${id}/rounds/${roundId}`, changes),
   deleteRound: (id: number, roundId: number) => requestEmpty("DELETE", `/api/applications/${id}/rounds/${roundId}`),
   /** Read the form again in Chrome, in the background (202), of an application drafted to reviewed. */
   readAgain: (id: number) => requestEmpty("POST", `/api/applications/${id}/read-again`),

@@ -105,7 +105,11 @@ export default function SentPanel({ row, onClose, onChanged }: { row: Row; onClo
         <div className="min-w-0">
           <CompanyLine company={row.company} glassdoor={row.glassdoor} />
           <h2 id="sent-panel-title" className="text-lg font-semibold [overflow-wrap:anywhere]">{row.title}</h2>
-          <p className="text-sm text-muted [overflow-wrap:anywhere]">{formatTime(row.changed_at)}</p>
+          <p className="text-sm text-muted [overflow-wrap:anywhere]">
+            {row.state === "sent" && row.round_position !== null
+              ? t("rounds.header", { n: row.round_position, count: row.round_count })
+              : formatTime(row.changed_at)}
+          </p>
           {review?.fast_apply_at && review.fast_apply_stopped === null && (
             <p className="mt-1 flex items-center gap-1.5 text-sm font-semibold text-link">
               <FastApplyMark />

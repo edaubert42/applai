@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { api, type Round, type Row } from "../api";
 import ConfirmPanel from "../applications/ConfirmPanel";
-import { useRoundTime } from "../shared/lib/rounds";
+import { currentRound, stage, useRoundTime } from "../shared/lib/rounds";
 import { useSettings } from "../shared/lib/settings";
 import { button } from "../shared/lib/styles";
 import RoundButton, { orGone } from "./RoundButton";
@@ -14,6 +14,13 @@ const PILLS = {
   "rounds.status.cancelled": "border-raised bg-raised text-muted",
   "rounds.process.to_record": "border-unknown-border bg-unknown-bg text-unknown",
   "rounds.process.to_schedule": "border-unknown-border bg-unknown-bg text-unknown",
+};
+
+const CIRCLES = {
+  done: "border-status-green bg-status-green text-surface",
+  current: "border-score bg-score text-surface",
+  to_come: "border-outline",
+  cancelled: "border-border text-muted",
 };
 
 /** The interview rounds of an application, in order, to add, change, close or delete one; read only
@@ -44,15 +51,17 @@ export default function Rounds({ row, onChanged }: { row: Row; onChanged: () => 
     <div className="space-y-5">
       {row.rounds.length === 0 && <p className="text-muted">{t("rounds.none")}</p>}
       <ol className="space-y-5">
-        {row.rounds.map((round) => (
-          <li key={round.id} className="space-y-2">
+        {row.rounds.map((round, at) => {
+          // Refused, no round is the current one: the process is over.
+          const drawn = round.position === null ? "cancelled" : stage(round, open ? currentRound(row) : undefined);
+          return (
+          <li key={round.id} className="relative space-y-2 pl-10">
+            <span data-stage={drawn} className={`absolute top-0 left-0 flex size-7 items-center justify-center rounded-pill border text-sm font-semibold ${CIRCLES[drawn]}`}>
+              {drawn === "done" ? "✓" : (round.position ?? "–")}
+            </span>
+            {at < row.rounds.length - 1 && <span data-line aria-hidden="true" className="absolute top-7 -bottom-5 left-3.5 w-px bg-outline" />}
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="flex items-center gap-3 font-semibold">
-                {round.position !== null && (
-                  <span className="flex size-7 shrink-0 items-center justify-center rounded-pill border border-outline text-sm">{round.position}</span>
-                )}
-                {t(`rounds.kind.${round.kind}`)}
-              </h3>
+              <h3 className="font-semibold">{t(`rounds.kind.${round.kind}`)}</h3>
               <span className={`rounded-pill border px-3 py-1 text-sm ${PILLS[status(round)]}`}>{t(status(round))}</span>
             </div>
             {time(round) && <p className="text-sm">{time(round)}</p>}
@@ -81,7 +90,8 @@ export default function Rounds({ row, onChanged }: { row: Row; onChanged: () => 
               />
             )}
           </li>
-        ))}
+          );
+        })}
       </ol>
       {open && (
         <button type="button" disabled={editing !== null} onClick={(event) => edit("new", event.currentTarget)} className={button}>

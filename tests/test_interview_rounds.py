@@ -434,3 +434,53 @@ def test_two_overlapping_changes_of_a_round_never_mix_their_values(client: TestC
     assert answers == [204, 204]
     [found] = _rounds(client, app_id)
     assert {k: v for k, v in found.items() if k not in ("id", "position")} in (one, two)
+
+
+def _patch(client: TestClient, app_id: int, id: int, changes: dict[str, Any]) -> int:
+    return client.patch(f"/api/applications/{app_id}/rounds/{id}", json=changes).status_code
+
+
+def test_two_overlapping_partial_changes_of_a_round_both_stand(client: TestClient, app_id: int):
+    assert _add(client, app_id, _round(NOW + HOUR)) == 204
+    [round] = _rounds(client, app_id)
+
+    answers = _overlap(
+        client,
+        lambda: _patch(client, app_id, round["id"], {"person": "Alix Exemple"}),
+        lambda: _patch(client, app_id, round["id"], {"status": "done"}),
+    )
+
+    assert answers == [204, 204]
+    assert _rounds(client, app_id) == [round | {"person": "Alix Exemple", "status": "done"}]
+
+
+@pytest.mark.parametrize(
+    "wrong",
+    [
+        {"ends_at": _at(NOW - HOUR)},  # before the start the round already has
+        {"link": "javascript:alert(1)"},
+        {"status": None},
+        {"position": 4},
+    ],
+    ids=str,
+)
+def test_a_wrong_partial_change_is_a_422_that_changes_nothing(
+    client: TestClient, app_id: int, wrong: dict[str, Any]
+):
+    assert _add(client, app_id, _round(NOW)) == 204
+    [round] = _rounds(client, app_id)
+
+    assert _patch(client, app_id, round["id"], wrong) == 422
+    assert _rounds(client, app_id) == [round]
+
+
+def test_a_partial_change_of_a_round_gone_or_refused_changes_nothing(
+    client: TestClient, app_id: int
+):
+    assert _add(client, app_id) == 204
+    [round] = _rounds(client, app_id)
+
+    assert _patch(client, app_id, UNKNOWN, {"status": "done"}) == 404
+    assert client.post(f"/api/applications/{app_id}/refusal").status_code == 204
+    assert _patch(client, app_id, round["id"], {"status": "done"}) == 409
+    assert _rounds(client, app_id) == [round]

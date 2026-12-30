@@ -5,6 +5,10 @@ import { useSettings } from "./settings";
 export const currentRound = (row: Row) =>
   row.rounds.find((round) => round.position !== null && round.position === row.round_position);
 
+/** How the bar and the timeline draw a round not cancelled. */
+export const stage = (round: Round, current: Round | undefined) =>
+  round.status === "done" ? "done" : round.id === current?.id ? "current" : "to_come";
+
 const ORDER: Row["process"][] = ["upcoming", "to_record", "to_schedule", "waiting", null];
 // The API's dates have one UTC format: they sort as text.
 const date = (row: Row) => currentRound(row)?.starts_at ?? currentRound(row)?.ends_at ?? "";

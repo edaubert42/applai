@@ -54,8 +54,9 @@ function server(rounds: Round[] = [], state: "sent" | "refused" = "sent") {
       return done();
     },
     ...Object.fromEntries([1, 2, 3].flatMap((id) => [
-      [`PUT ${ROUNDS}/${id}`, ({ body }: Call) => {
-        now.rounds = now.rounds.map((r) => (r.id === id ? { ...r, ...(body as RoundValues) } : r));
+      [`PATCH ${ROUNDS}/${id}`, ({ body }: Call) => {
+        if (!now.rounds.some((r) => r.id === id)) return new Response("{}", { status: 404 });
+        now.rounds = now.rounds.map((r) => (r.id === id ? { ...r, ...(body as Partial<RoundValues>) } : r));
         return done();
       }],
       [`DELETE ${ROUNDS}/${id}`, () => {
@@ -157,16 +158,15 @@ describe("a row with rounds", () => {
     click(card(), fr["rounds.status.done"]);
 
     expect(await within(card()).findByText("Étape 2 sur 2")).toBeTruthy();
-    expect(sent(calls)).toEqual([
-      { method: "PUT", path: `${ROUNDS}/1`, body: { kind: "first_call", ...PASSED, person: "Alix Exemple", link: null, status: "done" } },
-    ]);
+    expect(sent(calls)).toEqual([{ method: "PATCH", path: `${ROUNDS}/1`, body: { status: "done" } }]);
+    expect(now.rounds[0]?.person).toBe("Alix Exemple");
   });
 
   it("says so when « Fait » fails, and stays to record; the next click works", async () => {
     const { routes } = server([aRound(PASSED)]);
-    const put = routes[`PUT ${ROUNDS}/1`] as (call: Call) => unknown;
+    const patch = routes[`PATCH ${ROUNDS}/1`] as (call: Call) => unknown;
     let tries = 0;
-    await openBoard({ ...routes, [`PUT ${ROUNDS}/1`]: (call: Call) => (tries++ === 0 ? new Response("boom", { status: 500 }) : put(call)) });
+    await openBoard({ ...routes, [`PATCH ${ROUNDS}/1`]: (call: Call) => (tries++ === 0 ? new Response("boom", { status: 500 }) : patch(call)) });
 
     click(card(), fr["rounds.status.done"]);
 
@@ -246,8 +246,8 @@ describe("the interviews tab of the panel", () => {
     click(side, fr["correct.save"]);
 
     await waitFor(() => expect(items(side)[1]?.textContent).toContain("Noa Exemple"));
-    const kept = { kind: "first_call", starts_at: TO_COME.starts_at, link };
-    expect(sent(calls)).toEqual([{ method: "PUT", path: `${ROUNDS}/2`, body: { ...kept, ends_at: null, person: "Noa Exemple", status: "done" } }]);
+    expect(sent(calls)).toEqual([{ method: "PATCH", path: `${ROUNDS}/2`, body: { person: "Noa Exemple" } }]);
+    expect(now.rounds[1]).toMatchObject({ status: "done", ends_at: null, starts_at: TO_COME.starts_at, link });
   });
 
   it.each(["done", "cancelled"] as const)("marks a round %s in one click, and one more undoes it", async (status) => {
@@ -275,7 +275,7 @@ describe("the interviews tab of the panel", () => {
     click(items(side)[0] as HTMLElement, fr["rounds.status.done"]);
 
     expect(await within(side).findByText(fr["rounds.none"])).toBeTruthy();
-    expect(sent(calls)).toEqual([]);
+    expect(sent(calls)).toEqual([{ method: "PATCH", path: `${ROUNDS}/1`, body: { status: "done" } }]);
   });
 
   it("deletes a round once confirmed, and says so when that fails", async () => {
@@ -321,7 +321,7 @@ describe("the interviews tab of the panel", () => {
 
   it("says a change applAI did not answer can be tried again, with no list to check", async () => {
     const { routes } = server([aRound()]);
-    await openBoard({ ...routes, [`PUT ${ROUNDS}/1`]: () => Promise.reject(new TypeError("Failed to fetch")) });
+    await openBoard({ ...routes, [`PATCH ${ROUNDS}/1`]: () => Promise.reject(new TypeError("Failed to fetch")) });
     const side = await openPanel();
     click(side, fr["rounds.change"]);
     type("person", "Alix Exemple");
@@ -373,7 +373,7 @@ describe("the interviews tab of the panel", () => {
     expect(await within(side).findByText(fr["rounds.gone"])).toBeTruthy();
     await waitFor(() => expect(items(side)).toHaveLength(0));
     expect(typed("person")).toBe("Alix Exemple");
-    expect(sent(calls)).toEqual([]);
+    expect(sent(calls)).toEqual([{ method: "PATCH", path: `${ROUNDS}/1`, body: { person: "Alix Exemple" } }]);
   });
 
   it("keeps what is typed while another tab is read; Escape closes the form, not the panel", async () => {
@@ -389,6 +389,36 @@ describe("the interviews tab of the panel", () => {
 
     expect(screen.queryByLabelText(fr["rounds.field.person"])).toBeNull();
     expect(screen.getByRole("complementary")).toBe(side);
+  });
+
+  const circles = (side: HTMLElement) => items(side).map((item) => {
+    const circle = item.querySelector("[data-stage]");
+    return `${circle?.getAttribute("data-stage")} ${circle?.textContent}`;
+  });
+
+  it("draws a timeline, each round done, current or to come, under where the process stands", async () => {
+    await openBoard(server([
+      aRound({ status: "done" }), aRound({ id: 2, ...TO_COME }), aRound({ id: 3 }), aRound({ id: 5, status: "cancelled" }),
+    ]).routes);
+    const side = await openPanel();
+
+    expect(circles(side)).toEqual(["done ✓", "current 2", "to_come 3", "cancelled –"]);
+    expect(side.querySelectorAll("[data-line]")).toHaveLength(3); // none under the last
+    expect(within(side).getByText("En process · étape 2 sur 3")).toBeTruthy();
+  });
+
+  it.each([
+    ["waiting for the company", [aRound({ status: "done" })], "sent", "En process · étape 1 sur 1", ["done ✓"]],
+    ["every round cancelled", [aRound({ status: "cancelled" })], "sent", null, ["cancelled –"]],
+    ["no round", [], "sent", null, []],
+    ["refused", [aRound({ status: "done" }), aRound({ id: 2 })], "refused", null, ["done ✓", "to_come 2"]],
+  ] as const)("says the process in its header only while there is one: %s", async (_, rounds, state, header, drawn) => {
+    if (state === "refused") localStorage.setItem("applai.toggle", "ended");
+    await openBoard(server([...rounds], state).routes);
+    const side = await openPanel();
+
+    expect(within(side).queryByText(/^En process ·/)?.textContent ?? null).toBe(header);
+    expect(circles(side)).toEqual(drawn);
   });
 
   it("is read only once the application is refused, whose row keeps its rounds with no process", async () => {

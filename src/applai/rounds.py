@@ -129,6 +129,12 @@ def write(round: InterviewRound, written: Written) -> None:
     round.ends_at = written.ends_at and utc(written.ends_at)
 
 
+def change(round: InterviewRound, changes: dict[str, object]) -> None:
+    """Replace only the values changes names; the round they give is checked whole."""
+    kept = Listed.model_validate(round).model_dump(include=set(Written.model_fields))
+    write(round, Written.model_validate(kept | changes))
+
+
 def add(session: Session, application: Application, written: Written) -> None:
     """Add a round after the application's last one."""
     position = max((round.position for round in of(session, application.id)), default=0) + 1
