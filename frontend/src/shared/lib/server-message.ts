@@ -15,10 +15,10 @@ export function serverMessage(text: string, lookup: (key: string) => string | un
   if (own !== undefined) return own;
   const message = lookup(`message.${code}`);
   if (message === undefined) return text;
-  if (!message.includes("{reason}")) return message.replace("{detail}", detail);
+  if (!message.includes("{reason}")) return message.replace("{detail}", () => detail);
   const [first = "", ...after] = rest;
   const reason = message.includes("{detail}") ? after.join(":") : detail;
-  return message.replace("{detail}", first).replace("{reason}", serverMessages(reason.trim(), lookup));
+  return message.replace("{detail}", () => first).replace("{reason}", () => serverMessages(reason.trim(), lookup));
 }
 
 /** The errors the server joined with "; " (the scan's), each worded and joined with a space;
