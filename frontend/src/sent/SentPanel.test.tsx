@@ -132,13 +132,13 @@ describe("the side panel of a sent application", () => {
     expect(screen.queryByRole("heading", { name: "Chef de quai", level: 2 })).toBeNull();
   });
 
-  it("draws the tabs Réponses with its count, CV, Lettre, Champs and Capture, answers first", async () => {
+  it("draws the tabs Réponses with its count, CV, Lettre, Champs and Capture after Entretiens, answers shown first", async () => {
     const { words } = await openBoard({ 1: sentByApplai() });
     fireEvent.click(viewButtons(words)[0] as HTMLElement);
 
     const tabs = within(await screen.findByRole("tablist")).getAllByRole("tab");
-    expect(tabs.map((tab) => tab.textContent)).toEqual(["Réponses · 2", "CV", "Lettre", "Champs", "Capture"]);
-    expect(tabs[0]?.getAttribute("aria-selected")).toBe("true");
+    expect(tabs.map((tab) => tab.textContent)).toEqual(["Entretiens", "Réponses · 2", "CV", "Lettre", "Champs", "Capture"]);
+    expect(tabs[1]?.getAttribute("aria-selected")).toBe("true");
     expect(within(screen.getByRole("tabpanel")).getByText("Pourquoi nous ?")).toBeTruthy();
   });
 
@@ -150,8 +150,8 @@ describe("the side panel of a sent application", () => {
     fireEvent.click(viewButtons(words)[0] as HTMLElement);
 
     const tabs = within(await screen.findByRole("tablist")).getAllByRole("tab");
-    expect(tabs.map((tab) => tab.textContent)).toEqual(["Champs"]);
-    expect(tabs[0]?.getAttribute("aria-selected")).toBe("true");
+    expect(tabs.map((tab) => tab.textContent)).toEqual(["Entretiens", "Champs"]);
+    expect(tabs[1]?.getAttribute("aria-selected")).toBe("true");
   });
 
   it("lists the questions drafting answered with the answer as sent, not as filled, and copies it", async () => {
@@ -194,7 +194,7 @@ describe("the side panel of a sent application", () => {
     fireEvent.click(viewButtons(fr)[0] as HTMLElement);
 
     const tabs = within(await screen.findByRole("tablist")).getAllByRole("tab");
-    expect(tabs.map((tab) => tab.textContent)).toEqual(["Réponses · 1", "CV", "Lettre", "Champs"]);
+    expect(tabs.map((tab) => tab.textContent)).toEqual(["Entretiens", "Réponses · 1", "CV", "Lettre", "Champs"]);
     expect(within(screen.getByRole("tabpanel")).getByText("J'ai organisé un quai de 40 portes.")).toBeTruthy();
     // a letter pasted in a field is its text, not a PDF
     fireEvent.click(screen.getByRole("tab", { name: "Lettre" }));
@@ -244,14 +244,14 @@ describe("the side panel of a sent application", () => {
 
     const alert = await within(await panel()).findByRole("alert");
     expect(alert.textContent).toBe(words["validation.error"]);
-    expect(screen.queryByRole("tablist")).toBeNull();
+    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["Entretiens"]); // from the row
     expect(screen.getByRole("button", { name: /Envoyées 1/ })).toBeTruthy(); // the board still answers
     expect(viewButtons(words)).toHaveLength(1);
 
     answer = () => Response.json(sentByApplai());
     fireEvent.click(viewButtons(words)[0] as HTMLElement);
 
-    expect(await screen.findByRole("tablist")).toBeTruthy();
+    expect(await screen.findByRole("tab", { name: "Réponses · 2" })).toBeTruthy();
     expect(screen.queryByRole("alert")).toBeNull();
     await waitFor(() => expect(calls.filter((c) => c.path === "/api/applications/1/review")).toHaveLength(2));
   });

@@ -277,6 +277,7 @@ def test_a_move_to_another_rounds_date_cancels_the_one_it_names_by_its_former_da
 
 
 FROM_START, FROM_DAY = {"moved_from": START}, {"moved_from": DAY}
+AFTERNOON = f"{DAY}T14:00"
 UNDATED = {"link": LINK}  # another round the candidate typed: to schedule, in the same room
 SAME_DAY = {"starts_at": f"{DAY}T13:00:00Z", "link": LINK}  # or later on the former day
 
@@ -286,7 +287,15 @@ SAME_DAY = {"starts_at": f"{DAY}T13:00:00Z", "link": LINK}  # or later on the fo
     [
         (UNDATED, "moves", AT_LATER | FROM_START, AT_LATER | FROM_START, LATER_UTC),
         (SAME_DAY, "moves", AT_LATER | FROM_START, AT_LATER | FROM_DAY, LATER_UTC),
-        (SAME_DAY, "moves", {"starts": NEXT_DAY} | FROM_START, AT_LATER | FROM_DAY, LATER_UTC),
+        # In doubt, both having the mail's link: the time is not filled.
+        (SAME_DAY, "moves", {"starts": NEXT_DAY} | FROM_START, AT_LATER | FROM_DAY, None),
+        (
+            SAME_DAY | {"link": OTHER_LINK},
+            "moves",
+            {"starts": NEXT_DAY} | FROM_START,
+            AT_LATER | FROM_DAY,
+            LATER_UTC,
+        ),
         (SAME_DAY, "moves", AT_LATER | FROM_START, {"starts": NEXT_DAY} | FROM_DAY, LATER_UTC),
         (SAME_DAY, "moves", FROM_START, FROM_DAY, None),  # postponed, with no new date
         (SAME_DAY | {"link": None}, "sets", AT_LATER, AT_LATER | FROM_DAY, LATER_UTC),
@@ -334,10 +343,11 @@ def test_a_move_read_again_leaves_the_other_rounds_when_it_dated_or_cancelled_on
 
     inbox.add(starts_at=LAST_UTC)
     inbox.add(starts_at=f"{YEAR}-01-20T15:00:00Z", link=OTHER_LINK)
-    inbox.read("moves", **AT_LATER, moved_from=LAST)
-    inbox.read("moves", **AT_LATER, moved_from=LAST[:10], link=OTHER_LINK)
+    inbox.read(starts=f"{YEAR}-01-22T10:00")
+    inbox.read("moves", starts=f"{YEAR}-01-22T10:00", moved_from=LAST)
+    inbox.read("moves", starts=f"{YEAR}-01-22T10:00", moved_from=LAST[:10])  # no link says which
     last = [(LAST_UTC, "cancelled"), (f"{YEAR}-01-20T15:00:00Z", "planned")]
-    assert inbox.dates() == kept + last
+    assert inbox.dates() == [*kept, *last, (f"{YEAR}-01-22T09:00:00Z", "planned")]
 
 
 def test_a_later_move_is_not_taken_for_the_one_already_read(inbox: Inbox):
@@ -350,7 +360,8 @@ def test_a_later_move_is_not_taken_for_the_one_already_read(inbox: Inbox):
     inbox.read("moves", **AT_LATER, **FROM_DAY)
     inbox.add(starts_at=LAST_UTC)
     inbox.read("moves", **AT_LATER, moved_from=LAST)  # another meeting, to the same date
-    assert inbox.dates() == [(LATER_UTC, "planned"), (LAST_UTC, "cancelled")]
+    # The date the candidate typed stays, and the first meeting is not taken for it.
+    assert inbox.dates() == [(LATER_UTC, "planned"), (LAST_UTC, "planned")]
 
 
 @pytest.mark.parametrize(
@@ -362,16 +373,23 @@ def test_a_later_move_is_not_taken_for_the_one_already_read(inbox: Inbox):
         (AT_LATER, AT_LATER, LATER_UTC),
     ],
 )
+@pytest.mark.parametrize(
+    ("moved_from", "link"), [(AFTERNOON, OTHER_LINK), (AFTERNOON, ""), (DAY, OTHER_LINK)]
+)  # by its former time or its link
 def test_two_meetings_of_one_day_are_each_moved_by_their_own_mail(
-    inbox: Inbox, first: dict[str, str], second: dict[str, str], date: str | None
+    inbox: Inbox,
+    first: dict[str, str],
+    second: dict[str, str],
+    date: str | None,
+    moved_from: str,
+    link: str,
 ):
-    afternoon = f"{DAY}T14:00"
     inbox.read(**AT_START, person="Alix Exemple", link=LINK)
-    inbox.read(starts=afternoon, person="Noa Modèle", link=OTHER_LINK)
+    inbox.read(starts=AFTERNOON, person="Noa Modèle", link=OTHER_LINK)
     inbox.read("moves", **first, **FROM_START)
     moved = inbox.rounds()[0]
 
-    inbox.read("moves", **second, moved_from=afternoon, person="Noa Modèle", link=OTHER_LINK)
+    inbox.read("moves", **second, moved_from=moved_from, person="Noa Modèle", link=link)
 
     one, other = inbox.rounds()
     assert one == moved
@@ -381,6 +399,22 @@ def test_two_meetings_of_one_day_are_each_moved_by_their_own_mail(
         "planned",
     )
     assert (other["person"], other["link"]) == ("Noa Modèle", OTHER_LINK)
+
+
+@pytest.mark.parametrize("moved_from", [START, DAY])
+@pytest.mark.parametrize("link", [LINK, ""])
+@pytest.mark.parametrize("to", [{}, AT_LATER, {"starts": NEXT_DAY}])
+def test_a_move_read_again_leaves_the_meeting_since_set_at_the_freed_date(
+    inbox: Inbox, moved_from: str, link: str, to: dict[str, str]
+):
+    inbox.read(**AT_START, person="Alix Exemple", link=LINK)
+    inbox.read("moves", **to, **FROM_START, link=LINK)
+    inbox.add(starts_at=START_UTC, person="Noa Modèle", link=OTHER_LINK)
+    before = inbox.rounds()
+
+    inbox.read("moves", **to, moved_from=moved_from, person="Alix Exemple", link=link)
+
+    assert inbox.rounds() == before
 
 
 @pytest.mark.parametrize("said", [AT_START | BY_LINK, ON_DAY])

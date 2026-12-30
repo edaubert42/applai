@@ -203,8 +203,10 @@ class InterviewRound(Base):
     from_mail: Mapped[list[str]] = mapped_column(JSON, server_default="[]")
     # The day a mail gave with no time, in the candidate's time zone; none once starts_at is known.
     starts_on: Mapped[date | None]
-    # The day it was on before it last moved: a later mail about that move moves no other round.
+    # The day it was on before it last moved, and its time then when known: a later mail about that
+    # move moves no other round.
     was_on: Mapped[date | None]
+    was_at: Mapped[datetime | None]
 
 
 class CvChange(Base):

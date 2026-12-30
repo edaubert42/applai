@@ -1,6 +1,6 @@
 import { vi } from "vitest";
 import type {
-  Answer, Applications, BenchResults, BrowserStatus, Card, Control, Costs, CvChange, Draft, FormReview, ReviewedField, Row, ScanStatus, Service, Services, WritingRule,
+  Answer, Applications, BenchResults, BrowserStatus, Card, Control, Costs, CvChange, Draft, FormReview, ReviewedField, Round, Row, ScanStatus, Service, Services, WritingRule,
 } from "./api";
 
 export interface Call {
@@ -124,9 +124,18 @@ export function aRow(overrides: Partial<Row> = {}): Row {
     acknowledged_at: null,
     interview_at: null,
     exchange_at: null,
+    process: null,
+    round_position: null,
+    round_count: 0,
+    rounds: [],
     sent_at: null,
     ...overrides,
   };
+}
+
+/** A fictional interview round, planned with no date yet. */
+export function aRound(overrides: Partial<Round> = {}): Round {
+  return { id: 1, position: 1, kind: "first_call", starts_at: null, ends_at: null, person: null, link: null, status: "planned", ...overrides };
 }
 
 /** The routes of the Applications dashboard with these rows in each group. */

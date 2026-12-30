@@ -10,12 +10,13 @@ A mail that sets a meeting fills the round of the same start, or else the same l
 or hand wrote it, or adds one; a done or cancelled round of that start is neither changed nor made
 again. A mail that moves or cancels a meeting changes the one planned round it names by its former
 date or its link, or, naming none, the only one still to come; it changes none when that leaves a
-doubt. A move to the date of a round already there cancels the one it names by its former date. A
-move already made, by an earlier mail or by hand, only fills the round it moved (was_on), unless a
-planned round still starts exactly at the former date: the mail moves that one. A moved
-meeting with no round to come gets one. A mail writes a value only when it is empty or a mail's
-(from_mail): the candidate's stay, a start of theirs with its end. One the mail does not give
-stays, but the date and end of a moved meeting, which are no longer true.
+doubt. A move to the date of a round already there, which never moved, cancels the one it names by
+its former date. A move already made, by an earlier mail or by hand, only fills the round it moved
+(was_on, was_at); when another planned round is at the former date too, the mail's link says which
+one it is about, and with no such link nothing changes. A moved meeting with no round to come gets
+one. A mail writes a value only when it is empty or a mail's (from_mail): the candidate's stay, a
+start of theirs with its end. One the mail does not give stays, but the date and end of a moved
+meeting, which are no longer true.
 """
 
 import re
@@ -121,28 +122,49 @@ def _move(
 ) -> bool:
     """Apply a moved meeting to the rounds there; False when it is left to set, as a new one."""
     when = said.when
-    made = [round for round in known if before and _made(round, when, before)]
-    if before and before.at and any(r.status == "planned" and _starts(r, before) for r in known):
-        known = [round for round in known if round not in made]  # those are other meetings' moves
-    elif made:
-        if len(made) == 1 and made[0].status == "planned":
-            _fill(made[0], said)
-        return True
-    there = [r for r in known if when and r.status == "planned" and _starts(r, when)]
-    if when and there:
-        old = _named(known, before, said.link, received_at) if before else None
-        if before and old is not None and not _starts(old, when):
-            old.status = "cancelled"  # its meeting now is the round already at that date
-            for round in there:
-                round.was_on = before.day
+    if before:
+        made = [round for round in known if _made(round, when, before)]
+        still = [r for r in known if r.status == "planned" and _same(r, before) and r not in made]
+        if made and still:  # read again, or about another meeting of that date? Its link says
+            linked = [r for r in (*made, *still) if said.link and r.link == said.link]
+            known = [round for round in known if round not in made]
+            made = [round for round in linked if round in made]
+            if bool(made) == (len(made) < len(linked)):  # neither, or both
+                return True
+        if made:
+            if len(made) == 1 and made[0].status == "planned":
+                _fill(made[0], said)
+            return True
+    if when and _replaced(known, said, when, before, received_at):
         return False
     round = _named(known, before, said.link, received_at)
     if round is not None:
         _fill(round, said, moved=True)
         if before:
-            round.was_on = before.day
+            round.was_on, round.was_at = before.day, before.at or round.was_at
         return True
     return any(_to_come(round, received_at) for round in known)  # which one is it?
+
+
+def _replaced(
+    known: list[InterviewRound],
+    said: _Said,
+    when: _When,
+    before: _When | None,
+    received_at: datetime,
+) -> bool:
+    """Whether the moved meeting has a round at its new date already; the one at its former date is
+    then cancelled. A round that moved there from another date is another meeting's."""
+    there = [r for r in known if r.status == "planned" and _starts(r, when)]
+    if before is None:
+        return bool(there)
+    there = [round for round in there if round.was_on is None]
+    old = _named(known, before, said.link, received_at)
+    if there and old is not None and not _starts(old, when):
+        old.status = "cancelled"
+        for round in there:
+            round.was_on, round.was_at = before.day, before.at or old.starts_at
+    return bool(there)
 
 
 def _set(
@@ -206,8 +228,9 @@ def _fill(round: InterviewRound, said: _Said, moved: bool = False) -> None:
             ends_at = round.ends_at
         if not (starts_at and ends_at and ends_at < starts_at):
             starts_on = when.day if when and starts_at is None else None
-            if (starts_at, starts_on) != (round.starts_at, round.starts_on):
-                round.was_on = rounds.start_day(round) or round.was_on
+            day = rounds.start_day(round)
+            if day and (starts_at, starts_on) != (round.starts_at, round.starts_on):
+                round.was_on, round.was_at = day, round.starts_at
             values |= {"starts_at": starts_at, "ends_at": ends_at}
             round.starts_on = starts_on
     changed = {name for name, value in values.items() if value != getattr(round, name)}
@@ -245,9 +268,9 @@ def _same(round: InterviewRound, when: _When) -> bool:
 
 
 def _made(round: InterviewRound, when: _When | None, before: _When) -> bool:
-    """Whether the round already moved from that day to the new date, as far as both say, or to no
+    """Whether the round already moved from that date to the new one, as far as both say, or to no
     date. One that may still be at its former date did not."""
-    if round.was_on != before.day:
+    if round.was_on != before.day or (before.at and round.was_at not in (None, before.at)):
         return False
     if when is None:
         return rounds.start_day(round) is None

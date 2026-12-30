@@ -12,6 +12,9 @@ import { reloadExtension } from "../shared/ReloadExtension";
 import { Logo, RowCompany } from "../shared/ReviewCard";
 import RefusalButton from "../shared/RefusalButton";
 import RefusalNote from "./RefusalNote";
+import RoundButton from "../sent/RoundButton";
+import RoundProgress from "./RoundProgress";
+import { currentRound } from "../shared/lib/rounds";
 import { useSettings } from "../shared/lib/settings";
 import { serverMessage } from "../shared/lib/server-message";
 import Steps from "./Steps";
@@ -132,6 +135,7 @@ export default function ApplicationRow({
   const sent = row.state === "sent" || row.state === "refused"; // a refusal does not unsend it
   // The furthest a sent application went: an interview, else an exchange.
   const fact = row.state !== "sent" ? null : row.interview_at ? "interview" : row.exchange_at ? "exchange" : null;
+  const toRecord = row.process === "to_record" ? currentRound(row) : undefined; // its line names « Fait »
   const canDrop = id !== null && !sent && row.state !== "dropped";
   const [retryBusy, setRetryBusy] = useState(false);
   const [retryFailed, setRetryFailed] = useState(false);
@@ -218,7 +222,11 @@ export default function ApplicationRow({
       ) : (
         <span className={`${pill} text-muted`}>{t(`applications.method.${method}`)}</span>
       )}
-      {state && <span className={pill}>{fact ? t(`applications.${fact}`) : state}</span>}
+      {/* With a round, its rank says more than « Entretien »; a refusal keeps its own pill beside it. */}
+      {state && !(fact && row.round_position !== null) && <span className={pill}>{fact ? t(`applications.${fact}`) : state}</span>}
+      {row.round_position !== null && (
+        <span className={`${pill} text-link`}>{t("rounds.position", { n: row.round_position, count: row.round_count })}</span>
+      )}
       {(!hasError || reading) && row.running && row.agent_state !== "running" && (
         <span role="status" className={`${pill} flex items-center gap-2`}>
           {/* motion-safe: the spin stops with prefers-reduced-motion */}
@@ -266,7 +274,8 @@ export default function ApplicationRow({
       {row.exchange_at && sent && (
         <p className="basis-full text-sm text-muted">{t("applications.exchanged", { day: day(row.exchange_at) })}</p>
       )}
-      {row.interview_at && sent && (
+      {row.rounds.length > 0 && <RoundProgress row={row} />}
+      {row.interview_at && sent && row.rounds.length === 0 && (
         <p className="basis-full text-sm text-muted">{t("applications.interviewed", { day: day(row.interview_at) })}</p>
       )}
       <RefusalNote row={row} onDone={onStale} />
@@ -299,10 +308,11 @@ export default function ApplicationRow({
         )}
         {id !== null && sent && (
           <>
+            {toRecord && <RoundButton id={id} round={toRecord} status="done" onDone={onStale} />}
             <button type="button" onClick={(event) => onView(row, event.currentTarget)} className={button}>
               {t("validation.open_sent")}
             </button>
-            {row.state === "sent" && <InterviewButton id={id} recorded={row.interview_at !== null} onDone={onStale} />}
+            {row.state === "sent" && row.rounds.length === 0 && <InterviewButton id={id} recorded={row.interview_at !== null} onDone={onStale} />}
             {row.state === "sent" && row.interview_at === null && <ExchangeButton id={id} recorded={row.exchange_at !== null} onDone={onStale} />}
             <RefusalButton id={id} refused={row.state === "refused"} onDone={onStale} />
           </>

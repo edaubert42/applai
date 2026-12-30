@@ -7,6 +7,7 @@ import { useDemo } from "../shared/lib/demo";
 import FinalValidationScreen from "../final-validation/FinalValidationScreen";
 import SendStrip from "./SendStrip";
 import SentPanel from "../sent/SentPanel";
+import { byProcess } from "../shared/lib/rounds";
 import { useSettings, useStored } from "../shared/lib/settings";
 import TraceScreen from "../trace/TraceScreen";
 
@@ -122,8 +123,11 @@ function Board({
 
   const [contract, setContract] = useContractChoice();
   // changed_at is a fixed-format UTC string: it sorts as text; the sort is stable, so your turn wins a tie.
-  const rows = (group: Group) =>
-    !groups ? [] : group === "in_progress" ? [...groups.waiting, ...groups.in_progress].sort((a, b) => b.changed_at.localeCompare(a.changed_at)) : groups[group];
+  const rows = (group: Group) => {
+    if (!groups) return [];
+    if (group === "interviews") return [...groups.interviews].sort(byProcess);
+    return group === "in_progress" ? [...groups.waiting, ...groups.in_progress].sort((a, b) => b.changed_at.localeCompare(a.changed_at)) : groups[group];
+  };
   const shown = (group: Group) => rows(group).filter((row) => matches(contract, row));
   const [toggle, setToggle] = useStored<Toggle>("applai.toggle", NAMES, "to_finalize");
   const choose = (name: Toggle) => {
@@ -133,7 +137,7 @@ function Board({
   };
 
   return (
-    <div className={`mx-auto flex items-start gap-6 ${viewing ? "max-w-350" : "max-w-215"}`}>
+    <div className={`mx-auto flex flex-col gap-6 lg:flex-row lg:items-start ${viewing ? "max-w-350" : "max-w-215"}`}>
     <div className="min-w-0 flex-1 space-y-7">
       {failed && <p role="alert" className="text-minus">{t("applications.error")}</p>}
       {!groups && !failed && <p role="status" className="text-muted">{t("screen.loading")}</p>}
