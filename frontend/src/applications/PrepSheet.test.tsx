@@ -97,9 +97,10 @@ it("follows a sheet asked for again: the old one stays, with no second ask, unti
 
 it("loads the board by itself too while a sheet waits for its run to start", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
-  const { now, panel } = await openTab({ preparing: true });
+  const { now, panel } = await openTab({ preparing: true, prep_error: "interrupted" }); // what a restart would leave
+  expect(within(panel).queryByRole("alert")).toBeNull();
   expect(within(panel).getByText(fr["prep_sheet.preparing"])).toBeTruthy();
-  now.round = { ...now.round, preparing: false, prep_sheet: aPrepSheet() };
+  now.round = { ...now.round, preparing: false, prep_error: null, prep_sheet: aPrepSheet() };
 
   await vi.advanceTimersByTimeAsync(4000);
 
