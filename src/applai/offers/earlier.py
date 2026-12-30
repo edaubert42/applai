@@ -1,13 +1,14 @@
 """The offers the candidate already applied to: one sent by applAI, or one of the old workflow's
 with a Notion status in applied_statuses (applai.watch.notion.applied_statuses). Shown on a card
-(offers.review) and, for the same title at the same company, a reason to screen a new offer out
-(applai.offers.screening). An application started and not sent is only said, in the offer's
-notification (started_title)."""
+(offers.review) and in the extension's window (applai.apply.copilot.preview), and, for the same
+title at the same company, a reason to screen a new offer out (applai.offers.screening). An
+application started and not sent is only said, in the offer's notification (started_title)."""
 
 import re
-from collections.abc import Collection
+from collections.abc import Callable, Collection
 from datetime import datetime
 
+from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -48,6 +49,41 @@ def earlier_offers(session: Session, user_id: int, applied_statuses: Collection[
     for offer in old_workflow:
         earlier.setdefault(offer.id, (offer.updated_at, offer.id, offer, offer.notion_status or ""))
     return earlier
+
+
+class EarlierApplication(BaseModel):
+    """The latest application at the offer's company: its offer's title and company, its
+    status (sent, or the old workflow's Notion status as written), and how many there are."""
+
+    company: str
+    title: str
+    status: str
+    count: int
+
+
+def earlier_finder(
+    session: Session, user_id: int, applied_statuses: Collection[str]
+) -> Callable[[str | None, int | None], EarlierApplication | None]:
+    """What finds the earlier applications at a company (company_names), the offer offer_id
+    itself left out (None: an offer applAI does not know). Reads them once for all its calls."""
+    earlier = earlier_offers(session, user_id, applied_statuses)
+    names = {offer_id: company_names(entry[2].company) for offer_id, entry in earlier.items()}
+
+    def find(company: str | None, offer_id: int | None) -> EarlierApplication | None:
+        mine = company_names(company or "")
+        same = [
+            entry
+            for known_id, entry in earlier.items()
+            if known_id != offer_id and mine & names[known_id]
+        ]
+        if not same:
+            return None
+        _, _, offer, status = max(same, key=lambda entry: entry[:2])
+        return EarlierApplication(
+            company=offer.company, title=offer.title, status=status, count=len(same)
+        )
+
+    return find
 
 
 def folded_title(title: str) -> str:
