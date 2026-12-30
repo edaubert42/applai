@@ -633,10 +633,13 @@ def test_a_letter_whose_company_fact_is_no_longer_stored_is_adjusted_and_judged_
         "(#C1, C2)",
         "[#F1; C2]",
         "(#C1 C2)",
-        "#F1,C1",
         "(#C1 C2 C3)",
         "[#F1 C1, C2]",
-        "#C1, C2",
+        "#C1, #C2",
+        "#F1, C3",
+        "#F1 C3",
+        "#C1, C10",
+        "#C1, C2, C3",
     ],
 )
 def test_a_company_facts_id_written_in_the_letter_is_taken_out(
@@ -658,6 +661,9 @@ def test_a_company_facts_id_written_in_the_letter_is_taken_out(
         ("anglais #F1 C1 certifié", "anglais C1 certifié"),
         ("anglais (#F1), C1 certifié", "anglais, C1 certifié"),
         ("anglais (C1) #F1 certifié", "anglais (C1) certifié"),
+        ("anglais #C1, C1 certifié", "anglais, C1 certifié"),
+        ("anglais #C1,C2 certifié", "anglais,C2 certifié"),
+        ("anglais #C3 C1 certifié", "anglais C1 certifié"),
     ],
 )
 def test_a_level_of_english_beside_a_facts_id_stays_in_the_letter(
