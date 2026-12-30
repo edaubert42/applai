@@ -353,6 +353,36 @@ def test_a_later_move_is_not_taken_for_the_one_already_read(inbox: Inbox):
     assert inbox.dates() == [(LATER_UTC, "planned"), (LAST_UTC, "cancelled")]
 
 
+@pytest.mark.parametrize(
+    ("first", "second", "date"),
+    [
+        ({}, {}, None),  # both postponed, with no new date
+        ({"starts": NEXT_DAY}, {"starts": NEXT_DAY}, None),  # both to one day, no time given
+        (AT_LATER, {"starts": NEXT_DAY}, LATER_UTC),
+        (AT_LATER, AT_LATER, LATER_UTC),
+    ],
+)
+def test_two_meetings_of_one_day_are_each_moved_by_their_own_mail(
+    inbox: Inbox, first: dict[str, str], second: dict[str, str], date: str | None
+):
+    afternoon = f"{DAY}T14:00"
+    inbox.read(**AT_START, person="Alix Exemple", link=LINK)
+    inbox.read(starts=afternoon, person="Noa Modèle", link=OTHER_LINK)
+    inbox.read("moves", **first, **FROM_START)
+    moved = inbox.rounds()[0]
+
+    inbox.read("moves", **second, moved_from=afternoon, person="Noa Modèle", link=OTHER_LINK)
+
+    one, other = inbox.rounds()
+    assert one == moved
+    assert (one["starts_at"], one["person"], one["link"]) == (date, "Alix Exemple", LINK)
+    assert (other["starts_at"], other["status"]) == (
+        LATER_UTC if second == AT_LATER else None,
+        "planned",
+    )
+    assert (other["person"], other["link"]) == ("Noa Modèle", OTHER_LINK)
+
+
 @pytest.mark.parametrize("said", [AT_START | BY_LINK, ON_DAY])
 def test_the_interview_undo_takes_back_the_rounds_only_mails_wrote(
     inbox: Inbox, said: dict[str, str]

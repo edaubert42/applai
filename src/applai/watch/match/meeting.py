@@ -11,7 +11,8 @@ or hand wrote it, or adds one; a done or cancelled round of that start is neithe
 again. A mail that moves or cancels a meeting changes the one planned round it names by its former
 date or its link, or, naming none, the only one still to come; it changes none when that leaves a
 doubt. A move to the date of a round already there cancels the one it names by its former date. A
-move already made, by an earlier mail or by hand, only fills the round it moved (was_on). A moved
+move already made, by an earlier mail or by hand, only fills the round it moved (was_on), unless a
+planned round still starts exactly at the former date: the mail moves that one. A moved
 meeting with no round to come gets one. A mail writes a value only when it is empty or a mail's
 (from_mail): the candidate's stay, a start of theirs with its end. One the mail does not give
 stays, but the date and end of a moved meeting, which are no longer true.
@@ -120,7 +121,10 @@ def _move(
 ) -> bool:
     """Apply a moved meeting to the rounds there; False when it is left to set, as a new one."""
     when = said.when
-    if before and (made := [round for round in known if _made(round, when, before)]):
+    made = [round for round in known if before and _made(round, when, before)]
+    if before and before.at and any(r.status == "planned" and _starts(r, before) for r in known):
+        known = [round for round in known if round not in made]  # those are other meetings' moves
+    elif made:
         if len(made) == 1 and made[0].status == "planned":
             _fill(made[0], said)
         return True
