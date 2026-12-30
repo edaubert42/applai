@@ -72,6 +72,7 @@ class FakeMicrosoft:
         self.consent_targets: list[str] | None = None  # Google sends clicks to its consent page
         self.searches: list[str] = []  # the $search of each search of the mailbox
         self.search_failures: list[int | Exception] = []  # what the next searches get instead
+        self.search_takes_s = 0.0  # how long each page of a search takes to answer
         self.filters: list[str] = []  # of each listing of the mailbox
         self.listed: list[str] = []  # the id of each mail a listing gave
         self.bodies_read: list[str] = []
@@ -195,6 +196,7 @@ class FakeMicrosoft:
         a phrase matches from the start of a word on, the date goes inside the outer quotes, and
         no $filter nor $orderby goes with it."""
         params = request.url.params
+        time.sleep(self.search_takes_s)
         if not params.get("$skip"):
             self.searches.append(params["$search"])
         if self.search_failures:

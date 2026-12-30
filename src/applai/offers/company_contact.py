@@ -187,7 +187,12 @@ def _look(
         raise MailError("the offer names no company")
     if not watch.ms_client_id:
         raise MailError("Outlook is not set up")
-    mailbox = Mailbox(data_dir, watch.ms_client_id, watch.http, GRAPH_WITHIN_S)
+
+    def go_on() -> None:
+        if application_id in watch.runner.ending:
+            raise AgentError(AGENT, FailureKind.STOPPED)
+
+    mailbox = Mailbox(data_dir, watch.ms_client_id, watch.http, GRAPH_WITHIN_S, go_on)
     mine = load_profile(data_dir).identity.email.lower()
     kept = _naming(mailbox, company, utc(clock()) - timedelta(days=WITHIN_DAYS), mine)
     mails = kept[:MAX_MAILS]
@@ -238,8 +243,10 @@ def _naming(mailbox: Mailbox, company: str, since: datetime, mine: str) -> list[
     starts = loose_starts(company)
     if named or not starts:
         return named
-    words = sorted(w if w.isalnum() else f'"{w.replace(" ", "'")}"' for w in starts)
-    return newest([f"{field}:{word}" for word in words for field in ("from", "subject")], starts)
+    marks = _APOSTROPHES[:2]  # the space in a first word stands for one
+    words = {w if w.isalnum() else f'"{w.replace(" ", m)}"' for w in starts for m in marks}
+    terms = [f"{field}:{word}" for word in sorted(words) for field in ("from", "subject")]
+    return newest(terms, starts)
 
 
 def _header(mail: Reply) -> str:

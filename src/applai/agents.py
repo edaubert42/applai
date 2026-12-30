@@ -174,7 +174,7 @@ class AgentRunner:
         # How many runs of each agent are on each application right now (see running()).
         self._running: dict[tuple[str, int], int] = {}
         self._runs: list[_Run] = []  # those of applications, to end them
-        self._ending: list[int] = []  # the applications ended() holds, once per block
+        self.ending: list[int] = []  # the applications ended() holds, once per block
         self._staged: list[int] = []  # the applications a stage() goes on for, once each
         self._guard = threading.Lock()
 
@@ -212,7 +212,7 @@ class AgentRunner:
         runs are being ended too."""
         on = locked_subject(offer_id=offer_id, application_id=application_id)
         with self._guard:
-            if (agent, on) in self._locked or application_id in self._ending:
+            if (agent, on) in self._locked or application_id in self.ending:
                 raise AlreadyRunning(agent, on)
             self._locked.add((agent, on))
         return RunLock(agent, on, self._locked, self._guard)
@@ -234,7 +234,7 @@ class AgentRunner:
         waits for it. While ended() holds the application, none begins: refused is handed why,
         to keep it, and AgentError (STOPPED) is raised."""
         with self._guard:
-            begins = application_id not in self._ending
+            begins = application_id not in self.ending
             if begins:
                 self._staged.append(application_id)
         if not begins:
@@ -257,7 +257,7 @@ class AgentRunner:
         goes on; none starts until the block ends. Raises StillRunning after
         within_s: a run told to end still fails (STOPPED) when it is over."""
         with self._guard:
-            self._ending.append(application_id)
+            self.ending.append(application_id)
         try:
             deadline = time.monotonic() + within_s
             while self._busy(application_id):
@@ -267,7 +267,7 @@ class AgentRunner:
             yield
         finally:
             with self._guard:
-                self._ending.remove(application_id)
+                self.ending.remove(application_id)
 
     def _busy(self, application_id: int) -> bool:
         """Tell the application's runs to end, and say whether a run or a lock on it is left."""
@@ -437,7 +437,7 @@ class AgentRunner:
         stopped = AgentError(run.spec.name, FailureKind.STOPPED)
         with self._observed(run.spec.name, None if run.spec.beside else run.application_id):
             with self._guard:
-                run.ended = run.application_id in self._ending
+                run.ended = run.application_id in self.ending
                 self._runs.append(run)
             try:
                 while not self._slots.acquire(timeout=0.1):

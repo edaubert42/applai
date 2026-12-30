@@ -30,6 +30,7 @@ from sqlalchemy.orm import Session
 
 from applai.agents import AgentError, AgentResult, AgentRunner, AgentSpec, FailureKind, Usage
 from applai.app import create_app
+from applai.apply import copilot_take_over
 from applai.models import AgentRun, Application, Offer
 from applai.offers.company_contact import SYSTEM_PROMPT
 from applai.watch.mail import Mailbox
@@ -507,6 +508,33 @@ def test_take_over_ends_a_check_that_runs_then_checks_again(
     with Session(engine) as session:
         outcomes = session.scalars(select(AgentRun.outcome).order_by(AgentRun.id)).all()
     assert outcomes == ["ok", "stopped", "ok"]
+
+
+def test_take_over_during_a_slow_search_ends_the_check_at_its_next_request(
+    opened: Open, microsoft: FakeMicrosoft, model: Model, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(copilot_take_over, "WITHIN_S", 1.0)
+    microsoft.mails += [_mail(f"Brightlake {n}", days=n) for n in range(1, 13)]  # six pages
+    microsoft.search_takes_s = 0.4
+    model.answers.append(NOBODY)
+    client = opened()
+    aid = _start(client)
+    while not microsoft.searches:
+        time.sleep(0.02)
+    assert copilot_post(client, aid, "take-over", {"tab_id": TAB}) == 204
+    assert _ended(client) == ("none", None)  # checked again, to the end
+    assert (len(microsoft.searches), len(model.specs)) == (2, 1)
+
+
+@pytest.mark.parametrize("mark", ["'", "\N{RIGHT SINGLE QUOTATION MARK}"])
+def test_the_first_word_is_found_whichever_apostrophe_the_mail_writes(
+    opened: Open, microsoft: FakeMicrosoft, model: Model, mark: str
+):
+    microsoft.mails.append(_mail(QUOTE, subject=f"Un poste chez L{mark}Atelier"))
+    model.answers.append(_says())
+    client = opened()
+    _start(client, "L'Atelier Numérique")
+    assert _ended(client)[0] == "possible"
 
 
 def test_two_applications_started_at_once_at_one_company_get_their_own_result(

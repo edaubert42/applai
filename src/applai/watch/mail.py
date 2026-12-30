@@ -93,11 +93,18 @@ class Reply:
 
 class Mailbox:
     """The mailbox signed in to with client_id, its token cache in data_dir. Graph has timeout
-    seconds to answer, else what http gives it."""
+    seconds to answer, else what http gives it. go_on is called before each request to Graph, and
+    raises to send none."""
 
     def __init__(
-        self, data_dir: Path, client_id: str, http: httpx2.Client, timeout: float | None = None
+        self,
+        data_dir: Path,
+        client_id: str,
+        http: httpx2.Client,
+        timeout: float | None = None,
+        go_on: Callable[[], None] = lambda: None,
     ) -> None:
+        self._go_on = go_on
         self._timeout = httpx2.USE_CLIENT_DEFAULT if timeout is None else timeout
         self._data_dir = Path(data_dir)
         self._cache_file = self._data_dir / TOKEN_FILE
@@ -216,6 +223,7 @@ class Mailbox:
             "Authorization": f"Bearer {self._access_token()}",
             "Prefer": f'{prefer}, outlook.body-content-type="text"' if text else prefer,
         }
+        self._go_on()
         response = self._http.request(
             method, url, params=params, headers=headers, json=body, timeout=self._timeout
         )
