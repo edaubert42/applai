@@ -172,6 +172,10 @@ _Avoid_: Self-apply, offline application
 Sending without a send authorization, allowed only once the full-application level has autonomy.
 _Avoid_: Auto-apply
 
+**Notice** (« Notification »):
+One problem waiting in the panel behind the header's bell: a service red or orange, or an error of the last scan, one card per service, until the candidate clears it or it ends.
+_Avoid_: Alert (a job alert), warning
+
 ## The candidate's data
 
 **Profile** (« Profil »):

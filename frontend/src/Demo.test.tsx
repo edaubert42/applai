@@ -72,16 +72,17 @@ describe("the demo", () => {
     expect(screen.queryByRole("heading", { name: fr["trace.title"] })).toBeNull();
   });
 
-  it("shows no services chip in the demo, which watches nothing", async () => {
+  it("shows no bell in the demo, which watches nothing", async () => {
     const down = servicesRoutes({ sites: [aService({ id: "extension", state: "red" })] });
+    const bell = { name: new RegExp(`^${fr["notices.title"]}`) };
     renderApp(false, "fr", down);
-    expect(await screen.findByText("1 en panne")).toBeTruthy();
+    expect(await screen.findByRole("button", bell)).toBeTruthy();
     cleanup();
 
     renderApp(true, "fr", down);
     await heading1(fr["nav.review"]);
     await screen.findByRole("note");
-    expect(screen.queryByText("1 en panne")).toBeNull();
+    expect(screen.queryByRole("button", bell)).toBeNull();
   });
 
   async function openValidation(w: typeof fr | typeof en) {

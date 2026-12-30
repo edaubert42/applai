@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
-import { aService, fakeApi, reviewRoutes, servicesRoutes } from "../fake-api";
+import { aScan, aService, fakeApi, reviewRoutes, servicesRoutes } from "../fake-api";
 import en from "../locales/en.json";
 import fr from "../locales/fr.json";
 
@@ -59,16 +59,14 @@ describe("a source whose alerts stopped", () => {
     expect(calls.filter((call) => call.method !== "GET").map((call) => call.body)).toEqual([{ last_alert_at: LAST }]);
   });
 
-  it("is counted and named by the header's chip, which shows its hint", async () => {
-    open("fr", { "GET /api/services": status([silent]) });
+  it("is counted by the header's bell, whose card names it and shows its hint", async () => {
+    open("fr", { "GET /api/services": status([silent]), "GET /api/scan": aScan() });
     const header = within(screen.getByRole("banner"));
 
-    const chip = await header.findByRole("button", { name: fr["services.orange"].replace("{names}", "HelloWork") });
-    expect(chip.textContent).toBe(fr["services.chip.orange"].replace("{n}", "1"));
-    fireEvent.click(chip);
+    fireEvent.click(await header.findByRole("button", { name: `${fr["notices.title"]} (1)` }));
 
-    const list = within(screen.getByRole("list", { name: fr["services.errors"] }));
-    expect(list.getByText(fr["settings.hint.alert_silent"])).toBeTruthy();
+    const card = within(screen.getByRole("listitem", { name: "HelloWork" }));
+    expect(card.getByText(fr["settings.hint.alert_silent"])).toBeTruthy();
   });
 
   it("leaves another orange row without the button", async () => {

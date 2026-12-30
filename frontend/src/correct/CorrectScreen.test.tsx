@@ -578,7 +578,8 @@ describe("the answers gate", () => {
   it("offers no button that fills or sends the form", async () => {
     const { words } = await openCorrect();
 
-    const names = screen.getAllByRole("button").map((button) => button.textContent);
+    const buttons = screen.getAllByRole("button").filter((button) => button.getAttribute("aria-label") !== words["notices.title"]);
+    const names = buttons.map((button) => button.textContent);
     const allowed = [
       "nav.review",
       "nav.applications",

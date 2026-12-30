@@ -10,8 +10,8 @@ const ANSWER_MS = 10_000;
 export const reloadExtension = () => window.postMessage({ type: "applai-reload" }, window.location.origin);
 
 /**
- * The Relancer button of the extension's row when its hint is reload_extension, in the services chip's list and on
- * Réglages. A click posts a reload to the page's own window (extension/wake.js relays it, the background reloads the
+ * The Reload button of the extension's row when its hint is reload_extension, on its notice's card and on
+ * Settings. A click posts a reload to the page's own window (extension/wake.js relays it, the background reloads the
  * extension from its folder), then asks /api/services again 10 s later and hands the answer to onServices: still not
  * connected then, the row says the extension did not answer. It sends nothing and fills nothing (ADR 0003).
  */

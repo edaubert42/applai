@@ -28,11 +28,11 @@ interface Settings {
 
 const SettingsContext = createContext<Settings | null>(null);
 
-/** A choice kept in localStorage, so it survives a reload. */
-export function useStored<T extends string>(key: string, allowed: readonly T[], fallback: T) {
+/** A choice kept in localStorage, so it survives a reload; with no allowed list, any text is kept. */
+export function useStored<T extends string>(key: string, allowed: readonly T[] | null, fallback: T) {
   const [value, setValue] = useState<T>(() => {
     const saved = localStorage.getItem(key);
-    return allowed.find((option) => option === saved) ?? fallback;
+    return (allowed ? allowed.find((option) => option === saved) : (saved as T | null)) ?? fallback;
   });
   useEffect(() => localStorage.setItem(key, value), [key, value]);
   return [value, setValue] as const;
