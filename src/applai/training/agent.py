@@ -65,8 +65,8 @@ rely on.
   least one. Keep what works, the candidate's own example first. A sentence no fact backs is not
   written: when no fact answers the question, stronger is empty.
 
-Never repeat a passage of quotes in works or in stronger, even in part of a sentence: it is not
-known to be true. Never stretch a fact, and invent nothing. A dictated answer may lack
+Never repeat a passage of quotes in works, advice, why or stronger, even in part of a sentence:
+it is not known to be true. Never stretch a fact, and invent nothing. A dictated answer may lack
 punctuation or have a word misheard: do not correct that. Never write a fact's id in a text.
 
 Write everything in the language of the answer, whatever the language of the question, the offer
@@ -131,7 +131,9 @@ def feedback_problem(feedback: dict[str, Any], answer: str, profile: Profile) ->
     named = [item for item in _unproven(feedback) if item["facts"]]
     if problem := citation_problem([*feedback["stronger"], *named], profile):
         return problem
-    said_as_true = " ".join([feedback["works"], *(s["text"] for s in feedback["stronger"])])
+    advised = (item[part] for item in feedback["to_correct"] if "advice" in item for part in item)
+    stronger = (sentence["text"] for sentence in feedback["stronger"])
+    said_as_true = " ".join([feedback["works"], *advised, *stronger])
     for quote in (quote for item in _unproven(feedback) for quote in item["quotes"]):
         if not has_words(answer, quote):
             return "it quotes words the answer does not have"

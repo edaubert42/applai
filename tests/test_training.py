@@ -302,6 +302,14 @@ REFUSED = "training_feedback_refused"
             _with(stronger=_said("Elle sert TOUS LES ENTREPOTS d'Europe.", "F3")),
             f"{REFUSED}: it repeats",
         ),
+        (
+            _with(to_correct=[CLAIMED, {"advice": f"Citez {QUOTE}", "why": "C'est fort."}]),
+            f"{REFUSED}: it repeats",
+        ),
+        (
+            _with(to_correct=[CLAIMED, {"advice": "Concluez", "why": f"Vous servez {QUOTE}."}]),
+            f"{REFUSED}: it repeats",
+        ),
         (_with(to_correct=[{"advice": "Plus court", "why": "Trop long."}] * 4), "schema_mismatch"),
         (TIMEOUT, "timeout"),
         (RuntimeError("boom"), "unexpected"),
@@ -317,6 +325,8 @@ REFUSED = "training_feedback_refused"
         "no-word",
         "works-repeats",
         "stronger-repeats",
+        "advice-repeats",
+        "why-repeats",
         "four",
         "timeout",
         "crash",

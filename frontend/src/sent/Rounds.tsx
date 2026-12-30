@@ -35,6 +35,7 @@ export default function Rounds({ row, onChanged }: { row: Row; onChanged: () => 
   const [editing, setEditing] = useState<Round | "new" | null>(null);
   const [deleting, setDeleting] = useState<number | null>(null);
   const [training, setTraining] = useState<number | null>(null); // the round trained on, in place of the list
+  const [typed, setTyped] = useState<Record<number, string>>({}); // by question: kept when the training closes
   const trained = row.rounds.find((round) => round.id === training);
   const opener = useRef<HTMLElement | null>(null); // the button to give the focus back to
   const edit = (what: Round | "new", from: HTMLElement) => {
@@ -56,7 +57,7 @@ export default function Rounds({ row, onChanged }: { row: Row; onChanged: () => 
 
   return (
     <>
-    {trained && <Training key={trained.id} id={id} round={trained} onBack={close} onChanged={onChanged} />}
+    {trained && <Training key={trained.id} id={id} round={trained} typed={typed} setTyped={setTyped} onBack={close} onChanged={onChanged} />}
     <div hidden={trained !== undefined} className="space-y-5">
       {row.rounds.length === 0 && <p className="text-muted">{t("rounds.none")}</p>}
       <ol className="space-y-5">

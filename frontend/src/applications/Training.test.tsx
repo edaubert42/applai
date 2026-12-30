@@ -359,6 +359,73 @@ it("goes back to the rounds, the focus on the button that opened it; Escape neve
 });
 
 it.each([
+  ["Back", (panel: HTMLElement) => fireEvent.click(button(panel, fr["training.back"]))],
+  ["Escape", (panel: HTMLElement) => fireEvent.keyDown(box(panel), { key: "Escape" })],
+])("keeps the answers typed at each question when %s closes the training", async (_, leave) => {
+  serve([tried([anAttempt()]), other]);
+  const panel = await open();
+  type(panel, "Oui, depuis 2024.");
+  fireEvent.click(button(panel, "Question 1"));
+  fireEvent.click(button(panel, fr["training.again"]));
+  type(panel, "Un essai en cours.");
+  fireEvent.click(button(panel, "Question 2"));
+  type(panel, "");
+  leave(panel);
+
+  fireEvent.click(button(panel, fr["training.title"]));
+  fireEvent.click(await within(panel).findByRole("button", { name: "Question 1" }));
+  expect(box(panel).value).toBe("Un essai en cours.");
+});
+
+it("offers to ask again for each of two questions whose translation was refused", async () => {
+  const { now, sent } = serve([aTrainingQuestion(), other]);
+  now.replies["POST /questions/11/translation"] = () => status(500);
+  now.replies["POST /questions/12/translation"] = () => status(500);
+  const panel = await open();
+  fireEvent.click(button(panel, "English"));
+  await within(panel).findByRole("button", { name: fr["training.translate"] });
+  fireEvent.click(button(panel, "Question 2"));
+  await within(panel).findByRole("button", { name: fr["training.translate"] });
+  fireEvent.click(button(panel, "Question 1"));
+
+  expect(button(panel, fr["training.translate"])).toBeTruthy();
+  expect(within(panel).queryByText(fr["training.translating"])).toBeNull();
+  expect(sent()).toHaveLength(2);
+});
+
+it("reads a mark stored though its reply was lost as set: no second click takes it back", async () => {
+  const { now, sent } = serve([aTrainingQuestion()]);
+  now.replies["PUT /questions/11/mark"] = () => {
+    now.questions = [aTrainingQuestion({ mark: "ready" })];
+    throw new TypeError("lost");
+  };
+  const panel = await open();
+  fireEvent.click(button(panel, "Prête"));
+
+  await waitFor(() => expect([pressed(panel), button(panel, "Prête").disabled]).toEqual(["Prête", false]));
+  expect(within(panel).queryByRole("alert")).toBeNull();
+  expect(sent()).toHaveLength(1);
+});
+
+it.each([
+  ["running", anAttempt({ feedback: null, running: true, error: "interrupted" })],
+  ["written", anAttempt()],
+])("reads a feedback asked again as asked though its reply was lost: %s", async (_, after) => {
+  const { now, sent } = serve([aTrainingQuestion({ attempts: [anAttempt({ feedback: null, error: "timeout" })] })]);
+  now.replies["POST /attempts/21/feedback"] = () => {
+    now.questions = [aTrainingQuestion({ attempts: [after] })];
+    throw new TypeError("lost");
+  };
+  const panel = await open();
+  fireEvent.click(button(panel, fr["training.ask_again"]));
+
+  await waitFor(() => expect(within(panel).queryByRole("button", { name: fr["training.ask_again"] })).toBeNull());
+  await waitFor(() => expect(button(panel, "Prête").disabled).toBe(false));
+  expect(within(panel).queryByRole("alert")).toBeNull();
+  expect(sent()).toHaveLength(1);
+});
+
+it.each([
   ["done", { status: "done" }, "sent", 1],
   ["cancelled", { status: "cancelled", position: null }, "sent", 0],
   ["of a refused application", {}, "refused", 0],

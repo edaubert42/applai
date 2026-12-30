@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { type Dispatch, type SetStateAction, useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, api, type Mark, type Round, type Training as Loaded, type TrainingLanguage, type TrainingQuestion } from "../api";
 import OneClickButton from "../shared/OneClickButton";
 import { serverMessage } from "../shared/lib/server-message";
@@ -23,16 +23,19 @@ const waits = (question: TrainingQuestion) => question.translating || question.a
 
 /** The training on a round: one question at a time, the candidate's answer, then its feedback. It opens on
  * the question to go on with, as the server says, and follows what the agents write. onBack closes it;
- * onChanged: the application moved meanwhile, the board loads again. */
-export default function Training({ id, round, onBack, onChanged }: { id: number; round: Round; onBack: () => void; onChanged: () => void }) {
+ * onChanged: the application moved meanwhile, the board loads again. typed: the answer being typed at
+ * each question, held by the caller so that closing the training loses none. */
+export default function Training({ id, round, typed, setTyped, onBack, onChanged }: {
+  id: number; round: Round; typed: Record<number, string>; setTyped: Dispatch<SetStateAction<Record<number, string>>>;
+  onBack: () => void; onChanged: () => void;
+}) {
   const { t, lookup, formatTime } = useSettings();
   const time = useSpeakingTime();
   const [training, setTraining] = useState<Loaded | null>(null);
   const [unread, setUnread] = useState<"training.unread" | "training.problem.gone" | null>(null); // why the last load failed
   const [at, setAt] = useState<number | null>(null); // the question shown, by its id
   const [language, setLanguage] = useState<TrainingLanguage>("fr");
-  // By question: the answer being typed, and whether a new attempt is written or the last one shown.
-  const [typed, setTyped] = useState<Record<number, string>>({});
+  // By question: whether a new attempt is written or the last one shown.
   const [writing, setWriting] = useState<Record<number, boolean>>({});
   const [comparing, setComparing] = useState<number | null>(null); // an earlier attempt
   const [adding, setAdding] = useState<string | null>(null); // the candidate's question, while typed
@@ -80,12 +83,12 @@ export default function Training({ id, round, onBack, onChanged }: { id: number;
   const missing = question && question.language !== language && question.translation === null ? question : undefined;
   const untried = missing && !missing.translating && missing.translation_error === null ? missing.id : null;
   const translated = useRef(new Set<number>());
-  const [refused, setRefused] = useState<number | null>(null); // the question whose ask did not go through
+  const [refused, setRefused] = useState<ReadonlySet<number>>(new Set()); // the questions whose ask did not go through
   const translate = useCallback((questionId: number) => api.translateQuestion(id, round.id, questionId), [id, round.id]);
   useEffect(() => {
     if (untried === null || translated.current.has(untried)) return;
     translated.current.add(untried);
-    translate(untried).then(() => void load(), () => setRefused(untried));
+    translate(untried).then(() => void load(), () => setRefused((old) => new Set(old).add(untried)));
   }, [untried, translate, load]);
 
   /** A write, then the training as it is now. landed: what a write whose answer was lost shows there. */
@@ -128,10 +131,29 @@ export default function Training({ id, round, onBack, onChanged }: { id: number;
     );
   }
 
+  function setMark(questionId: number, mark: Mark | null) {
+    void act(
+      () => api.markQuestion(id, round.id, questionId, mark),
+      undefined,
+      (now) => now.questions.find((q) => q.id === questionId)?.mark === mark,
+    );
+  }
+
+  function askAgain(questionId: number, attemptId: number) {
+    void act(
+      () => api.askFeedbackAgain(id, round.id, attemptId),
+      undefined,
+      (now) => {
+        const attempt = now.questions.find((q) => q.id === questionId)?.attempts.find((one) => one.id === attemptId);
+        return !!attempt && (attempt.running || attempt.feedback !== null);
+      },
+    );
+  }
+
   const heading = `${t("training.title")} · ${t(`rounds.kind.${round.kind}`)}`;
   const position = question ? questions.indexOf(question) : -1;
   const last = question?.attempts.at(-1);
-  const answering = question && (writing[question.id] ?? !last?.here);
+  const answering = question && (writing[question.id] ?? (!!typed[question.id] || !last?.here));
   const answer = question ? (typed[question.id] ?? question.suggested ?? "") : "";
   const following = questions[position + 1]?.id ?? (training?.next !== question?.id ? training?.next : null) ?? null;
   const compared = question?.attempts.find((attempt) => attempt.id === comparing);
@@ -190,16 +212,17 @@ export default function Training({ id, round, onBack, onChanged }: { id: number;
             <p lang={missing ? question.language : language} className="text-lg font-semibold">
               {t("training.quoted", { text: missing || question.language === language ? question.text : (question.translation ?? question.text) })}
             </p>
-            {missing && (missing.translating || (!missing.translation_error && refused !== missing.id)) && (
+            {missing && (missing.translating || (!missing.translation_error && !refused.has(missing.id))) && (
               <p role="status" className="text-muted">{t("training.translating")}</p>
             )}
-            {missing && !missing.translating && (missing.translation_error || refused === missing.id) && (
+            {missing && !missing.translating && (missing.translation_error || refused.has(missing.id)) && (
               <>
                 {missing.translation_error && (
                   <p role="alert" className="text-minus">{t("training.untranslated", { error: serverMessage(missing.translation_error, lookup) })}</p>
                 )}
                 <OneClickButton
-                  call={() => translate(missing.id).then(() => setRefused(null))} label="training.translate" failure="training.problem.failed"
+                  key={missing.id} label="training.translate" failure="training.problem.failed"
+                  call={() => translate(missing.id).then(() => setRefused((old) => new Set([...old].filter((one) => one !== missing.id))))}
                   onDone={() => void load()}
                 />
               </>
@@ -232,7 +255,7 @@ export default function Training({ id, round, onBack, onChanged }: { id: number;
                 <TrainingAttempt
                   attempt={last} n={question.attempts.length}
                   again={last.here && (
-                    <button type="button" disabled={busy} onClick={() => void act(() => api.askFeedbackAgain(id, round.id, last.id))} className={button}>
+                    <button type="button" disabled={busy} onClick={() => askAgain(question.id, last.id)} className={button}>
                       {t("training.ask_again")}
                     </button>
                   )}
@@ -258,7 +281,7 @@ export default function Training({ id, round, onBack, onChanged }: { id: number;
             {(Object.keys(MARKS) as Mark[]).map((mark) => (
               <button
                 key={mark} type="button" disabled={busy} aria-pressed={question.mark === mark}
-                onClick={() => void act(() => api.markQuestion(id, round.id, question.id, question.mark === mark ? null : mark))}
+                onClick={() => setMark(question.id, question.mark === mark ? null : mark)}
                 className={`min-h-11 cursor-pointer rounded-pill border px-4 font-medium focus-visible:outline-2 focus-visible:outline-link disabled:opacity-50 ${question.mark === mark ? MARKS[mark] : "border-raised bg-raised"}`}
               >
                 <span aria-hidden="true">{question.mark === mark ? "✓ " : null}</span>
