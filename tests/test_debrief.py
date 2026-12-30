@@ -376,6 +376,40 @@ def test_a_question_already_to_work_on_from_another_round_is_asked_once(
     assert [question["text"] for question in _training(client, app_id, planned)] == [NIGHT]
 
 
+@pytest.mark.parametrize("first", [0, 1], ids=["the older unmarks", "the latest unmarks"])
+def test_a_question_keeps_its_mark_while_another_round_has_it_hard(
+    client: TestClient, app_id: int, first: int
+):
+    ids = [_add(client, app_id, status="done") for _ in range(2)]
+    for id in ids:
+        assert _save(client, app_id, id, _written(hard=(NIGHT,))) == (200, 1)
+
+    assert _save(client, app_id, ids[first], _written(1)) == (200, 2)
+    assert _marks(client, app_id, ids[0])[NIGHT] == "to_work_on"
+
+    assert _save(client, app_id, ids[1 - first], _written(1)) == (200, 2)
+    assert _marks(client, app_id, ids[0])[NIGHT] is None
+
+
+def test_a_round_filled_though_listed_earlier_is_told_of_the_debrief(data_dir: Path, app_id: int):
+    backend = FakeBackend([_sheet()] * 4)
+    with client_with(data_dir, backend) as client:
+        planned = _add(client, app_id)
+        id = _add(client, app_id, status="done")
+        body = _written(questions=[], was_hard="La panne.", next=_another(planned))
+        assert _save(client, app_id, id, body) == (200, 1)
+
+        assert client.post(_url(app_id, planned, "/prep-sheet")).status_code == 202
+        told = json.loads(backend.specs[-1].input)["earlier_debriefs"]
+        assert told == [{"kind": "technical", "was_hard": "La panne."}]
+
+        # No longer its next step, the round listed before it is told nothing.
+        body |= {"version": 1, "next": _waiting(None)}
+        assert _save(client, app_id, id, body) == (200, 2)
+        assert client.post(_url(app_id, planned, "/prep-sheet")).status_code == 202
+        assert "earlier_debriefs" not in json.loads(backend.specs[-1].input)
+
+
 @pytest.mark.parametrize("refusal", ["by hand", "mail"])
 def test_a_refused_application_takes_a_debrief_but_no_next_step(
     engine: Engine, data_dir: Path, app_id: int, microsoft: FakeMicrosoft, refusal: str

@@ -145,11 +145,16 @@ def _add(session: Session, application: Application, following: Another) -> Inte
 
 def told(session: Session, round: InterviewRound) -> list[dict[str, Any]]:
     """What the prep sheet of the round is told of the debriefs of the application's rounds held
-    before it, in order: none of one with nothing written."""
+    before it, or whose next step it is though listed before them, in order: none of one with
+    nothing written."""
     said: list[dict[str, Any]] = []
     for earlier in rounds.of(session, round.application_id):
         debrief = earlier.debrief
-        if debrief is None or earlier.status != "done" or earlier.position >= round.position:
+        if debrief is None or earlier.status != "done":
+            continue
+        following: dict[str, Any] = debrief["next"] or {}
+        filled = following.get("step") == "round" and debrief["next_round"] == round.id
+        if earlier.position >= round.position and not filled:
             continue
         parts = {
             "questions_asked": [asked["text"] for asked in debrief["questions"]],

@@ -183,6 +183,12 @@ describe("a debrief", () => {
     expect(writes(calls)[1]?.body).toMatchObject({ version: 1, questions: [questions[1]] });
   });
 
+  it("says which round of how many it is about", async () => {
+    await openDebrief([held(), aRound({ id: 2 })]);
+
+    expect(panel().getByText(fr["rounds.position"].replace("{n}", "1").replace("{count}", "2"))).toBeTruthy();
+  });
+
   it("Escape closes it when nothing is typed, and never the panel", async () => {
     await openDebrief([held()]);
     type(fr["debrief.went_well"], "L’exemple.");
@@ -383,6 +389,54 @@ describe("a refusal", () => {
     expect(await panel().findByRole("button", { name: fr["applications.refuse_undo"] })).toBeTruthy();
     expect(made(calls)).toEqual([PUT, POST, POST]);
     expect(now.rounds[0]?.debrief?.version).toBe(1);
+  });
+
+  it("that failed, then a debrief saved in another tab, still saves the candidate's own when kept", async () => {
+    const { now, calls } = await refuse();
+    now.fails.refusal.push(() => {
+      now.rounds = [held({ debrief: aDebrief({ version: 2, was_hard: "L’autre." }) })];
+      return answer(500);
+    });
+    fireEvent.click(save());
+    await panel().findByRole("region", { name: fr["debrief.other"] });
+
+    click(fr["debrief.other.keep_mine"]);
+    fireEvent.click(save());
+
+    expect(await panel().findByRole("button", { name: fr["applications.refuse_undo"] })).toBeTruthy();
+    expect(made(calls)).toEqual([PUT, POST, PUT, POST]);
+    expect(now.rounds[0]?.debrief).toMatchObject({ version: 3, was_hard: "La panne." });
+  });
+
+  it("recorded though its answer was lost no longer says all is saved once edited", async () => {
+    const { now } = await refuse();
+    now.fails.refusal.push(() => {
+      now.state = "refused";
+      return lost();
+    });
+    fireEvent.click(save());
+    await panel().findByText(fr["debrief.all_saved"]);
+
+    type(fr["debrief.went_well"], "L’exemple.");
+
+    expect(panel().queryByText(fr["debrief.all_saved"])).toBeNull();
+    expect(panel().queryByRole("alert")).toBeNull();
+    fireEvent.click(save());
+    await waitFor(() => expect(now.rounds[0]?.debrief).toMatchObject({ version: 2, went_well: "L’exemple." }));
+  });
+
+  it("recorded though its answer was lost does not say all is saved over another tab's debrief", async () => {
+    const { now } = await refuse();
+    now.fails.refusal.push(() => {
+      now.state = "refused";
+      now.rounds = [held({ debrief: aDebrief({ version: 2, was_hard: "L’autre." }) })];
+      return lost();
+    });
+
+    fireEvent.click(save());
+
+    await panel().findByRole("region", { name: fr["debrief.other"] });
+    expect(panel().queryByText(fr["debrief.all_saved"])).toBeNull();
   });
 
   it("recorded though its answer was lost no longer reads as failed", async () => {

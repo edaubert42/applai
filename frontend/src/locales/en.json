@@ -303,7 +303,7 @@
   "debrief.problem.refusal": "The debrief is saved, but not the refusal: try again.",
   "debrief.problem.refusal_unreachable": "The debrief is saved, but applAI no longer answers: the refusal may not be. Try again, nothing will be recorded twice.",
   "debrief.problem.nor_refusal": "The refusal is not recorded either.",
-  "prep_sheet.title":"Prep sheet",
+  "prep_sheet.title": "Prep sheet",
   "prep_sheet.checks": "What this round checks",
   "prep_sheet.strengths": "Strengths",
   "prep_sheet.gaps": "Gaps",

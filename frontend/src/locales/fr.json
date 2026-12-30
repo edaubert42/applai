@@ -303,7 +303,7 @@
   "debrief.problem.refusal": "Le bilan est enregistré, mais pas le refus : réessayez.",
   "debrief.problem.refusal_unreachable": "Le bilan est enregistré, mais applAI ne répond plus : le refus ne l’est peut-être pas. Réessayez, rien ne sera noté deux fois.",
   "debrief.problem.nor_refusal": "Le refus n’est pas noté non plus.",
-  "prep_sheet.title":"Fiche de préparation",
+  "prep_sheet.title": "Fiche de préparation",
   "prep_sheet.checks": "Ce que cette étape vérifie",
   "prep_sheet.strengths": "Atouts",
   "prep_sheet.gaps": "Lacunes",

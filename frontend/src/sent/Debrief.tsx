@@ -169,7 +169,10 @@ export default function Debrief({ row, round, typed, setTyped, onClose, onChange
       }}
     >
       <div>
-        <h3 className="text-xl font-semibold">{t("debrief.title")}</h3>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-xl font-semibold">{t("debrief.title")}</h3>
+          {round.position !== null && <span className="rounded-pill bg-raised px-3 py-1 text-sm font-semibold text-link">{t("rounds.position", { n: round.position, count: row.round_count })}</span>}
+        </div>
         <p className="text-sm text-muted">{[t(`rounds.kind.${round.kind}`), time(round), t("debrief.hint")].filter(Boolean).join(" · ")}</p>
       </div>
       <fieldset disabled={busy} className="min-w-0 space-y-3">
@@ -259,7 +262,7 @@ export default function Debrief({ row, round, typed, setTyped, onClose, onChange
       )}
       {gone && <p role="alert" className="text-sm text-minus">{t("debrief.problem.gone")}</p>}
       {/* Refused meanwhile, its refusal is no longer to record: what failed no longer holds. */}
-      {!gone && refusalFailed && !open && <p role="status" className="text-sm text-muted">{t("debrief.all_saved")}</p>}
+      {!gone && refusalFailed && !open && !other && draft.saved === JSON.stringify(values) && <p role="status" className="text-sm text-muted">{t("debrief.all_saved")}</p>}
       {!gone && shown && !(refusalFailed && !open) && (
         <p role="alert" className="text-sm text-minus">
           {t(shown)}
@@ -277,7 +280,7 @@ export default function Debrief({ row, round, typed, setTyped, onClose, onChange
             <p>{[t("debrief.next"), t(`debrief.next.${other.next.step}`), other.next.step === "waiting" && other.next.answer_on && formatDate(other.next.answer_on)].filter(Boolean).join(" · ")}</p>
           )}
           <div className="flex flex-wrap gap-2">
-            <button type="button" onClick={() => { type({ version: other.version }); setProblem(null); }} className={button}>{t("debrief.other.keep_mine")}</button>
+            <button type="button" onClick={() => { type({ version: other.version, saved: null }); setProblem(null); }} className={button}>{t("debrief.other.keep_mine")}</button>
             <button type="button" onClick={() => { setTyped(undefined); setProblem(null); }} className={button}>{t("debrief.other.take")}</button>
           </div>
         </section>
