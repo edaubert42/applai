@@ -11,9 +11,10 @@ or hand wrote it, or adds one; a done or cancelled round of that start is neithe
 again. A mail that moves or cancels a meeting changes the one planned round it names by its former
 date or its link, or, naming none, the only one still to come; it changes none when that leaves a
 doubt. A move to the date of a round already there cancels the one it names by its former date. A
-moved meeting with no round to come gets one. A mail writes a value only when it is empty or a
-mail's (from_mail): the candidate's stay, a start of theirs with its end. One the mail does not
-give stays, but the date and end of a moved meeting, which are no longer true.
+move already made, by an earlier mail or by hand, only fills the round it moved (was_on). A moved
+meeting with no round to come gets one. A mail writes a value only when it is empty or a mail's
+(from_mail): the candidate's stay, a start of theirs with its end. One the mail does not give
+stays, but the date and end of a moved meeting, which are no longer true.
 """
 
 import re
@@ -119,14 +120,23 @@ def _move(
 ) -> bool:
     """Apply a moved meeting to the rounds there; False when it is left to set, as a new one."""
     when = said.when
-    if when and any(_starts(round, when) for round in known if round.status == "planned"):
+    if before and (made := [round for round in known if _made(round, when, before)]):
+        if len(made) == 1 and made[0].status == "planned":
+            _fill(made[0], said)
+        return True
+    there = [r for r in known if when and r.status == "planned" and _starts(r, when)]
+    if when and there:
         old = _named(known, before, said.link, received_at) if before else None
-        if old is not None and not _starts(old, when):
+        if before and old is not None and not _starts(old, when):
             old.status = "cancelled"  # its meeting now is the round already at that date
+            for round in there:
+                round.was_on = before.day
         return False
     round = _named(known, before, said.link, received_at)
     if round is not None:
         _fill(round, said, moved=True)
+        if before:
+            round.was_on = before.day
         return True
     return any(_to_come(round, received_at) for round in known)  # which one is it?
 
@@ -191,8 +201,11 @@ def _fill(round: InterviewRound, said: _Said, moved: bool = False) -> None:
         if typed("ends_at") or (ends_at is None and starts_at == round.starts_at):
             ends_at = round.ends_at
         if not (starts_at and ends_at and ends_at < starts_at):
+            starts_on = when.day if when and starts_at is None else None
+            if (starts_at, starts_on) != (round.starts_at, round.starts_on):
+                round.was_on = rounds.start_day(round) or round.was_on
             values |= {"starts_at": starts_at, "ends_at": ends_at}
-            round.starts_on = when.day if when and starts_at is None else None
+            round.starts_on = starts_on
     changed = {name for name, value in values.items() if value != getattr(round, name)}
     for name in changed:
         setattr(round, name, values[name])
@@ -201,7 +214,7 @@ def _fill(round: InterviewRound, said: _Said, moved: bool = False) -> None:
 
 def _to_come(round: InterviewRound, at: datetime) -> bool:
     """Whether the planned round's time, or the day a mail gave it, had not passed at that time."""
-    gone = round.starts_on < _day(at) if round.starts_on else rounds.over(round, at)
+    gone = round.starts_on < rounds.day_of(at) if round.starts_on else rounds.over(round, at)
     return round.status == "planned" and not gone
 
 
@@ -223,20 +236,24 @@ def _same(round: InterviewRound, when: _When) -> bool:
     but a new time on the day of a done or cancelled round is another meeting's."""
     if round.starts_at is not None and when.at is not None:
         return round.starts_at == when.at
-    day = _day(round.starts_at) if round.starts_at else round.starts_on
+    day = rounds.start_day(round)
     return day == when.day and (round.status == "planned" or when.at is None)
 
 
+def _made(round: InterviewRound, when: _When | None, before: _When) -> bool:
+    """Whether the round already moved from that day to the new date, as far as both say, or to no
+    date. One that may still be at its former date did not."""
+    if round.was_on != before.day:
+        return False
+    if when is None:
+        return rounds.start_day(round) is None
+    if _starts(round, when) or (round.starts_at is not None and when.at is not None):
+        return _starts(round, when)
+    return rounds.start_day(round) == when.day and not _same(round, before)
+
+
 def _past(when: _When, received_at: datetime) -> bool:
-    return when.at < received_at if when.at else when.day < _day(received_at)
-
-
-def _day(at: datetime) -> date:
-    """The candidate's day at that time, in UTC."""
-    try:
-        return at.replace(tzinfo=UTC).astimezone().date()
-    except (ValueError, OverflowError, OSError):  # the candidate typed the last day of year 9999
-        return at.date()
+    return when.at < received_at if when.at else when.day < rounds.day_of(received_at)
 
 
 def _when(text: str, zone: str) -> _When | None:
@@ -253,7 +270,7 @@ def _when(text: str, zone: str) -> _When | None:
         if zone and known is None:
             return _When(local.date(), None)
         at = local.replace(tzinfo=known).astimezone(UTC).replace(tzinfo=None)  # none: this machine
-        return _When(_day(at), at)
+        return _When(rounds.day_of(at), at)
     except (ValueError, OverflowError, OSError):  # the last two: out of the years dates hold
         return None
 

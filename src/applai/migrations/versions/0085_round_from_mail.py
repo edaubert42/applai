@@ -1,5 +1,6 @@
-"""Applications: which values of an interview round a mail wrote, and the day it gave with no time
-(#1507). The candidate typed every value of the rounds already there.
+"""Applications: which values of an interview round a mail wrote, the day it gave with no time, and
+the day the round was on before it moved (#1507). The candidate typed every value of the rounds
+already there.
 
 Revision ID: 0085
 Revises: 0084
@@ -20,8 +21,10 @@ def upgrade() -> None:
         sa.Column("from_mail", sa.JSON(), server_default="[]", nullable=False),
     )
     op.add_column("interview_rounds", sa.Column("starts_on", sa.Date(), nullable=True))
+    op.add_column("interview_rounds", sa.Column("was_on", sa.Date(), nullable=True))
 
 
 def downgrade() -> None:
+    op.drop_column("interview_rounds", "was_on")
     op.drop_column("interview_rounds", "starts_on")
     op.drop_column("interview_rounds", "from_mail")

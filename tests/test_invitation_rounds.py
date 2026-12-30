@@ -276,6 +276,83 @@ def test_a_move_to_another_rounds_date_cancels_the_one_it_names_by_its_former_da
     assert inbox.dates() == list(zip([START_UTC, LATER_UTC], statuses, strict=True))
 
 
+FROM_START, FROM_DAY = {"moved_from": START}, {"moved_from": DAY}
+UNDATED = {"link": LINK}  # another round the candidate typed: to schedule, in the same room
+SAME_DAY = {"starts_at": f"{DAY}T13:00:00Z", "link": LINK}  # or later on the former day
+
+
+@pytest.mark.parametrize(
+    ("other", "does", "first", "second", "date"),
+    [
+        (UNDATED, "moves", AT_LATER | FROM_START, AT_LATER | FROM_START, LATER_UTC),
+        (SAME_DAY, "moves", AT_LATER | FROM_START, AT_LATER | FROM_DAY, LATER_UTC),
+        (SAME_DAY, "moves", {"starts": NEXT_DAY} | FROM_START, AT_LATER | FROM_DAY, LATER_UTC),
+        (SAME_DAY, "moves", AT_LATER | FROM_START, {"starts": NEXT_DAY} | FROM_DAY, LATER_UTC),
+        (SAME_DAY, "moves", FROM_START, FROM_DAY, None),  # postponed, with no new date
+        (SAME_DAY | {"link": None}, "sets", AT_LATER, AT_LATER | FROM_DAY, LATER_UTC),
+        (UNDATED, "by hand", {"starts_at": LATER_UTC}, AT_LATER | FROM_START, LATER_UTC),
+        (SAME_DAY, "by hand", {"starts_at": LATER_UTC}, AT_LATER | FROM_DAY, LATER_UTC),
+    ],
+)
+@pytest.mark.parametrize("done", [False, True])
+def test_a_move_read_again_leaves_the_other_rounds(
+    inbox: Inbox,
+    other: dict[str, str],
+    does: str,
+    first: dict[str, str],
+    second: dict[str, str],
+    date: str | None,
+    done: bool,
+):
+    inbox.read(**AT_START, link=LINK)
+    [moved] = inbox.rounds()
+    inbox.add(**other)
+    if does == "by hand":
+        inbox.change(moved["id"], **first)
+    else:
+        inbox.read(does, **first, link=LINK)
+    if done:
+        inbox.change(moved["id"], status="done")
+    before = inbox.rounds()
+
+    inbox.read("moves", **second, link=LINK)
+
+    assert inbox.rounds()[1:] == before[1:]
+    if done:
+        assert inbox.rounds() == before
+    else:
+        assert inbox.dates()[0] == (date, "planned")
+
+
+def test_a_move_read_again_leaves_the_other_rounds_when_it_dated_or_cancelled_one(inbox: Inbox):
+    inbox.add(link=LINK)
+    inbox.add(starts_at=f"{DAY}T13:00:00Z")
+    inbox.read("moves", **AT_LATER, **FROM_START, link=LINK)
+    inbox.read("moves", **AT_LATER, **FROM_DAY, link=LINK)
+    kept = [(LATER_UTC, "planned"), (f"{DAY}T13:00:00Z", "planned")]
+    assert inbox.dates() == kept
+
+    inbox.add(starts_at=LAST_UTC)
+    inbox.add(starts_at=f"{YEAR}-01-20T15:00:00Z", link=OTHER_LINK)
+    inbox.read("moves", **AT_LATER, moved_from=LAST)
+    inbox.read("moves", **AT_LATER, moved_from=LAST[:10], link=OTHER_LINK)
+    last = [(LAST_UTC, "cancelled"), (f"{YEAR}-01-20T15:00:00Z", "planned")]
+    assert inbox.dates() == kept + last
+
+
+def test_a_later_move_is_not_taken_for_the_one_already_read(inbox: Inbox):
+    inbox.read(**AT_START)
+    afternoon = f"{DAY}T14:00"
+    inbox.read("moves", starts=afternoon, **FROM_START)
+    inbox.read("moves", **ON_DAY, moved_from=afternoon)  # the same day again, its time not sure
+    assert inbox.dates() == [(None, "planned")]
+
+    inbox.read("moves", **AT_LATER, **FROM_DAY)
+    inbox.add(starts_at=LAST_UTC)
+    inbox.read("moves", **AT_LATER, moved_from=LAST)  # another meeting, to the same date
+    assert inbox.dates() == [(LATER_UTC, "planned"), (LAST_UTC, "cancelled")]
+
+
 @pytest.mark.parametrize("said", [AT_START | BY_LINK, ON_DAY])
 def test_the_interview_undo_takes_back_the_rounds_only_mails_wrote(
     inbox: Inbox, said: dict[str, str]

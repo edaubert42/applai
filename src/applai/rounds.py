@@ -7,7 +7,7 @@ or a mail cancels it. A refusal keeps the rounds, and the process stands nowhere
 The functions that write do it in the caller's session, under the database's write lock.
 """
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from itertools import groupby
 from typing import Literal, NamedTuple, Self
 from urllib.parse import urlsplit
@@ -132,7 +132,7 @@ def listed(session: Session, application_id: int) -> list[Listed]:
 def write(round: InterviewRound, written: Written) -> None:
     """Replace every value of round by written's. One of a mail's that changes is the candidate's
     from then on; one the page only sends back stays the mail's."""
-    before = {name: getattr(round, name) for name in MAILED}
+    before, day = {name: getattr(round, name) for name in MAILED}, start_day(round)
     round.kind, round.status = written.kind, written.status
     round.person, round.link = written.person or None, written.link
     round.starts_at = written.starts_at and utc(written.starts_at)
@@ -140,6 +140,8 @@ def write(round: InterviewRound, written: Written) -> None:
     round.from_mail = [name for name in round.from_mail if getattr(round, name) == before[name]]
     if round.starts_at is not None:
         round.starts_on = None
+    if day and round.starts_at != before["starts_at"]:
+        round.was_on = day
 
 
 def add(session: Session, application: Application, written: Written) -> InterviewRound:
@@ -182,6 +184,19 @@ def _process(current: InterviewRound | None, now: datetime) -> Process:
     if current.starts_at is None and current.ends_at is None:
         return "to_schedule"
     return "to_record" if over(current, now) else "upcoming"
+
+
+def day_of(at: datetime) -> date:
+    """The candidate's day at that time, in UTC."""
+    try:
+        return at.replace(tzinfo=UTC).astimezone().date()
+    except (ValueError, OverflowError, OSError):  # the candidate typed the last day of year 9999
+        return at.date()
+
+
+def start_day(round: InterviewRound) -> date | None:
+    """The candidate's day the round starts on, none when neither a time nor a day is known."""
+    return day_of(round.starts_at) if round.starts_at else round.starts_on
 
 
 def over(round: InterviewRound, now: datetime) -> bool:
