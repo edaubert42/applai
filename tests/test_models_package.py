@@ -16,6 +16,7 @@ EXPORTED = [
     "OfferState",
     "MailRead",
     "CompanyRating",
+    "CompanyReply",
     "AtsSearch",
     "LinkedInRead",
     "LinkedInRequest",
@@ -52,5 +53,5 @@ def test_every_name_is_still_imported_from_applai_models(name: str) -> None:
 
 def test_the_package_defines_every_table_once() -> None:
     tables = applai.models.Base.metadata.tables
-    assert len(tables) == 25
+    assert len(tables) == 26
     assert not (MODELS.parent / "models.py").exists()

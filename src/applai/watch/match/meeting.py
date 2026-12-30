@@ -93,37 +93,40 @@ class _Said(NamedTuple):
 
 def record(
     session: Session, application: Application, meeting: Meeting, mail: Reply
-) -> InterviewRound | None:
+) -> tuple[InterviewRound | None, bool]:
     """Change the round of the application the mail is about, or add it, in the session's
     transaction; nothing when a check fails or code cannot tell which round it is. Returns the
-    round it added, if any."""
+    round that takes place as the mail says, none for a cancelled one, and whether it is added."""
     if application.state not in (ApplicationState.VALIDATED, ApplicationState.SENT):
-        return None  # refused or dropped meanwhile: its rounds are read only
+        return None, False  # refused or dropped meanwhile: its rounds are read only
     when, before = (_when(text, meeting.time_zone) for text in (meeting.starts, meeting.moved_from))
     if (meeting.starts and when is None) or (meeting.moved_from and before is None):
-        return None
+        return None, False
     known, link = rounds.of(session, application.id), _link(meeting.link, mail.text)
     if meeting.does == "cancels":
         round = _named(known, when, link, mail.received_at)
         # The only one to come, but the mail names another by its link: which one is it?
         if round is not None and (when or not link or round.link in (None, link)):
             round.status = "cancelled"
-        return None
+        return None, False
     if meeting.does == "none" or (when is not None and _past(when, mail.received_at)):
-        return None
+        return None, False
     ends = _when(meeting.ends, meeting.time_zone)
     ends_at = ends.at if ends and when and when.at and ends.at and ends.at >= when.at else None
     person = " ".join(meeting.person.split())[:MAX_PERSON].strip() or None
     said = _Said(when, ends_at, person, link)
-    if meeting.does == "moves" and _move(known, said, before, mail.received_at):
-        return None
+    if meeting.does == "moves":
+        round, settled = _move(known, said, before, mail.received_at)
+        if settled:
+            return round, False
     return _set(session, application, known, said, mail.received_at)
 
 
 def _move(
     known: list[InterviewRound], said: _Said, before: _When | None, received_at: datetime
-) -> bool:
-    """Apply a moved meeting to the rounds there; False when it is left to set, as a new one."""
+) -> tuple[InterviewRound | None, bool]:
+    """Apply a moved meeting to the rounds there. Returns the one it is about, if code can tell,
+    and False when it is left to set, as a new one."""
     when = said.when
     if before:
         made = [round for round in known if _made(round, when, before)]
@@ -133,21 +136,22 @@ def _move(
             known = [round for round in known if round not in made]
             made = [round for round in linked if round in made]
             if bool(made) == (len(made) < len(linked)):  # neither, or both
-                return True
+                return None, True
         if made:
             if len(made) == 1 and made[0].status == "planned":
                 _fill(made[0], said)
-            return True
+                return made[0], True
+            return None, True
     if when and _replaced(known, said, when, before, received_at):
-        return False
+        return None, False
     round = _named(known, before, said.link, received_at)
     if round is not None:
         _fill(round, said, moved=True)
         if before and (before.at or when is None or when.day != before.day):  # else its time alone
             was_at = round.was_at if round.was_on == before.day else None
             round.was_on, round.was_at = before.day, before.at or was_at
-        return True
-    return any(_to_come(round, received_at) for round in known)  # which one is it?
+        return round, True
+    return None, any(_to_come(round, received_at) for round in known)  # which one is it?
 
 
 def _replaced(
@@ -177,10 +181,10 @@ def _set(
     known: list[InterviewRound],
     said: _Said,
     received_at: datetime,
-) -> InterviewRound | None:
-    """Fill the round of the meeting the mail sets, or add it when it has a date and no round;
-    the one added."""
-    added = None
+) -> tuple[InterviewRound | None, bool]:
+    """Fill the round of the meeting the mail sets, or add it when it has a date and no round.
+    Returns it, if code can tell which, and whether it is added."""
+    added = False
     linked = [round for round in known if said.link and round.link == said.link]
     same = _at(known, said.when) or [round for round in linked if _to_come(round, received_at)]
     if len(same) > 1:  # its link says which one
@@ -189,13 +193,13 @@ def _set(
         empty = rounds.Written(
             kind="other", starts_at=None, ends_at=None, person=None, link=None, status="planned"
         )
-        added = rounds.add(session, application, empty)
-        added.from_mail = ["kind"]  # a round a mail made (rounds.mailed_only)
-        same = [added]
+        same, added = [rounds.add(session, application, empty)], True
+        same[0].from_mail = ["kind"]  # a round a mail made (rounds.mailed_only)
     planned = [round for round in same if round.status == "planned"]
-    if len(planned) == 1:
-        _fill(planned[0], said)
-    return added
+    if len(planned) != 1:
+        return None, False
+    _fill(planned[0], said)
+    return planned[0], added
 
 
 def _named(

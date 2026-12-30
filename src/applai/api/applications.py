@@ -22,7 +22,7 @@ from applai.orchestrator import Actor, ApplicationState, move
 from applai.pipeline import prep_sheet
 from applai.texts import form_reader
 from applai.training import debrief
-from applai.watch import glassdoor, notion
+from applai.watch import glassdoor, kept_replies, notion
 from applai.watch.scan import Watch
 
 router = APIRouter(prefix="/api")
@@ -110,8 +110,10 @@ def _answered(
             raise HTTPException(409, f"Application {application_id} is {application.state}.")
         if not undo and application.refusal_quote is not None:  # confirmed: no notice left
             application.refusal_seen_at = utc(request.app.state.clock())
+            kept_replies.refused(session, application_id, application.refusal_seen_at)
         if undo:  # not a refusal, says the candidate: no longer shown as one, sure or probable
             application.refusal_quote = application.refusal_received_at = None
+            kept_replies.forget(session, application_id, "refusal", "probable_refusal")
         move(session, application, to, Actor.CANDIDATE)
     s = request.app.state
     later.add_task(notion.write_progress_in_background, s.engine, s.data_dir, application_id)
@@ -155,6 +157,8 @@ def _date(  # noqa: PLR0913 - what _answered takes, and the fact
                 raise HTTPException(409, f"Application {application_id} has an interview round.")
             for round in found:  # only mails wrote them: the undo takes them back
                 session.delete(round)
+        if undo:
+            kept_replies.forget(session, application_id, fact)
         setattr(application, column, None if undo else utc(request.app.state.clock()))
     s = request.app.state
     later.add_task(notion.write_progress_in_background, s.engine, s.data_dir, application_id, fact)

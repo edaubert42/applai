@@ -34,7 +34,8 @@ A sure exchange about one application, any other mail a person at the company wr
 records the mail's date in exchange_at the same way (#1391). So does a doubtful invitation naming
 one application, which records no interview: an exchange is all it surely is. A doubtful exchange,
 or either kind naming several applications, records nothing. Notion follows an interview or an
-exchange recorded on a sent application (#1392).
+exchange recorded on a sent application (#1392). Each mail that records an interview, an exchange
+or a refusal, sure or probable, is kept as such, dated already or not (applai.watch.kept_replies).
 
 An acknowledgment, sure of its application or not (#1414), and a sure refusal of one sent
 application also go to the candidate's Outlook folder of job updates, updates_folder in
@@ -84,6 +85,7 @@ from applai.text import (
     phrases_in,
     without_gender_marker,
 )
+from applai.watch import kept_replies
 from applai.watch.mail import FIRST_READ, REPLY, Mailbox, Reply
 from applai.watch.match.meeting import PROMPT, SCHEMA, Meeting, record
 from applai.watch.notion import Fact, write_progress_in_background
@@ -454,12 +456,15 @@ def _apply(session: Session, user_id: int, reply: Reply, answer: _Answer | None)
         application = session.get(Application, answer.applications[0]) if sure else None
         if application is None or application.user_id != user_id:
             return _Recorded()
-        kind, added = answer.kind, None
+        kind, round, added = answer.kind, None, None
         if kind == "interview":
-            if round := record(session, application, answer.meeting, reply):
+            round, new = record(session, application, answer.meeting, reply)
+            if round is not None and new:
                 added = (application.id, round.id)
             if answer.meeting.does == "cancels":
                 kind = "exchange"  # all a cancelled one surely is
+        if kind in ("interview", "exchange"):
+            kept_replies.keep(session, application, kind, answer.quote, reply.received_at, round)
         date = "acknowledged_at" if kind == "acknowledgment" else f"{kind}_at"
         # A fact whatever its state now; a date already there stays.
         if getattr(application, date) is None:
@@ -477,7 +482,9 @@ def _apply(session: Session, user_id: int, reply: Reply, answer: _Answer | None)
         application.refusal_quote = answer.quote
         application.refusal_received_at = reply.received_at
         application.refusal_seen_at = None  # a notice again, whatever was seen before
+        kept_replies.keep(session, application, "probable_refusal", answer.quote, reply.received_at)
         if sure:
             move(session, application, ApplicationState.REFUSED, Actor.WATCH)
+            kept_replies.refused(session, application.id)  # this one, and any doubtful before it
             refused.append((application.id, None))
     return _Recorded(refused)
