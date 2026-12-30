@@ -120,9 +120,9 @@ class Application(Base):
     # copilot_take_over): no agent starts on it by itself, until its answers are reopened or, below
     # filled, a new click.
     copilot_taken_over_at: Mapped[datetime | None]
-    # The company contact found in the candidate's mails (offers.company_contact.Contact), kept until
-    # a check that ends finds another or none; and when the last check ended, none since one began,
-    # and once it failed or was cut: no contact then means « not checked ».
+    # The company contact found in the candidate's mails (offers.company_contact.Contact), kept
+    # until a check that ends finds another or none; and when the last check ended, none since one
+    # began, and once it failed or was cut: no contact then means « not checked ».
     company_contact: Mapped[dict[str, Any] | None] = mapped_column(JSON)
     company_contact_checked_at: Mapped[datetime | None]
     # By hand (apply.by_hand): when the candidate added it to apply themselves; no agent runs.

@@ -1,10 +1,10 @@
-"""Copilot says when a person of the company is already in touch with the candidate (#1551): the real
-app, SQLite and migrations, against a fake Graph and model.
+"""Copilot says when a person of the company is already in touch with the candidate (#1551): the
+real app, SQLite and migrations, against a fake Graph and model.
 
 Paths of the values a check sets or clears: the click, the tab applAI asked for and Take over; a
-start while a check runs and after it; a check that fails after one that found nothing, and after one
-that found a contact; applAI started again during a check; a send and a drop meanwhile; Take over
-during a check. The supervisor, the retries of a stage and by hand start no check."""
+start while a check runs and after it; a check that fails after one that found nothing, and after
+one that found a contact; applAI started again during a check; a send and a drop meanwhile; Take
+over during a check. The supervisor, the retries of a stage and by hand start no check."""
 
 import json
 import logging
@@ -39,12 +39,23 @@ EXTENSION = {"Origin": f"chrome-extension://{EXTENSION_ID}"}
 TAB = 812
 QUOTE = "Seriez-vous disponible jeudi pour un appel ?"
 DAY = NOW - timedelta(days=8)
-CALL = Mail("call", "camille@brightlake.example", DAY, f"Bonjour Jeanne, {QUOTE} Camille, Brightlake",
-            "Votre profil", "Camille Martin")  # fmt: skip
+CALL = Mail(
+    "call",
+    "camille@brightlake.example",
+    DAY,
+    f"Bonjour, {QUOTE} Camille, Brightlake",
+    "Votre profil",
+    "Camille Martin",
+)
 
 
-def _mail(text: str, sender: str = "camille@example.org", subject: str = "", days: int = 8,
-          name: str = "Camille Martin") -> Mail:  # fmt: skip
+def _mail(
+    text: str,
+    sender: str = "camille@example.org",
+    subject: str = "",
+    days: int = 8,
+    name: str = "Camille Martin",
+) -> Mail:
     return Mail(f"mail-{days}", sender, NOW - timedelta(days=days), text, subject, name)
 
 
@@ -119,8 +130,12 @@ def opened(candidate_dir: Path, microsoft: FakeMicrosoft, model: Model) -> Itera
 
 
 def _page(company: str, title: str = "Data engineer") -> str:
-    posting = {"@type": "JobPosting", "title": title, "description": "<p>Des données.</p>",
-               "hiringOrganization": {"@type": "Organization", "name": company}}  # fmt: skip
+    posting = {
+        "@type": "JobPosting",
+        "title": title,
+        "description": "<p>Des données.</p>",
+        "hiringOrganization": {"@type": "Organization", "name": company},
+    }
     script = f'<script type="application/ld+json">{json.dumps(posting)}</script>'
     return f"<html><head>{script}</head><body><main><p>Des données.</p></main></body></html>"
 
@@ -265,9 +280,9 @@ def test_code_leaves_out_alerts_github_the_candidates_own_mails_and_a_longer_wor
 @pytest.mark.parametrize(
     ("company", "text"),
     [
-        ("L'Atelier", "Chez L’Atelier"),
-        ("L’Atelier SAS", "Chez L'ATELIER"),
-        ("Énergie Brume (France)", "Chez energie\nbrume"),
+        ("L'Atelier", "Chez L\N{RIGHT SINGLE QUOTATION MARK}Atelier"),
+        ("L\N{RIGHT SINGLE QUOTATION MARK}Atelier SAS", "Chez L'ATELIER"),
+        ("Énergie\N{NO-BREAK SPACE}Brume (France)", "Chez energie\nbrume"),
         ("Réply", "Chez Reply"),
     ],
 )
@@ -295,9 +310,14 @@ FAILURES: dict[str, tuple[Any, str]] = {
 @pytest.mark.parametrize("before", ["nothing", "none", "found"])
 @pytest.mark.parametrize("failure", FAILURES)
 def test_a_check_that_fails_never_reads_as_nothing_found_and_keeps_a_contact_found_before(
-    opened: Open, microsoft: FakeMicrosoft, model: Model, engine: Engine,
-    caplog: pytest.LogCaptureFixture, before: str, failure: str,
-):  # fmt: skip
+    opened: Open,
+    microsoft: FakeMicrosoft,
+    model: Model,
+    engine: Engine,
+    caplog: pytest.LogCaptureFixture,
+    before: str,
+    failure: str,
+):
     microsoft.mails.append(CALL)
     if before != "nothing":
         model.answers.append(_says() if before == "found" else NOBODY)
@@ -438,9 +458,14 @@ def test_a_check_applai_was_stopped_during_is_not_checked(
     [("sent", None, "sent"), ("drop", {"reasons": ["offer_closed"]}, "dropped")],
 )
 def test_a_check_that_ends_after_the_send_or_the_drop_stores_its_result_and_moves_nothing(
-    opened: Open, microsoft: FakeMicrosoft, model: Model, engine: Engine,
-    route: str, body: Any, state: str,
-):  # fmt: skip
+    opened: Open,
+    microsoft: FakeMicrosoft,
+    model: Model,
+    engine: Engine,
+    route: str,
+    body: Any,
+    state: str,
+):
     microsoft.mails.append(CALL)
     model.answers += [_says()]
     client = opened()
