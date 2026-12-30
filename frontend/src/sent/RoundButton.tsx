@@ -9,7 +9,15 @@ export const orGone = (call: Promise<void>) =>
 
 const LABELS = { done: "rounds.status.done", cancelled: "rounds.status.cancelled", planned: "rounds.undo" } as const;
 
-/** One click that says a round is done or cancelled, or undoes it (planned). */
-export default function RoundButton({ id, round, status, onDone }: { id: number; round: Round; status: Round["status"]; onDone: () => void }) {
-  return <OneClickButton call={() => orGone(api.changeRound(id, round.id, { status }))} label={LABELS[status]} failure="rounds.failed" onDone={onDone} />;
+/** One click that says a round is done or cancelled, or undoes it (planned). onMarked: applAI recorded it,
+ * which a round deleted or an application refused meanwhile (onDone alone) is not. */
+export default function RoundButton({ id, round, status, onDone, onMarked }: {
+  id: number; round: Round; status: Round["status"]; onDone: () => void; onMarked?: () => void;
+}) {
+  return (
+    <OneClickButton
+      call={() => orGone(api.changeRound(id, round.id, { status }).then(onMarked))}
+      label={LABELS[status]} failure="rounds.failed" onDone={onDone}
+    />
+  );
 }

@@ -64,6 +64,10 @@ _Avoid_: Mock interview, simulation, practice, exercise (a kind of round)
 One answer of the candidate to a question of the training, kept with its date and its feedback. A new attempt never replaces an earlier one.
 _Avoid_: Try, version, answer (alone: an application's)
 
+**Debrief** (« Bilan », « Comment ça s'est passé ? »):
+What the candidate notes after an interview round: the questions asked, what went well, what was hard, and what comes next. The next prep sheet of the application starts from it, and its hard questions join those to work on. The candidate's own words, never a **Fact**: no sentence cites it.
+_Avoid_: Feedback (the training's), notes, retrospective, report
+
 ## The pipeline
 
 **Stage**:

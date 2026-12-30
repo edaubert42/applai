@@ -13,6 +13,14 @@ const ORDER: Row["process"][] = ["upcoming", "to_record", "to_schedule", "waitin
 // The API's dates have one UTC format: they sort as text.
 const date = (row: Row) => currentRound(row)?.starts_at ?? currentRound(row)?.ends_at ?? "";
 
+/** A UTC date as a datetime-local input holds it, in the browser's time zone, and back. */
+export function toLocal(iso: string | null): string {
+  if (!iso) return "";
+  const at = new Date(iso);
+  return new Date(at.getTime() - at.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+}
+export const toUtc = (local: string) => (local ? new Date(local).toISOString() : null);
+
 /** The order of the interviews: a round to come first, the nearest on top, then what each one needs. */
 export function byProcess(a: Row, b: Row): number {
   const order = ORDER.indexOf(a.process) - ORDER.indexOf(b.process);

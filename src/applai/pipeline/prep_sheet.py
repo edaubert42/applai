@@ -33,6 +33,7 @@ from applai.texts.prep_sheet import (
     stored,
 )
 from applai.trace import INTERRUPTED, UNEXPECTED
+from applai.training import debrief
 
 _LOCK = f"{AGENT}:"  # then the round's id
 
@@ -120,7 +121,7 @@ def _prepare(database: Engine, data_dir: Path, runner: AgentRunner, round_id: in
                 "ends_at": round.ends_at and round.ends_at.isoformat(),
                 "person": round.person,
             },
-            _texts_sent(session, data_dir, application_id),
+            _texts_sent(session, data_dir, application_id) | _debriefs(session, round),
             [fact["text"] for fact in application.company_facts or []],
             profile,
         )
@@ -134,9 +135,14 @@ def _prepare(database: Engine, data_dir: Path, runner: AgentRunner, round_id: in
     _write(database, round_id, None, stored(result.output, kind, profile))
 
 
+def _debriefs(session: Session, round: InterviewRound) -> dict[str, list[dict[str, Any]]]:
+    said = debrief.told(session, round)
+    return {"earlier_debriefs": said} if said else {}
+
+
 def _texts_sent(
     session: Session, data_dir: Path, application_id: int
-) -> dict[str, list[dict[str, str]]]:
+) -> dict[str, list[dict[str, Any]]]:
     """The answers and the letter the company read: those kept of an application sent outside
     applAI (applai.form.sent), else applAI's own, with what the candidate changed of them in the
     tab before the send."""

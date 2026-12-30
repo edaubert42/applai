@@ -16,6 +16,7 @@ from fake_microsoft import microsoft as microsoft  # fixture
 from fastapi.testclient import TestClient
 from helpers import client_with
 from reply_mails import agent_answer, board_row, later_mail, mark_sent, sent_application
+from reply_mails import rounds_of as _rounds
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 from text_pdf import text_pdf
@@ -103,13 +104,6 @@ def _patch(client: TestClient, app_id: int, id: int, **changes: Any) -> int:
 
 def _again(client: TestClient, app_id: int, id: int) -> int:
     return client.post(_url(app_id, id, "/prep-sheet")).status_code
-
-
-def _rounds(client: TestClient, app_id: int) -> list[dict[str, Any]]:
-    """The application's rounds, which its board row holds alike."""
-    found = client.get(_url(app_id)).json()
-    assert board_row(client, app_id)[1]["rounds"] == found
-    return found
 
 
 def _prep(client: TestClient, app_id: int) -> tuple[Any, str | None, bool]:

@@ -7,7 +7,7 @@ const COLORS = { done: "bg-status-green", current: "bg-score", to_come: "bg-bord
 /** Where the hiring process of a row with rounds stands: a segment per round, then a line that says the
  * same in words. A refused one has no process: only its current round and how many are done. */
 export default function RoundProgress({ row }: { row: Row }) {
-  const { t } = useSettings();
+  const { t, formatDate } = useSettings();
   const time = useRoundTime();
   const { process } = row;
   const current = currentRound(row);
@@ -16,7 +16,7 @@ export default function RoundProgress({ row }: { row: Row }) {
   const lead = process === "upcoming" ? current && time(current) : process && t(`rounds.process.${process}`);
   const words = [
     process === "to_record" && t("rounds.hint.to_record", { done: t("rounds.status.done") }),
-    process === "waiting" && t("rounds.hint.waiting"),
+    process === "waiting" && (row.answer_late ? t("rounds.hint.answer_late", { day: formatDate(row.answer_late) }) : t("rounds.hint.waiting")),
     current && t(`rounds.kind.${current.kind}`),
     process === "to_record" && current && time(current),
     done > 0 && t(`rounds.done.${done === 1 ? "one" : "other"}`, { n: done }),

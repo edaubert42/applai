@@ -34,6 +34,26 @@ export interface Round extends RoundValues {
   prep_sheet: PrepSheet | null;
   prep_error: string | null;
   preparing: boolean;
+  /** What the candidate noted after it, null until they save one. */
+  debrief: Debrief | null;
+}
+
+/** A debrief as the candidate writes it (applai.training.debrief.Written). version: the one read, 0 for none. */
+export interface DebriefValues {
+  version: number;
+  questions: { text: string; hard: boolean }[]; // hard: to work on
+  went_well: string;
+  was_hard: string;
+  /** pick: the planned round it fills, "new" to add one, null when none is planned. A kind or date left out stays. */
+  next:
+    | { step: "round"; pick: number | "new" | null; kind?: RoundValues["kind"]; starts_at?: string | null }
+    | { step: "waiting"; answer_on: string | null } // YYYY-MM-DD
+    | null;
+}
+
+/** As stored; next_round: the round its next step added or filled. */
+export interface Debrief extends DebriefValues {
+  next_round: number | null;
 }
 
 /** What to read before a round, as applai.texts.prep_sheet stores it. */
@@ -123,6 +143,8 @@ export interface Row {
   /** How many rounds are not cancelled, and every round, in order. */
   round_count: number;
   rounds: Round[];
+  /** The day (YYYY-MM-DD) the company gave for its answer, once passed while the process waits for it. */
+  answer_late: string | null;
   /** When it was sent, a refusal's undo aside; none when never sent, and for the old workflow's. */
   sent_at: string | null;
 }
@@ -182,6 +204,9 @@ export const applicationsApi = {
   changeRound: (id: number, roundId: number, changes: Partial<RoundValues>) =>
     requestEmpty("PATCH", `/api/applications/${id}/rounds/${roundId}`, changes),
   deleteRound: (id: number, roundId: number) => requestEmpty("DELETE", `/api/applications/${id}/rounds/${roundId}`),
+  /** Save a round's debrief, refused application or not (409: nothing saved, its code as the detail). */
+  saveDebrief: (id: number, roundId: number, values: DebriefValues) =>
+    request<{ version: number }>("PUT", `/api/applications/${id}/rounds/${roundId}/debrief`, values),
   /** Prepare a planned round's sheet again in the background (202; 409 once not planned, or while one is prepared). */
   prepareAgain: (id: number, roundId: number) => requestEmpty("POST", `/api/applications/${id}/rounds/${roundId}/prep-sheet`),
   /** Read the form again in Chrome, in the background (202), of an application drafted to reviewed. */

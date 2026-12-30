@@ -107,11 +107,13 @@ describe("a row with rounds", () => {
       "Étape 1 sur 2", /^À noter · cliquez sur « Fait » si l’étape a eu lieu · Premier appel · mardi 29 déc\.\D+14:00\D+14:30$/, ["current", "to_come"]],
     ["waiting for the company", [first, aRound({ id: 2, kind: "team", status: "done" }), aRound({ id: 3, status: "cancelled" })],
       "Étape 2 sur 2", /^En attente · réponse de la société attendue · Entretien avec l’équipe · 2 étapes faites$/, ["done", "done"]],
+    ["waiting past the date the company gave", [aRound({ status: "done" })],
+      "Étape 1 sur 1", /^En attente · la date donnée pour leur réponse est passée \(12 janvier 2027\) · Premier appel · 1 étape faite$/, ["done"], "2027-01-12"],
     ["a round done after the current one", [aRound(), aRound({ id: 2, status: "done" })],
       "Étape 1 sur 2", /^À planifier · Premier appel · 1 étape faite$/, ["current", "done"]],
     ["every round cancelled", [aRound({ status: "cancelled" })], null, /^En attente · réponse de la société attendue$/, []],
-  ])("says where the process stands: %s", async (_, rounds, position, line, bar) => {
-    await openBoard(server(rounds).routes);
+  ] as [string, Round[], string | null, RegExp, string[], string?][])("says where the process stands: %s", async (_, rounds, position, line, bar, late) => {
+    await openBoard(applicationsRoutes({ interviews: [interviewed(4, "Agent de transit", rounds, { answer_late: late ?? null })] }));
 
     const row = within(card());
     expect(row.getByText((_text, node) => node?.tagName === "P" && line.test(node.textContent ?? ""))).toBeTruthy();
@@ -256,6 +258,7 @@ describe("the interviews tab of the panel", () => {
     const [item] = items(side) as [HTMLElement];
 
     click(item, fr[`rounds.status.${status}`]);
+    if (status === "done") fireEvent.click(await within(side).findByRole("button", { name: fr["debrief.later"] }));
 
     const undo = await within(item).findByRole("button", { name: fr["rounds.undo"] });
     expect(within(item).getByText(fr[`rounds.status.${status}`])).toBeTruthy(); // the status, no longer a button
@@ -432,6 +435,9 @@ describe("the interviews tab of the panel", () => {
 
     expect(items(side)).toHaveLength(2);
     expect(items(side)[1]?.textContent).toMatch(/Prévu$/); // not to schedule: the process is over
-    expect(within(within(side).getByRole("tabpanel")).queryAllByRole("button")).toEqual([]);
+    // Only the debrief of the round held can still be written.
+    const left = within(within(side).getByRole("tabpanel")).queryAllByRole("button");
+    expect(left.map((one) => one.textContent)).toEqual([fr["debrief.title"]]);
+    expect(items(side)[0]?.contains(left[0] as HTMLElement)).toBe(true);
   });
 });

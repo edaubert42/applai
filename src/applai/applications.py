@@ -10,7 +10,7 @@ to mean sent or dropped.
 """
 
 from collections.abc import Mapping, Sequence
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any, Literal
 
 from pydantic import BaseModel, field_serializer
@@ -166,11 +166,12 @@ class Row(BaseModel):
     # When the candidate recorded an exchange with the company, or its first mail came, in UTC.
     exchange_at: datetime | None = None
     # Where its interview rounds say the hiring process stands, the current one's rank, how many
-    # there are, and each one (applai.rounds.Standing).
+    # there are, each one, and the day given for an answer not come (applai.rounds.Standing).
     process: Process | None = None
     round_position: int | None = None
     round_count: int = 0
     rounds: list[Listed] = []
+    answer_late: date | None = None
     # When it was sent, in UTC (offers.quota.became_sent); none for the old workflow's rows.
     sent_at: datetime | None = None
 

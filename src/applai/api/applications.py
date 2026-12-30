@@ -1,5 +1,5 @@
 """The routes of the Applications dashboard: the board, a trace, a refusal, an interview, its
-rounds and their prep sheets, an exchange with the company."""
+rounds, their prep sheets and debriefs, an exchange with the company."""
 
 # The helpers the modules share keep their underscore, as in app.py before the split.
 # pyright: reportPrivateUsage=false
@@ -21,6 +21,7 @@ from applai.models.base import utc
 from applai.orchestrator import Actor, ApplicationState, move
 from applai.pipeline import prep_sheet
 from applai.texts import form_reader
+from applai.training import debrief
 from applai.watch import glassdoor, notion
 from applai.watch.scan import Watch
 
@@ -52,7 +53,8 @@ def applications(session: _Session, request: Request) -> Board:
     for row in rows:
         row.glassdoor = rated.get(row.company)
         if row.id in stand:
-            row.process, row.round_position, row.round_count, row.rounds = stand[row.id]
+            where = stand[row.id]
+            row.process, row.round_position, row.round_count, row.rounds, row.answer_late = where
             for round in row.rounds:
                 round.preparing = round.id in preparing
         # A read asked for holds its lock before its run starts: the card says so at once.
@@ -235,6 +237,10 @@ def _locked_round(session: Session, application_id: int, round_id: int) -> Inter
     """The round of a sent application, read under the write lock; 404 when it is not one of its
     own."""
     _locked_sent(session, application_id)
+    return _own_round(session, application_id, round_id)
+
+
+def _own_round(session: Session, application_id: int, round_id: int) -> InterviewRound:
     round = session.get(InterviewRound, round_id)
     if round is None or round.application_id != application_id:
         raise HTTPException(404, "no such interview round")
@@ -297,6 +303,36 @@ def delete_round(application_id: int, round_id: int, session: _Session) -> None:
     """Delete an interview round; the interview stays recorded."""
     with session.begin():
         session.delete(_locked_round(session, application_id, round_id))
+
+
+@router.put("/applications/{application_id}/rounds/{round_id}/debrief")
+def save_debrief(  # noqa: PLR0913 - the round, its debrief, and what starts the next prep sheet
+    application_id: int,
+    round_id: int,
+    body: debrief.Written,
+    session: _Session,
+    request: Request,
+    later: BackgroundTasks,
+) -> debrief.Saved:
+    """Save the candidate's debrief of an interview round, on a refused application too, with the
+    questions to work on and the next round it gives, whose prep sheet is prepared next when it is
+    a new one. 409, its code as the detail, and nothing saved, when it may not be."""
+    with session.begin():
+        application = _locked(session, application_id)
+        if application.state not in (ApplicationState.SENT, ApplicationState.REFUSED):
+            raise HTTPException(409, f"Application {application_id} is {application.state}.")
+        round = _own_round(session, application_id, round_id)
+        try:
+            added = debrief.save(session, application, round, body)
+        except debrief.NotSaved as error:
+            raise HTTPException(409, str(error)) from None
+        except ValidationError as error:
+            raise HTTPException(422, "the next round would not be valid") from error
+        saved = debrief.Saved(version=round.debrief["version"] if round.debrief else 0)
+        added_id = added.id if added else None
+    if added_id is not None:
+        _prepare_sheet(request, later, application_id, added_id)
+    return saved
 
 
 @router.post("/applications/{application_id}/exchange", status_code=204)

@@ -128,6 +128,7 @@ export function aRow(overrides: Partial<Row> = {}): Row {
     round_position: null,
     round_count: 0,
     rounds: [],
+    answer_late: null,
     sent_at: null,
     ...overrides,
   };
@@ -137,7 +138,7 @@ export function aRow(overrides: Partial<Row> = {}): Row {
 export function aRound(overrides: Partial<Round> = {}): Round {
   return {
     id: 1, position: 1, kind: "first_call", starts_at: null, ends_at: null, person: null, link: null, status: "planned",
-    prep_sheet: null, prep_error: null, preparing: false, ...overrides,
+    prep_sheet: null, prep_error: null, preparing: false, debrief: null, ...overrides,
   };
 }
 
