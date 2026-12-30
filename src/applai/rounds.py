@@ -32,7 +32,7 @@ Kind = Literal["first_call", "team", "technical", "exercise", "final", "other"]
 Status = Literal["planned", "done", "cancelled"]
 Process = Literal["upcoming", "to_schedule", "to_record", "waiting"]
 LENGTH = timedelta(hours=1)  # of a round whose end is unknown
-MAILED = ("starts_at", "ends_at", "person", "link")  # the values a mail may give
+MAILED = ("kind", "starts_at", "ends_at", "person", "link")  # the values a mail may give
 
 
 def check_link(link: str) -> None:
@@ -104,6 +104,12 @@ class Standing(NamedTuple):
     process: Process | None
     round_position: int | None
     round_count: int
+
+
+def mailed_only(round: InterviewRound) -> bool:
+    """Whether a mail made the round and the candidate typed none of it, nor marked it done."""
+    written = {name for name in MAILED if getattr(round, name) is not None}
+    return written <= set(round.from_mail) and round.status != "done"
 
 
 def of(session: Session, application_id: int) -> list[InterviewRound]:

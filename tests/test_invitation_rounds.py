@@ -234,6 +234,8 @@ def test_two_mails_make_one_round_when_they_give_the_same_link_or_start(
         ([AT_START], AT_LATER, [LATER_UTC]),
         ([AT_START], {"starts": NEXT_DAY}, [None]),
         ([AT_START], {}, [None]),  # postponed, with no new date
+        ([AT_START], ON_DAY, [None]),  # the same day, its time no longer sure
+        ([AT_START], AT_START | {"time_zone": "Mars/Olympus"}, [None]),
         ([AT_START | BY_LINK], AT_LATER | BY_OTHER_LINK, [LATER_UTC]),
         ([AT_START], AT_LATER | {"moved_from": START}, [LATER_UTC]),
         ([AT_START], AT_LATER | {"moved_from": LAST}, [START_UTC]),
@@ -257,6 +259,52 @@ def test_a_mail_that_moves_a_meeting_changes_the_one_round_it_is_about(
     assert inbox.dates() == [(date, "planned") for date in dates]
     if dates == [LATER_UTC]:
         assert inbox.rounds()[0]["ends_at"] is None  # the old end is not the new meeting's
+
+
+@pytest.mark.parametrize(
+    ("moved_from", "statuses"),
+    [(START, ["cancelled", "planned"]), ("", ["planned", "planned"])],
+)
+def test_a_move_to_another_rounds_date_cancels_the_one_it_names_by_its_former_date(
+    inbox: Inbox, moved_from: str, statuses: list[str]
+):
+    inbox.read(**AT_START)
+    inbox.read(**AT_LATER)
+
+    inbox.read("moves", **AT_LATER, moved_from=moved_from)
+
+    assert inbox.dates() == list(zip([START_UTC, LATER_UTC], statuses, strict=True))
+
+
+@pytest.mark.parametrize("said", [AT_START | BY_LINK, ON_DAY])
+def test_the_interview_undo_takes_back_the_rounds_only_mails_wrote(
+    inbox: Inbox, said: dict[str, str]
+):
+    inbox.read(**said)
+
+    assert inbox.http.delete(f"/api/applications/{inbox.app_id}/interview").status_code == 204
+
+    assert inbox.rounds() == []
+    assert application_of(inbox.engine, inbox.app_id).interview_at is None
+
+
+@pytest.mark.parametrize(
+    "typed", [{"kind": "technical"}, {"person": "Noa Exemple"}, {"status": "done"}, None]
+)
+def test_the_interview_undo_keeps_a_round_the_candidate_wrote_or_changed(
+    inbox: Inbox, typed: dict[str, str] | None
+):
+    if typed is None:  # the candidate's empty round, then filled by a mail
+        inbox.add(kind="other")
+    inbox.read(**AT_START)
+    if typed:
+        inbox.change(inbox.rounds()[0]["id"], **typed)
+    before = inbox.rounds()
+
+    assert inbox.http.delete(f"/api/applications/{inbox.app_id}/interview").status_code == 409
+
+    assert inbox.rounds() == before
+    assert application_of(inbox.engine, inbox.app_id).interview_at is not None
 
 
 @pytest.mark.parametrize(

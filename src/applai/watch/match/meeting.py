@@ -10,9 +10,10 @@ A mail that sets a meeting fills the round of the same start, or else the same l
 or hand wrote it, or adds one; a done or cancelled round of that start is neither changed nor made
 again. A mail that moves or cancels a meeting changes the one planned round it names by its former
 date or its link, or, naming none, the only one still to come; it changes none when that leaves a
-doubt. A moved meeting with no round to come gets one. A mail writes a value only when it is empty
-or a mail's (from_mail): the candidate's stay, a start of theirs with its end. One the mail does
-not give stays, but the date and end of a moved meeting, which are no longer true.
+doubt. A move to the date of a round already there cancels the one it names by its former date. A
+moved meeting with no round to come gets one. A mail writes a value only when it is empty or a
+mail's (from_mail): the candidate's stay, a start of theirs with its end. One the mail does not
+give stays, but the date and end of a moved meeting, which are no longer true.
 """
 
 import re
@@ -108,15 +109,26 @@ def record(session: Session, application: Application, meeting: Meeting, mail: R
     ends_at = ends.at if ends and when and when.at and ends.at and ends.at >= when.at else None
     person = " ".join(meeting.person.split())[:MAX_PERSON].strip() or None
     said = _Said(when, ends_at, person, link)
-    planned = [round for round in known if round.status == "planned"]
-    if meeting.does == "moves" and not any(when and _starts(round, when) for round in planned):
-        round = _named(known, before, link, mail.received_at)
-        if round is not None:
-            _fill(round, said, moved=True)
-            return
-        if any(_to_come(round, mail.received_at) for round in known):
-            return  # which one is it?
+    if meeting.does == "moves" and _move(known, said, before, mail.received_at):
+        return
     _set(session, application, known, said, mail.received_at)
+
+
+def _move(
+    known: list[InterviewRound], said: _Said, before: _When | None, received_at: datetime
+) -> bool:
+    """Apply a moved meeting to the rounds there; False when it is left to set, as a new one."""
+    when = said.when
+    if when and any(_starts(round, when) for round in known if round.status == "planned"):
+        old = _named(known, before, said.link, received_at) if before else None
+        if old is not None and not _starts(old, when):
+            old.status = "cancelled"  # its meeting now is the round already at that date
+        return False
+    round = _named(known, before, said.link, received_at)
+    if round is not None:
+        _fill(round, said, moved=True)
+        return True
+    return any(_to_come(round, received_at) for round in known)  # which one is it?
 
 
 def _set(
@@ -137,6 +149,7 @@ def _set(
             kind="other", starts_at=None, ends_at=None, person=None, link=None, status="planned"
         )
         same = [rounds.add(session, application, empty)]
+        same[0].from_mail = ["kind"]  # a round a mail made (rounds.mailed_only)
     planned = [round for round in same if round.status == "planned"]
     if len(planned) == 1:
         _fill(planned[0], said)
@@ -172,7 +185,7 @@ def _fill(round: InterviewRound, said: _Said, moved: bool = False) -> None:
     when = said.when
     starts_at = when.at if when else None
     # The round's date stays when the mail gives its day alone, or no date for a meeting unmoved.
-    dated = moved if when is None else starts_at is not None or not _same(round, when)
+    dated = moved or (when is not None and (starts_at is not None or not _same(round, when)))
     if dated and not (typed("starts_at") and starts_at != round.starts_at):
         ends_at = said.ends_at
         if typed("ends_at") or (ends_at is None and starts_at == round.starts_at):

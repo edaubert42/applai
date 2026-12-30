@@ -136,8 +136,12 @@ def _date(  # noqa: PLR0913 - what _answered takes, and the fact
         if (getattr(application, column) is None) == undo:
             found = f"no {fact}" if undo else f"an {fact} already"
             raise HTTPException(409, f"Application {application_id} has {found} recorded.")
-        if undo and fact == "interview" and rounds.of(session, application_id):
-            raise HTTPException(409, f"Application {application_id} has an interview round.")
+        if undo and fact == "interview":
+            found = rounds.of(session, application_id)
+            if not all(map(rounds.mailed_only, found)):
+                raise HTTPException(409, f"Application {application_id} has an interview round.")
+            for round in found:  # no screen deletes them: the undo takes them back
+                session.delete(round)
         setattr(application, column, None if undo else utc(request.app.state.clock()))
     s = request.app.state
     later.add_task(notion.write_progress_in_background, s.engine, s.data_dir, application_id, fact)
@@ -155,7 +159,8 @@ def record_interview(
 def undo_interview(
     application_id: int, session: _Session, request: Request, later: BackgroundTasks
 ) -> None:
-    """Undo a recorded interview; 409 while the application has a round, which it would hide."""
+    """Undo a recorded interview, and the rounds only mails wrote; 409 while the application has
+    another round, which it would hide."""
     _date(session, request, later, application_id, "interview", undo=True)
 
 
