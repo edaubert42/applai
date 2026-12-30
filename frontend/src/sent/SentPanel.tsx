@@ -7,12 +7,13 @@ import Paragraphs from "../shared/Paragraphs";
 import PdfDialog from "../shared/PdfDialog";
 import RefusalButton from "../shared/RefusalButton";
 import { CompanyLine } from "../shared/ReviewCard";
+import Rounds from "./Rounds";
 import { FieldList, PdfCard, Questions, SentFields, type Slot } from "./SentParts";
 import { serverMessage } from "../shared/lib/server-message";
 import { useSettings } from "../shared/lib/settings";
 import { button } from "../shared/lib/styles";
 
-type Tab = "answers" | "cv" | "letter" | "fields" | "capture";
+type Tab = "rounds" | "answers" | "cv" | "letter" | "fields" | "capture";
 
 const asText = (value: ReviewedField["value"]) => (Array.isArray(value) ? value.join(", ") : (value ?? ""));
 
@@ -48,8 +49,8 @@ function contents(review: FormReview) {
   return { outside, files, letter, questions, others, tabs };
 }
 
-/** The panel at the right of the board for a sent application: its answers, CV, letter, fields and the
- * screenshot taken before sending, one tab each, « Entretien », « Échange » and « Refus » or their undo
+/** The panel at the right of the board (under it on a phone) for a sent application: its interview rounds,
+ * its answers, CV, letter, fields and the screenshot taken before sending, one tab each, « Entretien », « Échange » and « Refus » or their undo
  * (onChanged: the board loads again).
  * A new key reloads it (a failed load tries again). */
 export default function SentPanel({ row, onClose, onChanged }: { row: Row; onClose: () => void; onChanged: () => void }) {
@@ -57,7 +58,7 @@ export default function SentPanel({ row, onClose, onChanged }: { row: Row; onClo
   const id = row.id as number;
   const [review, setReview] = useState<FormReview | null>(null);
   const [failed, setFailed] = useState(false);
-  const [selected, setSelected] = useState<Tab | null>(null);
+  const [selected, setSelected] = useState<Tab | null>(row.rounds.length > 0 ? "rounds" : null);
   // The PDF shown in a dialog, and the button to give the focus back to.
   const [preview, setPreview] = useState<{ slot: Slot; name: string } | null>(null);
   const from = useRef<HTMLElement | null>(null);
@@ -86,7 +87,9 @@ export default function SentPanel({ row, onClose, onChanged }: { row: Row; onClo
   }, [onClose]);
 
   const shown = review && contents(review);
-  const tab = shown && (selected && shown.tabs.includes(selected) ? selected : shown.tabs[0]);
+  // The rounds come with the row: a review that did not load does not hide them.
+  const tabs: Tab[] = shown || failed ? ["rounds", ...(shown?.tabs ?? [])] : [];
+  const tab = selected && tabs.includes(selected) ? selected : (tabs[1] ?? tabs[0]);
   function move(event: KeyboardEvent, tabs: Tab[], at: number) {
     const step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
     if (step === 0) return;
@@ -97,7 +100,7 @@ export default function SentPanel({ row, onClose, onChanged }: { row: Row; onClo
   }
 
   return (
-    <aside aria-labelledby="sent-panel-title" className="sticky top-4 w-full max-w-130 min-w-0 shrink-0 space-y-4 rounded-block border border-border bg-surface p-5 lg:w-130">
+    <aside aria-labelledby="sent-panel-title" className="w-full max-w-130 min-w-0 shrink-0 space-y-4 rounded-block border border-border bg-surface p-5 lg:sticky lg:top-4 lg:w-130">
       <header className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <CompanyLine company={row.company} glassdoor={row.glassdoor} />
@@ -110,7 +113,7 @@ export default function SentPanel({ row, onClose, onChanged }: { row: Row; onClo
             </p>
           )}
           <div className="mt-2 flex flex-wrap items-center gap-3">
-            {row.state === "sent" && <InterviewButton id={id} recorded={row.interview_at !== null} onDone={onChanged} />}
+            {row.state === "sent" && row.rounds.length === 0 && <InterviewButton id={id} recorded={row.interview_at !== null} onDone={onChanged} />}
             {row.state === "sent" && row.interview_at === null && <ExchangeButton id={id} recorded={row.exchange_at !== null} onDone={onChanged} />}
             <RefusalButton id={id} refused={row.state === "refused"} onDone={onChanged} />
           </div>
@@ -126,32 +129,34 @@ export default function SentPanel({ row, onClose, onChanged }: { row: Row; onClo
         <p role="note" className="text-sm text-unknown">{serverMessage(review.send_read_error, lookup)}</p>
       )}
       {failed && <p role="alert" className="text-sm text-minus">{t("validation.error")}</p>}
-      {shown && tab && (
+      {tab && (
         <>
           <div role="tablist" aria-label={t("validation.sent.tabs")} className="flex flex-wrap gap-2 border-b border-border pb-2">
-            {shown.tabs.map((name, at) => (
+            {tabs.map((name, at) => (
               <button
                 key={name} id={`sent-tab-${name}`} type="button" role="tab" aria-selected={name === tab}
                 aria-controls="sent-tabpanel" tabIndex={name === tab ? 0 : -1}
-                onClick={() => setSelected(name)} onKeyDown={(event) => move(event, shown.tabs, at)}
+                onClick={() => setSelected(name)} onKeyDown={(event) => move(event, tabs, at)}
                 className={`min-h-11 cursor-pointer rounded-pill px-4 font-semibold focus-visible:outline-2 focus-visible:outline-link ${name === tab ? "bg-raised text-link" : "text-muted hover:bg-raised"}`}
               >
-                {t(`validation.sent.tab.${name}`, { n: shown.questions.length })}
+                {t(`validation.sent.tab.${name}`, { n: shown?.questions.length ?? 0 })}
               </button>
             ))}
           </div>
           <div role="tabpanel" id="sent-tabpanel" aria-labelledby={`sent-tab-${tab}`} className="space-y-4">
-            {tab === "answers" && <Questions questions={shown.questions} />}
-            {(tab === "cv" || (tab === "letter" && shown.letter === null)) && (
+            {/* Mounted under every tab: a round being typed stays while the candidate reads another. */}
+            <div hidden={tab !== "rounds"}><Rounds row={row} onChanged={onChanged} /></div>
+            {tab === "answers" && shown && <Questions questions={shown.questions} />}
+            {(tab === "cv" || (tab === "letter" && shown?.letter === null)) && (
               <PdfCard
                 id={id} slot={tab === "cv" ? "cv" : "cover_letter"}
                 onFullScreen={(slot, name, opener) => { from.current = opener; setPreview({ slot, name }); }}
               />
             )}
-            {tab === "letter" && shown.letter !== null && (
+            {tab === "letter" && shown && shown.letter !== null && (
               <Paragraphs text={shown.letter} className="max-h-110 overflow-auto rounded-block bg-raised p-4 text-sm" />
             )}
-            {tab === "fields" && (shown.outside && review.answers ? <SentFields answers={review.answers} /> : <FieldList fields={shown.others} />)}
+            {tab === "fields" && shown && (shown.outside && review.answers ? <SentFields answers={review.answers} /> : <FieldList fields={shown.others} />)}
             {tab === "capture" && (
               <img src={`/api/applications/${id}/screenshot`} alt={t("validation.screenshot.alt")} className="w-full rounded-block border border-border" />
             )}

@@ -1,6 +1,6 @@
 /** The applications' board and their trace, as src/applai/api/applications.py serves them. */
 
-import { requestEmpty, request } from "./client";
+import { ApiError, requestEmpty, request } from "./client";
 import type { Card, DropReason } from "./offers";
 
 /** The stages whose failure the board retries: the end of their endpoint's path, but for "capture",
@@ -13,6 +13,24 @@ export type Cause = "questions_missing" | "sentences_flagged" | "sign_in" | "cap
 
 export const GROUPS = ["in_progress", "waiting", "interviews", "exchanges", "sent", "refused", "dropped", "archived"] as const;
 export type Group = (typeof GROUPS)[number];
+
+export const ROUND_KINDS = ["first_call", "team", "technical", "exercise", "final", "other"] as const;
+
+/** What the candidate writes of an interview round (applai.rounds.Written), its dates in UTC. */
+export interface RoundValues {
+  kind: (typeof ROUND_KINDS)[number];
+  starts_at: string | null;
+  ends_at: string | null; // with no start, a deadline
+  person: string | null;
+  link: string | null;
+  status: "planned" | "done" | "cancelled";
+}
+
+/** An interview round; position: its rank among those not cancelled, null for a cancelled one. */
+export interface Round extends RoundValues {
+  id: number;
+  position: number | null;
+}
 
 /** One application of the dashboard, or an old-workflow offer, which has no application. */
 export interface Row {
@@ -84,6 +102,12 @@ export interface Row {
   interview_at: string | null;
   /** When the candidate recorded an exchange with the company, or its first mail came; a refusal keeps it. */
   exchange_at: string | null;
+  /** Where its hiring process stands, null without a round and once refused; the current round's position. */
+  process: "upcoming" | "to_schedule" | "to_record" | "waiting" | null;
+  round_position: number | null;
+  /** How many rounds are not cancelled, and every round, in order. */
+  round_count: number;
+  rounds: Round[];
   /** When it was sent, a refusal's undo aside; none when never sent, and for the old workflow's. */
   sent_at: string | null;
 }
@@ -137,6 +161,17 @@ export const applicationsApi = {
   /** The company is in touch with the candidate, or the candidate undoes it (409 as for an interview). */
   recordExchange: (id: number) => requestEmpty("POST", `/api/applications/${id}/exchange`),
   undoExchange: (id: number) => requestEmpty("DELETE", `/api/applications/${id}/exchange`),
+  /** Add, change or delete an interview round (409 once the application is not sent, 404 once the round is gone). */
+  addRound: (id: number, values: RoundValues) => requestEmpty("POST", `/api/applications/${id}/rounds`, values),
+  /** Only these values: the route replaces them all, so the others are read again first. */
+  changeRound: async (id: number, roundId: number, changes: Partial<RoundValues>) => {
+    const path = `/api/applications/${id}/rounds`;
+    const found = (await request<Round[]>("GET", path)).find((round) => round.id === roundId);
+    if (!found) throw new ApiError("PUT", `${path}/${roundId}`, 404);
+    const { kind, starts_at, ends_at, person, link, status } = found;
+    await requestEmpty("PUT", `${path}/${roundId}`, { kind, starts_at, ends_at, person, link, status, ...changes });
+  },
+  deleteRound: (id: number, roundId: number) => requestEmpty("DELETE", `/api/applications/${id}/rounds/${roundId}`),
   /** Read the form again in Chrome, in the background (202), of an application drafted to reviewed. */
   readAgain: (id: number) => requestEmpty("POST", `/api/applications/${id}/read-again`),
   /** Start a failed stage again:Drafting, Filling, Review or the form read in Chrome runs in the background (202). */
