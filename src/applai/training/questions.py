@@ -213,6 +213,29 @@ def mark(round: InterviewRound, question: TrainingQuestion, body: Marked) -> Non
     question.mark, question.marked_round_id = body.mark, round.id
 
 
+def work_on(
+    session: Session, round: InterviewRound, hard: Sequence[str], no_more: Sequence[str]
+) -> None:
+    """Mark to work on the questions that were hard in the round: the one it asks already in the
+    same words, or one marked so in another round, else a new one. Take that mark back from
+    those that no longer are, unless the candidate changed it, or gave it in another round."""
+    question = TrainingQuestion
+    mine = question.user_id == round.user_id
+    marked = session.scalars(select(question).where(mine, question.mark == "to_work_on"))
+    first_asked = session.scalars(select(question).where(question.round_id == round.id))
+    known = {found.text: found for found in [*marked, *first_asked, *_of(session, round)]}
+    language = "en" if reads_english(" ".join(hard)) else "fr"
+    for text in dict.fromkeys(hard):
+        if text not in known:
+            id = _add(session, round, text, language, added=True)
+            known[text] = session.get_one(TrainingQuestion, id)
+        mark(round, known[text], Marked(mark="to_work_on"))
+    for text in no_more:
+        found = known.get(text)
+        if found and (found.mark, found.marked_round_id) == ("to_work_on", round.id):
+            found.mark = None
+
+
 def attempt(
     session: Session, round: InterviewRound, question: TrainingQuestion, body: Answered
 ) -> int:

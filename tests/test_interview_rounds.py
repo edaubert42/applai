@@ -37,7 +37,8 @@ NOW = datetime(2026, 12, 29, 9, 30, tzinfo=UTC)
 AT, STORED = "2026-12-29T09:30:00Z", NOW.replace(tzinfo=None)
 HOUR = timedelta(hours=1)
 UNKNOWN = 999_999
-NO_SHEET = {"prep_sheet": None, "prep_error": None, "preparing": False}  # no agent runs here
+# No agent runs here, and no debrief is written.
+NO_SHEET = {"prep_sheet": None, "prep_error": None, "preparing": False, "debrief": None}
 
 
 class Clock:

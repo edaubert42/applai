@@ -211,6 +211,9 @@ class InterviewRound(Base):
     # last one asked for is not there: interrupted from its start on, until it ends.
     prep_sheet: Mapped[dict[str, Any] | None] = mapped_column(JSON)
     prep_error: Mapped[str | None]
+    # What the candidate noted after it (applai.training.debrief), none until they save one. A
+    # change of status keeps it.
+    debrief: Mapped[dict[str, Any] | None] = mapped_column(JSON)
 
 
 class CvChange(Base):

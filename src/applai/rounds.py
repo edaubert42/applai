@@ -94,6 +94,7 @@ class Listed(BaseModel):
     prep_sheet: dict[str, Any] | None  # applai.texts.prep_sheet.stored
     prep_error: str | None  # why the last one asked for is not there
     preparing: bool = False  # set by applai.api.applications, which alone knows the runs
+    debrief: dict[str, Any] | None  # applai.training.debrief.save
 
     @field_serializer("starts_at", "ends_at")
     def _utc(self, value: datetime | None) -> str | None:
@@ -102,18 +103,22 @@ class Listed(BaseModel):
 
 class Standing(NamedTuple):
     """Where the process of an application stands, the current round's rank among those not
-    cancelled, how many those are, and every round. process is none once refused."""
+    cancelled, how many those are, every round, and the day the company gave for its answer once it
+    has passed without a next round. process is none once refused."""
 
     process: Process | None
     round_position: int | None
     round_count: int
     rounds: list[Listed]
+    answer_late: date | None
 
 
 def mailed_only(round: InterviewRound) -> bool:
-    """Whether a mail made the round and the candidate typed none of it, nor marked it done."""
+    """Whether a mail made the round and the candidate typed none of it, nor marked it done or
+    wrote its debrief."""
     written = {name for name in MAILED if getattr(round, name) is not None}
-    return written <= set(round.from_mail) and round.status != "done"
+    untouched = round.status != "done" and round.debrief is None
+    return untouched and written <= set(round.from_mail)
 
 
 def of(session: Session, application_id: int) -> list[InterviewRound]:
@@ -202,8 +207,17 @@ def standings(session: Session, user_id: int, now: datetime) -> dict[int, Standi
         process = _process(current, now) if pairs[0][1] == ApplicationState.SENT else None
         position = kept.index(current) + 1 if current else None
         rounds = _ranked([round for round, _ in pairs])
-        stand[application_id] = Standing(process, position, len(kept), rounds)
+        late = _answer_late(current, now) if current and process == "waiting" else None
+        stand[application_id] = Standing(process, position, len(kept), rounds, late)
     return stand
+
+
+def _answer_late(current: InterviewRound, now: datetime) -> date | None:
+    """The day the company gave for its answer about the round, once it has passed at now."""
+    following: dict[str, Any] | None = current.debrief and current.debrief["next"]
+    given: str | None = following.get("answer_on") if following else None
+    day = date.fromisoformat(given) if given else None
+    return day if day and day < day_of(now) else None
 
 
 def _process(current: InterviewRound | None, now: datetime) -> Process:

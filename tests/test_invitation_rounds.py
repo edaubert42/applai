@@ -124,7 +124,8 @@ def test_a_sure_invitation_makes_its_round_with_the_date_person_and_link(inbox: 
     dates = {"starts_at": START_UTC, "ends_at": f"{DAY}T09:45:00Z"}
     values = {"kind": "other", "status": "planned", "person": "Alix Exemple", "link": LINK}
     no_sheet = {"prep_sheet": None, "prep_error": None, "preparing": False}  # read with no pipeline
-    assert round == {"id": round["id"], "position": 1, **dates, **values, **no_sheet}
+    empty = {**no_sheet, "debrief": None}
+    assert round == {"id": round["id"], "position": 1, **dates, **values, **empty}
     group, row = board_row(inbox.http, inbox.app_id)
     assert (group, row["process"], row["interview_at"] is None) == ("interviews", "upcoming", False)
 
