@@ -58,14 +58,29 @@ it.each([["fr", fr], ["en", en]] as const)("shows a round's sheet: its strengths
   expect(within(panel).queryByText(/autre type|another type/)).toBeNull();
 });
 
-it("sets strengths beside gaps, counts the likely questions, and puts a sentence's facts under it", async () => {
+it("sets strengths beside gaps, a sentence's facts after it, and a question's at the right of its row", async () => {
   const { panel } = await openTab({ prep_sheet: aPrepSheet() });
   const region = (name: string) => within(panel).getByRole("region", { name });
 
   expect(region(fr["prep_sheet.strengths"]).parentElement).toBe(region(fr["prep_sheet.gaps"]).parentElement);
-  expect(region(fr["prep_sheet.strengths"]).parentElement?.className).toContain("@md:grid-cols-2");
-  expect(region(fr["prep_sheet.questions"]).querySelector("[data-count]")?.textContent).toBe(String(aPrepSheet().questions.length));
-  expect(within(region(fr["prep_sheet.strengths"])).getByText("F2").parentElement?.className).toContain("flex");
+  // @sm is 384 px: the sheet has 438 px in the panel, less than @md (448 px)
+  expect(region(fr["prep_sheet.strengths"]).parentElement?.className).toMatch(/(^| )@sm:grid-cols-2/);
+  const sentence = within(region(fr["prep_sheet.strengths"])).getByText("F2").closest("p");
+  expect(sentence?.textContent).toBe("J’ai réduit les retards de 20 %. F2");
+  expect(sentence?.className).not.toContain("flex");
+  const asked = within(region(fr["prep_sheet.questions"])).getByText("F2").closest("[data-question]");
+  expect(asked?.textContent).toBe("Racontez un retard évité.F2");
+  expect(asked?.className).toContain("justify-between");
+});
+
+it.each([["fr", "1 question", "2 questions"], ["en", "1 question", "2 questions"]])("counts the likely questions, in %s", async (language, one, two) => {
+  localStorage.setItem("applai.language", language);
+  const { panel } = await openTab({ prep_sheet: aPrepSheet() });
+  expect(within(panel).getByText(two)).toBeTruthy();
+  cleanup();
+
+  const single = await openTab({ prep_sheet: aPrepSheet({ questions: aPrepSheet().questions.slice(0, 1) }) });
+  expect(within(single.panel).getByText(one)).toBeTruthy();
 });
 
 it("says a sheet was written for another type of round once the type changed", async () => {

@@ -47,18 +47,19 @@ export default function PrepSheet({ id, round, open, shown, onChanged }: {
 
 function Parts({ id, sheet }: { id: number; sheet: Sheet }) {
   const { t } = useSettings();
-  const facts = (ids: string[]) => ids.length > 0 && (
-    <span className="mt-1 flex flex-wrap gap-1">
-      {ids.map((fact) => <span key={fact} title={sheet.facts[fact]} className="rounded-pill bg-raised px-2 py-0.5 font-semibold text-link">{fact}</span>)}
-    </span>
-  );
+  const facts = (ids: string[]) => ids.map((fact) => (
+    <span key={fact} title={sheet.facts[fact]} className="inline-block rounded-pill bg-raised px-2 font-semibold whitespace-nowrap text-link">{fact}</span>
+  ));
+  const after = (ids: string[]) => facts(ids).flatMap((fact) => [" ", fact]); // in the line of the sentence
   const block = (name: "checks" | "strengths" | "gaps" | "questions" | "to_ask", body: ReactNode, count?: number) => {
     const [box, label] = LOOKS[name === "strengths" || name === "gaps" ? name : "plain"];
     return (
       <section aria-labelledby={`prep-${id}-${name}`} className={`space-y-2 rounded-block border p-4 [overflow-wrap:anywhere] ${box}`}>
-        <div className={`flex justify-between gap-2 text-[13px] font-semibold ${label}`}>
+        <div className={`flex items-center justify-between gap-2 text-[13px] font-semibold ${label}`}>
           <h4 id={`prep-${id}-${name}`} className="tracking-wide uppercase">{t(`prep_sheet.${name}` satisfies MessageKey)}</h4>
-          {count !== undefined && <span data-count>{count}</span>}
+          {count !== undefined && (
+            <span className="shrink-0 rounded-pill bg-raised px-3 py-1 text-text">{t(`prep_sheet.count.${count === 1 ? "one" : "other"}`, { n: count })}</span>
+          )}
         </div>
         {body}
       </section>
@@ -69,11 +70,11 @@ function Parts({ id, sheet }: { id: number; sheet: Sheet }) {
   return (
     <>
       {block("checks", <p>{sheet.checks}</p>)}
-      <div className="grid gap-3 @md:grid-cols-2 @md:*:only:col-span-2">
+      <div className="grid gap-3 items-start @sm:grid-cols-2 @sm:*:only:col-span-2">
       {strengths.length > 0 && block("strengths", strengths.map((item, at) => (
         <div key={at}>
           <p className="font-semibold">{item.requirement}</p>
-          {item.sentences.map((sentence, n) => <p key={n}>{sentence.text}{facts(sentence.facts)}</p>)}
+          {item.sentences.map((sentence, n) => <p key={n}>{sentence.text}{after(sentence.facts)}</p>)}
         </div>
       )))}
       {gaps.length > 0 && block("gaps", gaps.map((item, at) => (
@@ -81,12 +82,17 @@ function Parts({ id, sheet }: { id: number; sheet: Sheet }) {
           <p className="font-semibold">{item.requirement}</p>
           {item.to_confirm.length === 0 && <p className="text-muted">{t("prep_sheet.gap")}</p>}
           {item.to_confirm.map((fact) => (
-            <p key={fact} className="text-muted">{t("prep_sheet.gap_to_confirm", { fact: sheet.facts[fact] ?? fact })}{facts([fact])}</p>
+            <p key={fact} className="text-muted">{t("prep_sheet.gap_to_confirm", { fact: sheet.facts[fact] ?? fact })}{after([fact])}</p>
           ))}
         </div>
       )))}
       </div>
-      {block("questions", sheet.questions.map((item, at) => <p key={at}>{item.question}{facts(item.facts)}</p>), sheet.questions.length)}
+      {block("questions", sheet.questions.map((item, at) => (
+        <div key={at} data-question className="flex items-start justify-between gap-3">
+          <p>{item.question}</p>
+          {item.facts.length > 0 && <span className="flex max-w-1/3 shrink-0 flex-wrap justify-end gap-1">{facts(item.facts)}</span>}
+        </div>
+      )), sheet.questions.length)}
       {block("to_ask", sheet.to_ask.map((question, at) => <p key={at}>{question}</p>))}
     </>
   );

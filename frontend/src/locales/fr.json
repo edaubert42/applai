@@ -273,6 +273,8 @@
   "prep_sheet.gap": "Demandé dans l’offre, absent de vos faits. Dites-le simplement.",
   "prep_sheet.gap_to_confirm": "Un fait en parle, mais il est à confirmer : {fact}",
   "prep_sheet.questions": "Questions probables",
+  "prep_sheet.count.one": "{n} question",
+  "prep_sheet.count.other": "{n} questions",
   "prep_sheet.to_ask": "À demander",
   "prep_sheet.again": "Refaire la fiche",
   "prep_sheet.none": "La fiche n’est pas préparée.",

@@ -273,6 +273,8 @@
   "prep_sheet.gap": "The offer asks for it, your facts do not have it. Say so plainly.",
   "prep_sheet.gap_to_confirm": "A fact mentions it, but it is still to confirm: {fact}",
   "prep_sheet.questions": "Likely questions",
+  "prep_sheet.count.one": "{n} question",
+  "prep_sheet.count.other": "{n} questions",
   "prep_sheet.to_ask": "To ask",
   "prep_sheet.again": "Prepare again",
   "prep_sheet.none": "The prep sheet is not prepared.",
