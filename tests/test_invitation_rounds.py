@@ -445,7 +445,7 @@ def test_a_move_whose_time_came_later_read_again_leaves_the_meeting_since_set(
     else:
         former = {"moved_from": NEXT_DAY} if by == "moves" else {}
         inbox.read(by, **AT_LATER, **former, link=LINK)
-    inbox.add(starts_at=START_UTC, person="Noa Modèle", link=OTHER_LINK)
+    inbox.read(**AT_START, person="Noa Modèle", link=OTHER_LINK)
     before = inbox.rounds()
     assert before[0]["starts_at"] == LATER_UTC
 
