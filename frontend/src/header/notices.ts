@@ -65,6 +65,9 @@ const TRIAGE_CAUSES: Record<string, string> = {
 /** The cause of a failed offer page, as the offer's site carries it. */
 const pageCause = (error: string) => /^offer \d+: (?:its page was not read: )?(.*?)\.?$/i.exec(error)?.[1];
 
+/** The extension's row asks for more than its pages' errors do (to reload it, to set it up): a problem of its own. */
+const asksMore = ({ id, hint }: Service) => id === "extension" && !!hint && !["open_site", "ats_api_extension"].includes(hint);
+
 /** The same problem met again: a LinkedIn refusal differs by its hour, Triage's summary by its count. */
 const keyOf = (id: string, cause: string) =>
   `${id}|${cause.replace(/^(linkedin_search_.*):\d\d:\d\d$/, "$1").replace(/^(Tri impossible) pour \d+ offres?/, "$1")}`;
@@ -91,7 +94,8 @@ export function itemsOf({ services, errors, scannedAt }: Told): Item[] {
     if (row.state === "green" || (row.id === "scan" && row.last_error !== "Scan stopped early.")) continue;
     const cause = row.last_error ?? row.hint ?? "";
     for (const error of row.id === "mailbox" ? cause.split("; ") : [cause]) {
-      const key = keyOf(row.id, error);
+      const own = asksMore(row);
+      const key = keyOf(row.id, own ? `${row.hint}: ${error}` : error);
       // Triage's row has only the code of the failure the scan words.
       const summary = row.id === "triage" ? `: ${TRIAGE_CAUSES[error]}.` : null;
       const carried = [...items.values()].filter((item) =>
@@ -100,11 +104,13 @@ export function itemsOf({ services, errors, scannedAt }: Told): Item[] {
           : row.id === "extension" && item.id !== "scan" && pageCause(item.error) === error,
       );
       for (const item of carried) {
-        item.keys.push(key);
+        if (!own) item.keys.push(key);
         item.at = row.last_error_at ?? item.at;
         item.from = item.id;
       }
-      if (carried.length === 0) items.set(key, { id: row.id, keys: [key], error, at: row.last_error_at, row, from: row.id });
+      // An error a page's item already tells is not said twice: the extension's own then says what to do.
+      const told = carried.length > 0 ? { ...row, last_error: null } : row;
+      if (own || carried.length === 0) items.set(key, { id: row.id, keys: [key], error, at: row.last_error_at, row: told, from: row.id });
     }
   }
   return [...items.values()];

@@ -192,6 +192,46 @@ describe("the notices behind the header's bell", () => {
     expect(cards()).toHaveLength(3);
   });
 
+  it.each(["reload_extension", "set_extension_dir"])("keep the extension's card for %s beside the site's that carries the same failed page", async (hint) => {
+    const EXTENSION = fr["settings.service.extension"];
+    const error = "Offer 12: its page was not read: HTTP 500.";
+    const site = (id: string, todo = "open_site") => aService({ id, state: "red", last_error: "HTTP 500", hint: todo });
+    const jobteaser = site("alert_jobteaser");
+    const told = applai({ errors: [error], services: { sites: [site("extension"), jobteaser] } });
+    await openPage();
+    toggle();
+    expect(names()).not.toContain(EXTENSION);
+    clearAll();
+
+    // What to do about the extension is a problem of its own, new though the page's was cleared.
+    told.services = { sites: [site("extension", hint), jobteaser] };
+    await refresh();
+    expect(names()).toEqual([EXTENSION]);
+    expect(sentences(EXTENSION)).toEqual([fr[`settings.hint.${hint}` as keyof typeof fr]]);
+    expect(within(card(EXTENSION)).queryAllByRole("button", { name: fr["services.reload"] })).toHaveLength(hint === "reload_extension" ? 1 : 0);
+
+    // Cleared, it stays so when the next scan no longer meets the page's error.
+    clearAll();
+    told.errors = [];
+    await refresh();
+    expect(names()).not.toContain(EXTENSION);
+  });
+
+  it("bring the extension back when it must be reloaded, though its own failed page was cleared", async () => {
+    const EXTENSION = fr["settings.service.extension"];
+    const extension = aService({ id: "extension", state: "red", last_error: "HTTP 500", hint: "open_site" });
+    const told = applai({ errors: ["Offer 12: HTTP 500"], services: { sites: [extension] } });
+    await openPage();
+    toggle();
+    expect(sentences(EXTENSION)).toEqual(["Offer 12: HTTP 500"]);
+    clearAll();
+
+    told.services = { sites: [{ ...extension, hint: "reload_extension" }] };
+    await refresh();
+    expect(sentences(EXTENSION)).toEqual([fr["settings.hint.reload_extension"]]);
+    expect(within(card(EXTENSION)).getByRole("button", { name: fr["services.reload"] })).toBeTruthy();
+  });
+
   it("bring Triage back with a new cause, though the last scan's summary was cleared", async () => {
     const told = applai({ services: { agents: [triage] }, errors: [triageSummary("2 offres")] });
     await openPage();
