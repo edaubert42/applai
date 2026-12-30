@@ -68,7 +68,7 @@ export default function LineRow({
       className={`flex flex-wrap items-center gap-x-3 rounded-block bg-surface px-3 py-2 ${selected ? "ring-2 ring-link" : ""}`}
     >
       <FailureSlot.Provider value={failures}>
-        {/* Never wraps: in a narrow column, the texts are cut. */}
+        {/* Never wraps: in a narrow column, the texts are cut, all but the date. */}
         <div className="flex min-w-0 basis-full items-center gap-2 [&_summary]:border-transparent [&_summary]:px-3">
           <Logo card={row} className="size-9 shrink-0 rounded-xl" />
           <span title={row.company} className="w-40 min-w-12 truncate text-sm font-semibold text-link">{row.company}</span>
@@ -94,7 +94,8 @@ export default function LineRow({
           <span title={place || undefined} className={`w-28 min-w-0 truncate text-sm ${fact ? "rounded-pill bg-raised px-3 py-1 text-center font-semibold text-link" : "text-muted"}`}>
             {place}
           </span>
-          <time dateTime={row.changed_at} title={when ?? undefined} className={`w-40 min-w-0 truncate text-right text-sm ${row.process === "upcoming" || row.process === "to_record" ? "font-semibold" : "text-muted"}`}>
+          {/* Wraps, never cut: a round's time range or deadline is longer than the column. */}
+          <time dateTime={row.changed_at} className={`w-40 text-right text-sm ${row.process === "upcoming" || row.process === "to_record" ? "font-semibold" : "text-muted"}`}>
             {when}
           </time>
           <MoreMenu label={t("applications.more")}>

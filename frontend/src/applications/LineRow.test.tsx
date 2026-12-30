@@ -96,6 +96,17 @@ describe("a line of Sent, In process or Ended", () => {
     expect(line()).not.toContain(fr["contract.permanent"]);
   });
 
+  it.each([
+    ["time range", { starts_at: "2027-01-14T14:00:00Z", ends_at: "2027-01-14T15:30:00Z" }, /jeudi 14 janv\.\D+15:00\D+16:30$/],
+    ["deadline", { ends_at: "2027-01-14T14:00:00Z" }, /jeudi 14 janv\.\D+15:00$/],
+  ])("wraps a round's %s in its column, never cut", async (_, dates, whole) => {
+    await open("in_process", { interviews: [app({ ...round(dates), process: "upcoming" })] });
+
+    const time = li().querySelector("time") as HTMLElement;
+    expect(time.textContent).toMatch(whole);
+    expect(time.className).not.toMatch(/truncate|nowrap|overflow-hidden|line-clamp/);
+  });
+
   it("keeps Done on the row of a round to record, which opens its debrief", async () => {
     let row = app({ ...round({ ends_at: AT }), process: "to_record" });
     await open("in_process", {}, {
