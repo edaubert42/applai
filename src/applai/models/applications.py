@@ -110,11 +110,11 @@ class Application(Base):
     # When « Intéressé » asked the extension for a tab to fill it as copilot in
     # (applai.apply.copilot_tab); none for any other accept, and before #1045.
     tab_asked_at: Mapped[datetime | None]
-    # Sign-in (ADR 0020): when the extension clicked the page's Google control, once; since when
-    # the tab's last read is a sign-in page the candidate passes, none once a read is not.
+    # Sign-in (ADR 0020): when the extension clicked the page's Google control, once per tab given;
+    # since when the tab's last read is a sign-in page the candidate passes, none once one is not.
     copilot_google_at: Mapped[datetime | None]
     copilot_sign_in_at: Mapped[datetime | None]
-    # When code followed the form's URL step in the copilot tab, once (applai.apply.code_fill).
+    # When code followed the form's URL step in the copilot tab, once in each (apply.code_step).
     copilot_step_at: Mapped[datetime | None]
     # When the candidate took the application over in an agent's tab (applai.apply.
     # copilot_take_over): no agent starts on it by itself, until its answers are reopened or, below

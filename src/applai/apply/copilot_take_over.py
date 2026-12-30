@@ -29,7 +29,7 @@ from sqlalchemy.orm import Session
 
 from applai.agents import FailureKind, StillRunning
 from applai.apply.by_hand import BY_HAND
-from applai.apply.copilot import CLICKS, TAB_CLOSED
+from applai.apply.copilot import CLICKS, TAB_CLOSED, VALIDATED
 from applai.chrome.extension import BROWSER_PREFIX, LockedTab, record_extension_version
 from applai.chrome.send_lock import assign_tab
 from applai.database import hold_write_lock
@@ -53,7 +53,6 @@ WITHIN_S = 10.0  # how long the runs have to end
 SENT = "refused_sent"  # the codes the extension words (extension/locales)
 REFUSED = "refused_by_company"
 DROPPED = "refused_dropped"
-VALIDATED = "refused_validated"
 ELSEWHERE = "refused_elsewhere"
 STILL_WORKING = "refused_still_working"
 TAB_LOST = "refused_tab_lost"

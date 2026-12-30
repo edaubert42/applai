@@ -40,9 +40,9 @@ type in one tab.
 
 A sign-in page (ADR 0020), on a created application or a form code read, no agent reading it, is
 answered before the rest, and locks the tab, so the loop reads again at each page load: google
-while the read offers « Sign in with Google » and the extension never clicked it; else sign_in,
-the candidate signs in in the tab (copilot_sign_in_at, shown in the window until a read is not
-one). POST .../google keeps the click, under the database's write lock, before the extension
+while the read offers « Sign in with Google » and the extension never clicked it in this tab (ADR
+0028); else sign_in, the candidate signs in in the tab (copilot_sign_in_at, shown in the window
+until a read is not one). POST .../google keeps the click, under the database's write lock, before the extension
 makes it: a second one, 409, and the extension clicks nothing. A page that asks for a file beside
 its password field's form (file_beside_sign_in) is an application form that needs no account: on a
 created application, agent once its URL step ended; Google is never clicked there.
@@ -93,7 +93,7 @@ from applai.form.fill_queue import (
     page_keys,
     waiting,
 )
-from applai.form.filling import flat_actions
+from applai.form.filling import flat_actions, with_saved
 from applai.form.workday import workday_rows
 from applai.models import LOCAL_USER_ID, Application, Offer
 from applai.models.base import utc
@@ -239,7 +239,7 @@ def code_filled(
 @router.post("/code-fills/{application_id}/google", status_code=204)
 def google_clicked(application_id: int, body: LockedTab, request: Request) -> None:
     """Keep the extension's click on the page's Google control before it makes it, under the
-    database's write lock: once per application, a second one 409."""
+    database's write lock: once per tab given, a second one 409."""
     s = request.app.state
     with Session(s.engine) as session, session.begin():
         hold_write_lock(session)  # an overlapping report reads this one's click
@@ -464,10 +464,14 @@ def _code_actions(
     session: Session, app: Application, profile: Profile, data_dir: Path
 ) -> list[FillAction]:
     """What code fills in a form it read, at their index in its fields to fill: the known actions
-    until it is planned, then the plan's (a block it added too), an attach with its file's URL."""
-    if app.fill_plan is None:
-        return known_actions(session, app, profile, data_dir)
-    actions = [dict(action) for action in app.fill_plan]
+    until it is planned, then the plan's (a block it added too), an attach with its file's URL;
+    a text the candidate saved from an earlier tab over the drafted one (with_saved)."""
+    plan = app.fill_plan
+    if plan is None:
+        known = known_actions(session, app, profile, data_dir)
+        plan = [action.model_dump(exclude_none=True) for action in known]
+    saved, _ = with_saved(app.fields_to_fill, plan, app.copilot_saved)
+    actions = [dict(action) for action in saved]
     for action in actions:
         if action["kind"] == "attach":  # as applai.apply.copilot_status serves it
             action["value"] = f"/api/applications/{app.id}/files/{action['value']}"

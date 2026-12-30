@@ -6,7 +6,6 @@ Paths of the values a new tab sets or clears: the click again, two at once, a re
 at the same moment, the old tab closed after, a failed fill, a takeover, a send not confirmed, a
 fill already asked again, the form_filler at work."""
 
-from collections.abc import Callable
 from datetime import timedelta
 from pathlib import Path
 from typing import Any, cast
@@ -49,6 +48,7 @@ from sqlalchemy.orm import Session
 from workday_pages import APPLY, JOB, post_workday_page, start_workday
 
 from applai.agents import AgentError, AgentResult, FailureKind, Usage
+from applai.apply import copilot
 from applai.form.fill_queue import FORM_FILLER
 from applai.models import Application, Offer
 from applai.orchestrator import Actor, move
@@ -298,7 +298,8 @@ def test_a_send_left_unconfirmed_stays_asked_about_with_what_was_read_at_its_cli
     tmp_path: Path, engine: Engine
 ):
     read = [{"fields": [{"label": "Prénom", "value": "Jeannette"}]}]
-    asked = {"copilot_send_unconfirmed_at": AT, "copilot_send_note": "review_running"}
+    asked: dict[str, Any] = {"copilot_send_unconfirmed_at": AT}
+    asked |= {"copilot_send_note": "review_running"}
     with code_fill_client(tmp_path, Chrome(*drafted_answers())) as client:
         aid = _filled(client, engine, **asked, copilot_fields=read)
         _clicked(client)
@@ -315,8 +316,10 @@ def test_the_form_filler_at_work_in_another_tab_refuses_the_click_and_nothing_is
     tmp_path: Path, engine: Engine, state: str
 ):
     with code_fill_client(tmp_path, Chrome(*drafted_answers())) as client:
-        build: Callable[..., int] = planned_application if state == GATE[1] else _filled
-        aid = build(client, engine) if state == GATE[1] else build(client, engine, state)
+        if state == "answers_checked":
+            aid = planned_application(client, engine)
+        else:
+            aid = _filled(client, engine, state)
         _set(engine, aid, fast_apply_at=AT)
         before, moves = _row(engine, aid), state_moves(engine, aid)
         with cast(Any, client.app).state.watch.runner.lock(FORM_FILLER, application_id=aid):
@@ -414,8 +417,6 @@ def test_a_report_of_the_old_tab_at_the_same_moment_never_leaves_the_new_one_emp
 def test_an_application_sent_since_the_click_read_it_is_refused(
     tmp_path: Path, engine: Engine, monkeypatch: pytest.MonkeyPatch
 ):
-    from applai.apply import copilot
-
     with code_fill_client(tmp_path, Chrome(*drafted_answers())) as client:
         aid = _filled(client, engine)
         known = copilot.known

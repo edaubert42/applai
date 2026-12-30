@@ -22,7 +22,6 @@ from applai.api.texts import _start_drafting, _start_reader, generated_cv
 from applai.apply import by_hand, by_hand_check, copilot, copilot_infos, copilot_send, copilot_tab
 from applai.apply import copilot_status as status_read
 from applai.chrome.extension import record_extension_version
-from applai.chrome.send_lock import LOCK_FAILED, TAB_LEFT
 from applai.form import cv_headline, validation
 from applai.form.fill_files import CV
 from applai.form.fill_queue import FORM_FILLER, Missing, missing_rows
@@ -47,7 +46,7 @@ from applai.watch.scan import Watch
 
 router = APIRouter(prefix="/api")
 DEMO, WATCH_OFF = "refused_demo", "refused_watch_off"  # codes the extension words
-ADDED_MEANWHILE, FILLING = "refused_added_meanwhile", "refused_filling"
+ADDED_MEANWHILE = "refused_added_meanwhile"
 
 
 class ByHandRequest(NewOffer):
@@ -146,10 +145,9 @@ def _copilot_start(body: CopilotStart, session: Session, min_score: int,
     """The click's start, under copilot.CLICKS.
 
     A new application's form is captured as after a decision: its form's URL is looked for,
-    then the form_reader agent reads it in the candidate's tab. One taken over below filled whose
-    form_reader or Drafting failed is read or drafted again, as the retry routes do: 409 while
-    that agent runs on it. A filled one whose tab closed, or whose fill again failed, is filled
-    again in the click's tab, by the form_filler.
+    then the form_reader agent reads it in the candidate's tab. One taken over goes on from its
+    step in the click's tab (copilot.go_on): one whose form_reader or Drafting failed is read or
+    drafted again, as the retry routes do: 409 while that agent runs on it.
     CV tailoring starts here, first, on one not drafted yet or whose last tailoring failed;
     skipped while it runs (applai.pipeline.cv_tailoring). Refused in the demo, and to any page
     but the extension's. With code_fill, no form_reader starts here: the extension's first read
@@ -165,6 +163,7 @@ def _copilot_start(body: CopilotStart, session: Session, min_score: int,
         application, created = copilot.start(
             session, LOCAL_USER_ID, body, s.data_dir, watch.http, statuses, now, min_score
         )
+        no_filler = copilot.no_filler(watch.runner, application, body.tab_id)
     except copilot.Duplicate as duplicate:
         raise HTTPException(409, duplicate.detail) from None
     except copilot.Refused as refused:
@@ -178,39 +177,25 @@ def _copilot_start(body: CopilotStart, session: Session, min_score: int,
     except IntegrityError:  # the same URL created by another click meanwhile: its values unsaid
         raise HTTPException(409, ADDED_MEANWHILE) from None
     started = copilot.Started(offer_id=application.offer_id, application_id=application.id)
-    replan = False
-    if application.form_agent_error is not None and form_reader.to_read(application):
-        # As a retry: a fresh hook state, in the candidate's tab.
-        if s.address is not None or body.code_fill:
-            application.form_agent_error = application.form_agent_reason = None
-            if application.fill_error in (LOCK_FAILED, TAB_LEFT):
-                application.fill_error = application.fill_failed_at = None
-        if s.address is not None and not body.code_fill:
-            _start_reader(started.application_id, session, request, later, in_kept_tab=False)
-    elif application.state == ApplicationState.FORM_CAPTURED and application.draft_error:
-        _start_drafting(application, session, request, later)
-    elif copilot.fill_failed(application):
+    with no_filler:
+        then = copilot.go_on(session, application, body.tab_id, now)
+        tailoring = cv_tailoring.lock_at_click(watch.runner, application)
         try:
-            with watch.runner.lock(FORM_FILLER, application_id=application.id):
-                replan = copilot.clear_failed_fill(application, now)
-                session.commit()
-        except AlreadyRunning:
-            raise HTTPException(409, FILLING) from None
-    passed = application.state == ApplicationState.DRAFTED and copilot.pass_answers_gate(
-        session, application
-    )  # taken over at its answers gate: the click passes it
-    tailoring = cv_tailoring.lock_at_click(watch.runner, application)
-    try:
-        session.commit()
-    except BaseException:  # nothing written, and no background task releases the lock
-        if tailoring is not None:
-            tailoring.release()
-        raise
+            if then == "read" and s.address is not None and not body.code_fill:
+                # As a retry: a fresh hook state, in the candidate's tab.
+                _start_reader(started.application_id, session, request, later, in_kept_tab=False)
+            elif then == "draft":
+                _start_drafting(application, session, request, later)
+            session.commit()
+        except BaseException:  # nothing written, and no background task releases the lock
+            if tailoring is not None:
+                tailoring.release()
+            raise
     if tailoring is not None:  # first: Drafting, which a task above may start, waits for it
         tailor = cv_tailoring.tailor_in_background
         args = (s.engine, s.data_dir, watch.runner, started.application_id, tailoring)
         later.tasks.insert(0, BackgroundTask(tailor, *args))
-    if passed or replan:
+    if then == "plan":
         later.add_task(s.plan_fill, s.engine, s.data_dir, watch.runner, started.application_id,
                        s.clock)  # fmt: skip
     if created:
