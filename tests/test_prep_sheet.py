@@ -560,6 +560,7 @@ def test_a_round_a_mail_adds_gets_its_sheet_once(mailbox: Mailbox):
         assert _rounds(client, app_id)[0]["status"] == "cancelled"
         read = ("mail_reply", "ok")
         assert _runs(client, app_id) == [read, ("prep_sheet", "ok"), read, read]
+    assert json.loads(backend.specs[1].input)["round"]["starts_at"] == DAY
 
 
 def test_a_failed_sheet_of_a_mails_round_is_said_and_stops_neither_the_scan_nor_a_retry(
