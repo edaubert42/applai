@@ -18,7 +18,7 @@ import httpx2
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from applai.models import LOCAL_USER_ID, LinkedInRequest, LinkedInSearch  # gitleaks:allow (a class name)
+from applai.models import LOCAL_USER_ID, LinkedInRequest, LinkedInSearch  # gitleaks:allow
 from applai.profile import Profile
 from applai.watch.wttj import Match
 
