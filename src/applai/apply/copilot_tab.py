@@ -15,8 +15,8 @@ GET /api/browser/code-fills lists both, once each, none in the demo. An accepted
 once its form's URL step ended: the form's URL, else the offer's page for a LinkedIn offer with no
 link (its Easy Apply); one whose form's URL was not found waits for the candidate's paste. A
 resumed application is listed in front, whatever that step gave, with its tab when it has one
-(_its_tab), for LISTED after its ask: no tab opens by surprise when Chrome comes back later. It waits while the form_reader reads its form in a
-tab of its own.
+(_its_tab), for LISTED after its ask: no tab opens by surprise when Chrome comes back later. It
+waits while the form_reader reads its form in a tab of its own.
 
 POST /api/browser/code-fills/{id}/tab gives a listed application its tab (open_tab; the route is
 applai.api.apply.code_fill_tab, above the pipeline), one opened just before LISTED ended too. It

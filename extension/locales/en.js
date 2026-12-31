@@ -37,7 +37,7 @@ export default {
   "front.not_resumed.message": "{offer}: the extension tries again every minute, up to 10 minutes after your click on “Resume”.",
   "front.resumed": "An application is not resumed: open applAI, then click “Resume” again.",
   "front.resumed.restart": "An application is not resumed: restart applAI, then click “Resume” again.",
-  "front.not_found":"Form not found yet",
+  "front.not_found": "Form not found yet",
   "front.no_tab": "Form not opened",
   "offer.form.looked_for": "applAI is looking for the form.",
   "offer.form.opening": "applAI found the form and is opening it.",

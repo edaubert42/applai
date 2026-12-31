@@ -37,7 +37,7 @@ export default {
   "front.not_resumed.message": "{offer} : l'extension réessaie chaque minute, jusqu'à 10 minutes après ton clic sur « Reprendre ».",
   "front.resumed": "Une candidature n'est pas reprise : ouvre applAI, puis clique de nouveau sur « Reprendre ».",
   "front.resumed.restart": "Une candidature n'est pas reprise : relance applAI, puis clique de nouveau sur « Reprendre ».",
-  "front.not_found":"Formulaire pas encore trouvé",
+  "front.not_found": "Formulaire pas encore trouvé",
   "front.no_tab": "Formulaire non ouvert",
   "offer.form.looked_for": "applAI cherche le formulaire.",
   "offer.form.opening": "applAI a trouvé le formulaire et l'ouvre.",
