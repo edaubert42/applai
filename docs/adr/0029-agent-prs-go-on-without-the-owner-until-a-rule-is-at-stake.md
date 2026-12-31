@@ -21,7 +21,7 @@ A pull request can stop for several causes. This amends ADR 0015, 0017 and 0022:
 ## What still waits for the owner
 
 - **What judges or merges a pull request**: `.github/`, every other file of `tools/`, every `CLAUDE.md`. A change there never approves itself.
-- **Sending, autonomy, facts, private data and the agents that build applAI**: every new ADR, every ADR not listed above, and a change to a listed one whose lines speak of these. Code looks for the words, and holds the pull request when it cannot read the change.
+- **Sending, autonomy, facts, private data and the agents that build applAI**: every new ADR, every ADR not listed above, and a change to a listed one whose lines speak of these, or of locks, gates or merging. Code looks for the words, and holds the pull request when it cannot read the change.
 - **More than 5 times the size limit, and a sixth failed review.**
 - **A coder's question about sending, or about an issue that is wrong.**
 
