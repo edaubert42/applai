@@ -26,7 +26,7 @@ const STOPS = [
 const failed = (errors: readonly string[]): Service[] =>
   errors.map((last_error, i) => aService({ id: `agent-${i}`, state: "red", last_error, hint: "claude_login" }));
 
-/** The open chip's items, then Réglages' agent rows, of these agents in `language`. */
+/** The cards of the bell's panel, then Settings' agent rows, of these agents in `language`. */
 async function openBoth(language: "fr" | "en", agents: Service[]) {
   const words = language === "en" ? en : fr;
   fakeApi({ ...reviewRoutes(), ...servicesRoutes({ agents }) });
@@ -37,14 +37,13 @@ async function openBoth(language: "fr" | "en", agents: Service[]) {
   fireEvent.click(sidebar.getByRole("button", { name: words["settings.section.agents"] }));
   const region = await screen.findByRole("region", { name: words["settings.category.agents"] });
   const rows = within(region).getAllByRole("listitem");
-  const chip = within(screen.getByRole("banner")).queryByRole("button", { expanded: false });
-  if (chip) fireEvent.click(chip);
-  const list = screen.queryByRole("list", { name: words["services.errors"] });
-  return { words, rows, items: list ? within(list).getAllByRole("listitem") : [] };
+  fireEvent.click(within(screen.getByRole("banner")).getByRole("button", { name: new RegExp(`^${words["notices.title"]}`) }));
+  const panel = screen.getByRole("dialog", { name: words["notices.title"] });
+  return { words, rows, items: [...panel.querySelectorAll<HTMLElement>("li[aria-label]")] };
 }
 
 describe("an agent's last error", () => {
-  it.each(["fr", "en"] as const)("reads as a sentence in the chip and in Réglages, in %s", async (language) => {
+  it.each(["fr", "en"] as const)("reads as a sentence on its card and in Settings, in %s", async (language) => {
     const { words, rows, items } = await openBoth(language, failed(STOPS));
 
     for (const shown of [items, rows]) {

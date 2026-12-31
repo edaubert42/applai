@@ -98,6 +98,8 @@ def test_a_known_offer_in_to_review_gets_its_card_s_answer(engine: Engine, data_
     _offer(engine, "Data analyst", state="sent")
     offer_id = _offer(engine, "Data engineer", url=URL, offer_state="triaged")
     with Session(engine) as session, session.begin():
+        # Read today: the app's startup scan would otherwise fetch URL and may close the offer.
+        session.get_one(Offer, offer_id).closed_checked_at = datetime(2026, 11, 20)
         run = AgentRun(
             user_id=1,
             offer_id=offer_id,

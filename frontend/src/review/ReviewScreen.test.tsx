@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
 import { Decisions } from "../shared/ReviewCard";
-import { DECISION, REVIEW, aCard, aScan, fakeApi, reviewRoutes } from "../fake-api";
+import { DECISION, REVIEW, aCard, aScan, fakeApi, reviewRoutes, servicesRoutes } from "../fake-api";
 import en from "../locales/en.json";
 import fr from "../locales/fr.json";
 import { SettingsProvider } from "../shared/lib/settings";
@@ -984,10 +984,11 @@ describe("the scan bar", () => {
     const failed = aScan({
       last_scan: { ...aScan().last_scan!, errors: ["Outlook connection expired: run applai mail login."] },
     });
-    const calls = await openScreen(reviewRoutes({ to_review: [aCard()] }, failed));
+    const calls = await openScreen({ ...reviewRoutes({ to_review: [aCard()] }, failed), ...servicesRoutes() });
     const button = (await screen.findByRole("button", { name: fr["scan.button"] })) as HTMLButtonElement;
 
     expect(button.disabled).toBe(false);
+    fireEvent.click(await screen.findByRole("button", { name: `${fr["notices.title"]} (1)` }));
     expect(screen.getByText("Outlook connection expired: run applai mail login.")).toBeTruthy();
     fireEvent.click(button);
 
@@ -1166,8 +1167,8 @@ describe("adding an offer by its URL", () => {
       { method: "POST", path: "/api/offers", body: { url } },
     ]);
     expect((screen.getByRole("textbox", { name: words["review.add.label"] }) as HTMLInputElement).value).toBe("");
-    // the scan status, which counts the offers added by hand, is asked again
-    await waitFor(() => expect(calls.filter((call) => call.path === "/api/scan")).toHaveLength(2));
+    // the scan status, which counts the offers added by hand, is asked again (the first two: it and the bell)
+    await waitFor(() => expect(calls.filter((call) => call.path === "/api/scan")).toHaveLength(3));
   });
 
   it("says when the offer was already known", async () => {
