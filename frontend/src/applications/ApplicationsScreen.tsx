@@ -142,7 +142,11 @@ function Board({
           return old && row ? { ...old, row } : old;
         });
       },
-      () => current && setFailed(true),
+      () => {
+        if (!current) return;
+        setFailed(true);
+        if (sought) onFound(); // dropped: a later reload must not move the candidate
+      },
     );
     api.browserStatus().then(
       (status) => current && setExtensionConnected(status.connected),
