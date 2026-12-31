@@ -135,8 +135,9 @@ jobs:
                in conflict gets no CI: commit your work, `git fetch origin main`, then `git merge origin/main` (never
                rebase), keeping both sides of a conflict. Then run every gate listed in CLAUDE.md
                once at the end until all are green (`uv run pytest -n auto --dist load --maxschedchunk=4 -q --tb=short`). Commit in small steps.
-               Over the size limit (`python3 tools/pr_size.py`)? Never drop a test, an assertion, error handling or a
-               docstring's content to fit: say the count under `## Choices made`; a split or `big-ok` is the owner's call.
+               Over the size limit (`python3 tools/pr_size.py`)? Remove every line the issue does not ask for: the reviewer
+               refuses it. Never drop a test, an assertion, error handling or a docstring's content to fit: say the count
+               under `## Choices made`. The check only warns; far above, it is red, and a split or `big-ok` is the owner's call.
                Then review your own diff as the reviewer will: spec, tests that prove something, CLAUDE.md rules, bugs.
             5. Push the branch and open a PR with `gh pr create`, filling .github/pull_request_template.md (150 words at most),
                with `Closes #${{ steps.ready.outputs.issue }}`${{ steps.ready.outputs.hard == 'true' && ' and `--label hard`' || '' }}.
