@@ -646,10 +646,13 @@ def test_added_by_hand_after_an_ask_the_ask_ends_and_the_tab_copilot_had_resumes
         assert _by_hand(client) == aid
         listed, late = _listed(client), post_tab(client, aid).status_code
         _written(client, aid, None)
-        _resume(client, aid)
+        assert _ask(client, aid) == 202
+        [again] = _listed(client)
+        assert post_tab(client, aid).status_code == 202
         post_form(client, aid, [*FORM[:5], LETTER_BOX])
 
     assert (listed, late) == ([], 409)
+    assert again["tab_id"] is None  # a new tab opens: that one has no lock to read its form under
     assert _places(engine, aid) == [(5, "cover_letter", "accepted")]
 
 
