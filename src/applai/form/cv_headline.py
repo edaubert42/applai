@@ -65,9 +65,12 @@ class Edit[T]:
 
 
 def source_line(
-    data_dir: Path, profile: Profile, offer: OfferText, language: str | None,
+    data_dir: Path,
+    profile: Profile,
+    offer: OfferText,
+    language: str | None,
     checked_contract: str | None,
-) -> tuple[str, str] | None:  # fmt: skip
+) -> tuple[str, str] | None:
     """The CV source's title line for the offer (applai.texts.cv_tailoring.chosen_source), and the
     suffix a tailored headline takes; none for a fixed CV, with no cv_sources. Raises CvError."""
     if not profile.cv_sources:
@@ -83,9 +86,9 @@ def title_line(data_dir: Path, application: Application, offer: Offer) -> str | 
     if application.cv_headline is not None:
         return application.cv_headline
     text = (offer.title, offer.description, offer.contract)
+    language, kept = application.copilot_language, application.cv_contract
     try:
-        line = source_line(data_dir, load_profile(data_dir), text, application.copilot_language,
-                           application.cv_contract)  # fmt: skip
+        line = source_line(data_dir, load_profile(data_dir), text, language, kept)
     except CvError:
         return None
     return line[0] if line else None
