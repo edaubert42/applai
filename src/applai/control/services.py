@@ -162,10 +162,11 @@ def _site_health(
     # A warning on the account is the LinkedIn row's alone: _sites shows its stop there.
     offers = [o for o in offers if o.detail_error not in WARNINGS.values() and o.source not in out]
     fail_at = max((w for o in offers if (w := fail_of(o))), default=None)
-    active = [(fail_of(o) or datetime.min, o.detail_error) for o in offers if o.detail_error]
-    msg = max(active, key=lambda x: x[0])[1] if active else None
+    active = [(fail_of(o), o.detail_error) for o in offers if o.detail_error]
+    # The error's own date: fail_at may be of an offer read since.
+    err_at, msg = max(active, key=lambda x: x[0] or datetime.min, default=(fail_at, None))
     lost = any(o.detail_error and not fail_of(o) for o in offers)
-    return _state(read_at, fail_at, conn=conn, lost=lost), read_at, fail_at, msg
+    return _state(read_at, fail_at, conn=conn, lost=lost), read_at, err_at, msg
 
 
 def _sites(

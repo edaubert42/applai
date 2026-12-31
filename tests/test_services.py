@@ -212,6 +212,20 @@ def test_the_extension_tells_its_latest_error_not_the_first_offers(data_dir: Pat
         assert (row["last_error"], row["last_error_at"]) == ("error b", "2026-11-20T10:00:00Z")
 
 
+def test_an_error_keeps_its_own_date_when_another_offer_failed_later_then_was_read(data_dir: Path):
+    """A read clears an offer's error but keeps the date of its failure."""
+    base = "https://ecole.jobteaser.com/offers"
+    still = _offer("a", "alert_jobteaser", url=f"{base}/a", detail_error="error a")
+    still.detail_failed_at = _utc(NOON - timedelta(hours=5))
+    read = _offer("b", "alert_jobteaser", url=f"{base}/b")
+    read.detail_failed_at = _utc(NOON - timedelta(hours=2))
+    read.closed_checked_at = _utc(NOON - timedelta(hours=1))
+    sites = {row["id"]: row for row in _services(data_dir, still, read)["sites"]}
+    for row in (sites["extension"], sites["alert_jobteaser"]):
+        assert (row["last_error"], row["last_error_at"]) == ("error a", "2026-11-20T06:00:00Z")
+    assert sites["alert_jobteaser"]["state"] == "green"  # read since the last failure
+
+
 def test_an_offer_only_on_untrusted_boards_is_no_failure_of_google_nor_the_extension(
     data_dir: Path,
 ):
