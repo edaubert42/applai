@@ -267,7 +267,7 @@ def _store_picked(
         answer.judge_issues = version["judge_issues"]
         answer.status, answer.edited_text = AnswerStatus.PENDING, None
         answer.missing = answer.base_answer = None
-        refill(session, application, answer)  # first write: it may take the write lock
+        refill(session, application, answer, before)  # first write: it may take the write lock
         flag_opening(session, answer, profile)
         label = answer_label(
             application, answer.id, before, AnswerStatus.REJECTED, stored["instruction"]

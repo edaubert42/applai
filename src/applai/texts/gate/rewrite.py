@@ -156,7 +156,7 @@ def rewrite(
                 session: Session, app: Application, answer: DraftAnswer, before: str,
                 *, remarks: list[Remark] = items,
             ) -> None:  # fmt: skip
-                refill(session, app, answer)  # first: it may take the database's write lock
+                refill(session, app, answer, before)  # first: it may take the database's write lock
                 labels = (
                     [answer_label(app, answer.id, before, REMARK_DECISION, r.text,
                                   passage=r.passage, keep=r.keep) for r in remarks]

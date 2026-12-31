@@ -81,7 +81,7 @@ const card = (title = "Agent de transit") =>
 const click = (within_: HTMLElement, name: string) => fireEvent.click(within(within_).getByRole("button", { name }));
 /** The panel of « Agent de transit », on its interviews tab. */
 async function openPanel() {
-  click(card(), fr["validation.open_sent"]);
+  click(card(), "Agent de transit");
   const side = await screen.findByRole("complementary");
   fireEvent.click(await within(side).findByRole("tab", { name: fr["validation.sent.tab.rounds"] }));
   return side;
@@ -91,49 +91,39 @@ const sent = (calls: Call[]) => calls.filter((c) => c.path.startsWith(ROUNDS) &&
 const type = (label: "kind" | "starts_at" | "ends_at" | "person" | "link", value: string) =>
   fireEvent.change(screen.getByLabelText(fr[`rounds.field.${label}`]), { target: { value } });
 const typed = (label: "starts_at" | "person") => (screen.getByLabelText(fr[`rounds.field.${label}`]) as HTMLInputElement).value;
-const segments = (row: HTMLElement) => Array.from(row.querySelectorAll("[data-segment]")).map((s) => s.getAttribute("data-segment"));
 
 describe("a row with rounds", () => {
   const first = aRound({ status: "done" });
 
   it.each([
     ["the date and time, in the candidate's time zone", [first, aRound({ id: 2, kind: "technical", ...TO_COME }), aRound({ id: 3 })],
-      "Étape 2 sur 3", /^jeudi 14 janv\.\D+10:00\D+11:00 · Entretien technique · 1 étape faite$/, ["done", "current", "to_come"]],
-    ["a deadline", [aRound({ kind: "exercise", ends_at: TO_COME.ends_at })],
-      "Étape 1 sur 1", /^jusqu’au jeudi 14 janv\.\D+11:00 · Exercice à présenter$/, ["current"]],
-    ["to schedule", [first, aRound({ id: 2, kind: "exercise" })],
-      "Étape 2 sur 2", /^À planifier · Exercice à présenter · 1 étape faite$/, ["done", "current"]],
-    ["to record", [aRound(PASSED), aRound({ id: 2 })],
-      "Étape 1 sur 2", /^À noter · cliquez sur « Fait » si l’étape a eu lieu · Premier appel · mardi 29 déc\.\D+14:00\D+14:30$/, ["current", "to_come"]],
+      "Étape 2 sur 3", /^jeudi 14 janv\.\D+10:00\D+11:00$/, 0],
+    ["a deadline", [aRound({ kind: "exercise", ends_at: TO_COME.ends_at })], "Étape 1 sur 1", /^jusqu’au jeudi 14 janv\.\D+11:00$/, 0],
+    ["to schedule", [first, aRound({ id: 2, kind: "exercise" })], "Étape 2 sur 2", /^À planifier$/, 0],
+    ["to record", [aRound(PASSED), aRound({ id: 2 })], "Étape 1 sur 2", /^mardi 29 déc\.\D+14:00\D+14:30$/, 1],
     ["waiting for the company", [first, aRound({ id: 2, kind: "team", status: "done" }), aRound({ id: 3, status: "cancelled" })],
-      "Étape 2 sur 2", /^En attente · réponse de la société attendue · Entretien avec l’équipe · 2 étapes faites$/, ["done", "done"]],
-    ["waiting past the date the company gave", [aRound({ status: "done" })],
-      "Étape 1 sur 1", /^En attente · la date donnée pour leur réponse est passée \(12 janvier 2027\) · Premier appel · 1 étape faite$/, ["done"], "2027-01-12"],
-    ["a round done after the current one", [aRound(), aRound({ id: 2, status: "done" })],
-      "Étape 1 sur 2", /^À planifier · Premier appel · 1 étape faite$/, ["current", "done"]],
-    ["every round cancelled", [aRound({ status: "cancelled" })], null, /^En attente · réponse de la société attendue$/, []],
-  ] as [string, Round[], string | null, RegExp, string[], string?][])("says where the process stands: %s", async (_, rounds, position, line, bar, late) => {
-    await openBoard(applicationsRoutes({ interviews: [interviewed(4, "Agent de transit", rounds, { answer_late: late ?? null })] }));
+      "Étape 2 sur 2", /^En attente$/, 0],
+    ["a round done after the current one", [aRound(), aRound({ id: 2, status: "done" })], "Étape 1 sur 2", /^À planifier$/, 0],
+    ["every round cancelled", [aRound({ status: "cancelled" })], "Entretien", /^En attente$/, 0],
+  ] as [string, Round[], string, RegExp, number][])("says where the process stands: %s", async (_, rounds, place, when, done) => {
+    await openBoard(applicationsRoutes({ interviews: [interviewed(4, "Agent de transit", rounds)] }));
 
     const row = within(card());
-    expect(row.getByText((_text, node) => node?.tagName === "P" && line.test(node.textContent ?? ""))).toBeTruthy();
-    if (position) expect(row.getByText(position)).toBeTruthy();
-    expect(row.queryAllByText(/^Étape \d/)).toHaveLength(position ? 1 : 0);
-    expect(segments(card())).toEqual(bar);
-    // the undo would hide the rounds; « Fait » is there only for the line that names it
+    expect(row.getByText(place)).toBeTruthy();
+    expect(card().querySelector("time")?.textContent).toMatch(when);
+    // the undo would hide the rounds; « Fait » is there only for a round to record
     expect(row.queryByRole("button", { name: fr["applications.interview_undo"] })).toBeNull();
-    expect(row.queryAllByRole("button", { name: fr["rounds.status.done"] })).toHaveLength(line.source.includes("À noter") ? 1 : 0);
+    expect(row.queryAllByRole("button", { name: fr["rounds.status.done"] })).toHaveLength(done);
   });
 
-  it("without a round is as before: its pill, its line and the undo", async () => {
+  it("without a round says Interview, the day it was noted, and offers the undo", async () => {
     await openBoard(server().routes);
 
     const row = within(card());
     expect(row.getByText(fr["applications.interview"])).toBeTruthy();
-    expect(row.getByText(/^Entretien noté le/)).toBeTruthy();
+    expect(card().querySelector("time")?.textContent).toMatch(/^Noté le/);
     expect(row.getByRole("button", { name: fr["applications.interview_undo"] })).toBeTruthy();
     expect(row.queryByText(/^Étape/)).toBeNull();
-    expect(segments(card())).toEqual([]);
   });
 
   it("comes in the order of what it needs: to come, the nearest first, to record, to schedule, waiting, no round", async () => {
@@ -173,7 +163,8 @@ describe("a row with rounds", () => {
     click(card(), fr["rounds.status.done"]);
 
     expect((await within(card()).findByRole("alert")).textContent).toBe(fr["rounds.failed"]);
-    expect(within(card()).getByText(/À noter/)).toBeTruthy();
+    expect(within(card()).getByText("Étape 1 sur 1")).toBeTruthy();
+    expect(card().querySelector("time")?.textContent).toMatch(/29 déc/);
     click(card(), fr["rounds.status.done"]);
     expect(await within(card()).findByText(/En attente/)).toBeTruthy();
   });
@@ -183,7 +174,6 @@ describe("a row with rounds", () => {
     await openBoard(server([aRound(PASSED), aRound({ id: 2 })]).routes);
 
     expect(within(card()).getByText("Round 1 of 2")).toBeTruthy();
-    expect(card().textContent).toMatch(/To record · click “Done” if the round took place · First call · /);
     expect(within(card()).getByRole("button", { name: en["rounds.status.done"] })).toBeTruthy();
   });
 });
@@ -198,7 +188,7 @@ describe("the interviews tab of the panel", () => {
       aRound({ id: 3, kind: "exercise" }),
       aRound({ id: 5, kind: "final", status: "cancelled" }),
     ]).routes);
-    click(card(), fr["validation.open_sent"]);
+    click(card(), "Agent de transit");
     const side = await screen.findByRole("complementary");
 
     expect((await within(side).findAllByRole("tab"))[0]?.getAttribute("aria-selected")).toBe("true");
@@ -424,12 +414,10 @@ describe("the interviews tab of the panel", () => {
     expect(circles(side)).toEqual(drawn);
   });
 
-  it("is read only once the application is refused, whose row keeps its rounds with no process", async () => {
+  it("is read only once the application is refused, whose row says no rank", async () => {
     localStorage.setItem("applai.toggle", "ended");
     await openBoard(server([aRound({ status: "done" }), aRound({ id: 2, kind: "team" })], "refused").routes);
-    expect(within(card()).getByText("Étape 2 sur 2")).toBeTruthy();
-    expect(within(card()).getByText("Entretien avec l’équipe · 1 étape faite")).toBeTruthy();
-    expect(within(card()).getByText(fr["applications.state.refused"])).toBeTruthy();
+    expect(within(card()).queryByText(/^Étape/)).toBeNull();
 
     const side = await openPanel();
 

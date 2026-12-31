@@ -167,7 +167,7 @@ def test_screen_command_prints_nothing_and_fails_when_gh_diff_fails(
     assert seen.out == "" and "HTTP 502" in seen.err
 
 
-def test_the_sent_screen_is_listed_and_opens_the_first_voir_l_envoi(tmp_path: Path):
+def test_the_sent_screen_is_listed_and_opens_the_first_title(tmp_path: Path):
     assert "sent" in screenshot.SCREENS
     assert "sent" in (ROOT / ".github" / "ISSUE_TEMPLATE" / "task.md").read_text()
     page = tmp_path / "page.html"
@@ -180,9 +180,10 @@ def test_the_sent_screen_is_listed_and_opens_the_first_voir_l_envoi(tmp_path: Pa
         "<button>À finaliser 1</button>"
         # The sent applications are on screen once their toggle is chosen.
         "<button onclick=\"document.getElementById('rows').hidden=false\">Envoyées 2</button>"
-        "<div id=rows hidden>"
-        f'<button onclick="{show.format("Contenu de l&rsquo;envoi")}">Voir l&rsquo;envoi</button>'
-        f'<button onclick="{show.format("Autre")}">Voir l&rsquo;envoi</button></div></body></html>',
+        "<ul id=rows hidden>"
+        f'<li><h3><button onclick="{show.format("Contenu de l&rsquo;envoi")}">Cariste</button></h3>'
+        f'</li><li><h3><button onclick="{show.format("Autre")}">Magasinier</button></h3></li></ul>'
+        "</body></html>",
         encoding="utf-8",
     )
     out = tmp_path / "sent.png"
@@ -192,7 +193,7 @@ def test_the_sent_screen_is_listed_and_opens_the_first_voir_l_envoi(tmp_path: Pa
     assert _png_size(out.read_bytes())[0] == 1280
     # Without a sent application the screen never reaches its tabs: a failure, no PNG.
     broken, none = tmp_path / "broken.html", tmp_path / "none.png"
-    broken.write_text(page.read_text().replace("Voir l&rsquo;envoi", "Autre"), encoding="utf-8")
+    broken.write_text(page.read_text().replace("<h3>", "<p>"), encoding="utf-8")
     with pytest.raises(screenshot.ScreenshotError, match="sent"):
         screenshot.capture_screen("sent", none, base=broken.as_uri(), timeout_ms=500)
     assert not none.exists()
@@ -274,8 +275,8 @@ _ROUNDS_PAGE = """<!doctype html><html><body>
 <nav><button>Candidatures</button></nav><button>À finaliser 1</button>
 <button onclick="rows.hidden=false">En process 1</button>
 <ul id=rows hidden>
-<li>Autre offre <button>Voir l&rsquo;envoi</button></li>
-<li>Étape 1 sur 1 <button onclick="panel.hidden=false">Voir l&rsquo;envoi</button></li></ul>
+<li>Autre offre <h3><button>Cariste</button></h3></li>
+<li>Étape 1 sur 1 <h3><button onclick="panel.hidden=false">Magasinier</button></h3></li></ul>
 <div id=panel role=tabpanel hidden>
 <h4>Ce que cette étape vérifie</h4>
 <button onclick="add('<h3>Ajouter une étape</h3>')">Ajouter une étape</button>

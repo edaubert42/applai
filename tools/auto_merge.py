@@ -9,7 +9,8 @@ merge uses MERGE_TOKEN, the owner's token: it passes the ruleset's code owner re
 merge by a person it starts agent-unblock and agent-learner like the owner's own merges.
 Blocked, it says why in the job summary only; a failing merge posts one PR comment.
 A PR merged by another run is `not open`. A PR that changes the gates or the rules waits for the
-owner, unless it only lowers tools/structure_baseline.txt (ADR 0021). While the latest run of CI or
+owner, unless it only lowers tools/structure_baseline.txt (ADR 0021), or changes a screenshot tool
+or an ADR about the product (ADR 0029). While the latest run of CI or
 Frontend on main is red, only the PR that closes the red-main issue merges (ADR 0022); `--branch
 main`, run when one turns green there, tries every open PR, as no check of theirs completes again.
 
@@ -29,6 +30,19 @@ from red_main import LABEL as RED_MAIN
 from structure import BASELINE
 
 PROTECTED = (".github/", "tools/", "docs/adr/")  # the gates, this job, the rules; and CLAUDE.md
+# Under PROTECTED, what merges itself all the same (ADR 0029): the tools that only draw a PR's
+# images, and a change to an ADR about the product that speaks of nothing the owner decides:
+# sending, autonomy, facts, private data, the agents that build applAI. A new ADR waits.
+DRAWING = {
+    *("tools/screenshot.py", "tools/panel_screen.py"),
+    *("tools/demo_gif.py", "tools/ui_labels.json"),
+}
+PRODUCT_ADRS = {"0005", "0006", "0007", "0018", "0019", "0020"}
+OWNERS_WORDS = re.compile(
+    r"\b(send(s|ing)?|sent|submi\w+|(un)?lock\w*|gates?|autonom\w+|facts?|private|merg\w+"
+    r"|coder|reviewer|fixer|answerer|learner|workflows?)\b",
+    re.IGNORECASE,
+)
 VERDICT = "Verdict: "
 READY = "Verdict: ready to merge"
 MAIN_CHECKS = ("ci.yml", "frontend-ci.yml")
@@ -55,9 +69,21 @@ def lowers_baseline(file: dict[str, Any]) -> bool:
     return all(path in old and number < old[path] for path, number in new.items())
 
 
+def waits(path: str, file: dict[str, Any]) -> bool:
+    """Whether the PR's change to this file, or to its former name, is the owner's to merge."""
+    if adr := re.fullmatch(r"docs/adr/(\d{4})-[^/]+\.md", path):
+        patch = file.get("patch") or ""  # GitHub gives none when it is too long
+        changed = [line for line in patch.split("\n") if line.startswith(("-", "+"))]
+        product = adr[1] in PRODUCT_ADRS and file.get("status") == "modified" and changed
+        return not product or any(map(OWNERS_WORDS.search, changed))
+    return path not in DRAWING and (
+        path.startswith(PROTECTED) or path.split("/")[-1] == "CLAUDE.md"
+    )
+
+
 def refusal(run: Run, number: int, pr: dict[str, Any]) -> str | None:
     """Why the PR must not merge itself, or None: an open PR of this repository that changes no
-    file under PROTECTED nor a CLAUDE.md (renamed from one included), but to lower BASELINE."""
+    file that waits for the owner (renamed from one included), but to lower BASELINE."""
     if pr["state"] != "OPEN":
         return "not open"
     if pr["isCrossRepository"]:
@@ -68,7 +94,7 @@ def refusal(run: Run, number: int, pr: dict[str, Any]) -> str | None:
         if lowers_baseline(file):
             continue
         for path in (file["filename"], file.get("previous_filename")):
-            if path and (path.startswith(PROTECTED) or path.split("/")[-1] == "CLAUDE.md"):
+            if path and waits(path, file):
                 return f"changes {path}"
     return None
 

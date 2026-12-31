@@ -10,14 +10,15 @@ cv_title_line, as copilot's status gives it. Facts, experiences and the CV's tex
 from pathlib import Path
 from typing import Literal
 
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from applai.apply.copilot import Refused
 from applai.form.code_fields import salary_figure
 from applai.form.cv_headline import title_line
-from applai.models import Application, Offer
-from applai.profile import load_profile
+from applai.models import LOCAL_USER_ID, Application, Offer
+from applai.profile import ProfileError, load_profile
 from applai.texts.cv import offer_language
 
 IDENTITY_KEYS = (
@@ -32,10 +33,27 @@ IDENTITY_KEYS = (
 )
 
 
+router = APIRouter(prefix="/api")
+
+
 class Info(BaseModel):
     group: Literal["identity", "base_answers", "application"]
     key: str
     value: str
+
+
+@router.get("/browser/copilot/{application_id}/infos")
+def copilot_info_rows(application_id: int, request: Request) -> list[Info]:
+    """What the candidate may copy into a field code could not fill, read from the profile
+    (infos); 404 for an unknown application or another user's."""
+    s = request.app.state
+    try:
+        with Session(s.engine) as session:
+            return infos(session, LOCAL_USER_ID, application_id, s.data_dir)
+    except Refused as refused:
+        raise HTTPException(refused.status, str(refused)) from None
+    except ProfileError as error:  # its message quotes no value
+        raise HTTPException(500, str(error)) from None
 
 
 def infos(session: Session, user_id: int, application_id: int, data_dir: Path) -> list[Info]:

@@ -1,20 +1,14 @@
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { ApiError, api, type Cause, type RetryStage, type Row } from "../api";
 import ConfirmPanel from "./ConfirmPanel";
 import DropPanel from "./DropPanel";
-import ExchangeButton from "../shared/ExchangeButton";
 import FastApplyMark from "../shared/FastApplyMark";
 import FormUrlPaste from "./FormUrlPaste";
-import InterviewButton from "../shared/InterviewButton";
 import Mark from "../shared/Mark";
 import MoreMenu from "./MoreMenu";
 import { reloadExtension } from "../shared/ReloadExtension";
 import { Logo, RowCompany } from "../shared/ReviewCard";
-import RefusalButton from "../shared/RefusalButton";
-import RefusalNote from "./RefusalNote";
-import RoundButton from "../sent/RoundButton";
-import RoundProgress from "./RoundProgress";
-import { currentRound } from "../shared/lib/rounds";
+import { DuplicateLine, RowLinks } from "./RowParts";
 import { useSettings } from "../shared/lib/settings";
 import { serverMessage } from "../shared/lib/server-message";
 import Steps from "./Steps";
@@ -30,9 +24,6 @@ export default function ApplicationRow({
   extensionConnected,
   onCorrect,
   onValidate,
-  onView,
-  onDebrief,
-  selected,
   onTrace,
   onStale,
   dropping,
@@ -45,10 +36,6 @@ export default function ApplicationRow({
   extensionConnected: boolean;
   onCorrect: (row: Row) => void;
   onValidate: (row: Row) => void;
-  onView: (row: Row, from: HTMLElement) => void;
-  /** Opens the panel on the debrief of a round, by its id; from: the button to give the focus back to. */
-  onDebrief: (row: Row, round: number, from: HTMLElement | null) => void;
-  selected: boolean;
   onTrace: (row: Row) => void;
   onStale: () => void;
   dropping: boolean;
@@ -58,11 +45,10 @@ export default function ApplicationRow({
   /** The panel closes: dropped is true once the application moved, the board loads again. */
   onDropEnd: (dropped: boolean) => void;
 }) {
-  const { t, lookup, formatTime, language } = useSettings();
+  const { t, lookup, formatTime } = useSettings();
   const notionOnly = row.id === null;
   // An application's state is translated; a Notion status stays as written.
   const state = notionOnly ? row.state : row.state && (lookup(`applications.state.${row.state}`) ?? row.state);
-  const day = (at: string) => new Date(at).toLocaleDateString(language, { day: "numeric", month: "short" });
   const method =
     row.by_hand_at !== null
       ? "by_hand"
@@ -136,10 +122,6 @@ export default function ApplicationRow({
     row.state === "created" &&
     (cause === null || cause === "no_form" || cause === "step_failed" || (cause === "closed" && !row.offer_closed));
   const sent = row.state === "sent" || row.state === "refused"; // a refusal does not unsend it
-  // The furthest a sent application went: an interview, else an exchange.
-  const fact = row.state !== "sent" ? null : row.interview_at ? "interview" : row.exchange_at ? "exchange" : null;
-  const toRecord = row.process === "to_record" ? currentRound(row) : undefined; // its line names « Fait »
-  const viewButton = useRef<HTMLButtonElement>(null);
   const canDrop = id !== null && !sent && row.state !== "dropped";
   const [retryBusy, setRetryBusy] = useState(false);
   const [retryFailed, setRetryFailed] = useState(false);
@@ -147,9 +129,6 @@ export default function ApplicationRow({
   const [refusal, setRefusal] = useState<string | null>(null);
   // « J'ai postulé »: asked first, as a send cannot be taken back (ADR 0003).
   const [confirmSent, setConfirmSent] = useState(false);
-  // « Repêcher »: asked first; the application goes back to its stage before the drop.
-  const canRescue = id !== null && row.state === "dropped";
-  const [confirmRescue, setConfirmRescue] = useState(false);
   // « Relire le formulaire »: asked first, never on copilot, by hand, or while an agent works on it.
   const readable = id !== null && row.state !== null && READ_AGAIN.includes(row.state);
   const canReadAgain = readable && row.copilot_at === null && row.by_hand_at === null && row.running === null;
@@ -207,10 +186,7 @@ export default function ApplicationRow({
   }
 
   return (
-    <li
-      aria-current={selected ? "true" : undefined}
-      className={`flex flex-wrap items-center gap-4 rounded-block bg-surface p-4 ${selected ? "ring-2 ring-link" : ""}`}
-    >
+    <li className="flex flex-wrap items-center gap-4 rounded-block bg-surface p-4">
       <Logo card={row} className="size-10 shrink-0 rounded-xl" />
       <div className="min-w-0 flex-1 basis-60">
         <RowCompany company={row.company} glassdoor={row.glassdoor} />
@@ -226,11 +202,7 @@ export default function ApplicationRow({
       ) : (
         <span className={`${pill} text-muted`}>{t(`applications.method.${method}`)}</span>
       )}
-      {/* With a round, its rank says more than « Entretien »; a refusal keeps its own pill beside it. */}
-      {state && !(fact && row.round_position !== null) && <span className={pill}>{fact ? t(`applications.${fact}`) : state}</span>}
-      {row.round_position !== null && (
-        <span className={`${pill} text-link`}>{t("rounds.position", { n: row.round_position, count: row.round_count })}</span>
-      )}
+      {state && <span className={pill}>{state}</span>}
       {(!hasError || reading) && row.running && row.agent_state !== "running" && (
         <span role="status" className={`${pill} flex items-center gap-2`}>
           {/* motion-safe: the spin stops with prefers-reduced-motion */}
@@ -269,25 +241,7 @@ export default function ApplicationRow({
           })}
         </p>
       )}
-      {/* The company's acknowledgment of receipt, read in a mail: a fact, not a stage. */}
-      {row.acknowledged_at && (row.state === "sent" || row.state === "refused") && (
-        <p className="basis-full text-sm text-muted">
-          {t("applications.acknowledged", { day: day(row.acknowledged_at) })}
-        </p>
-      )}
-      {row.exchange_at && sent && (
-        <p className="basis-full text-sm text-muted">{t("applications.exchanged", { day: day(row.exchange_at) })}</p>
-      )}
-      {row.rounds.length > 0 && <RoundProgress row={row} />}
-      {row.interview_at && sent && row.rounds.length === 0 && (
-        <p className="basis-full text-sm text-muted">{t("applications.interviewed", { day: day(row.interview_at) })}</p>
-      )}
-      <RefusalNote row={row} onDone={onStale} />
-      {row.duplicate_of && (
-        <p className="basis-full text-sm text-muted">
-          {t("applications.duplicate_of", { title: row.duplicate_of.title, company: row.duplicate_of.company })}
-        </p>
-      )}
+      <DuplicateLine row={row} />
       {causeLine && (
         <p role={cause === "cap" ? "status" : "alert"} className={`basis-full text-sm ${cause === "cap" ? "text-muted" : "text-minus"}`}>
           {causeLine}
@@ -310,27 +264,9 @@ export default function ApplicationRow({
             {t("correct.open")}
           </button>
         )}
-        {id !== null && sent && (
-          <>
-            {toRecord && (
-              <RoundButton id={id} round={toRecord} status="done" onDone={onStale} onMarked={() => onDebrief(row, toRecord.id, viewButton.current)} />
-            )}
-            <button ref={viewButton} type="button" onClick={(event) => onView(row, event.currentTarget)} className={button}>
-              {t("validation.open_sent")}
-            </button>
-            {row.state === "sent" && row.rounds.length === 0 && <InterviewButton id={id} recorded={row.interview_at !== null} onDone={onStale} />}
-            {row.state === "sent" && row.interview_at === null && <ExchangeButton id={id} recorded={row.exchange_at !== null} onDone={onStale} />}
-            <RefusalButton id={id} refused={row.state === "refused"} onDone={onStale} />
-          </>
-        )}
         {row.id !== null && row.state !== null && CHECKABLE.includes(row.state) && (
           <button type="button" onClick={() => onValidate(row)} className={button}>
             {t("validation.open")}
-          </button>
-        )}
-        {canRescue && !confirmRescue && (
-          <button type="button" onClick={() => setConfirmRescue(true)} className={button}>
-            {t("applications.rescue.open")}
           </button>
         )}
         {id !== null && canCancelFastApply && (
@@ -369,19 +305,7 @@ export default function ApplicationRow({
           </button>
         )}
         <MoreMenu label={t("applications.more")}>
-          <a href={row.url} target="_blank" rel="noreferrer" className={button}>
-            {t("applications.offer")}
-          </a>
-          {formUrl && !byHand && (
-            <a href={formUrl} target="_blank" rel="noreferrer" className={button}>
-              {t("applications.form")}
-            </a>
-          )}
-          {row.id !== null && (
-            <button type="button" onClick={() => onTrace(row)} className={button}>
-              {t("trace.open")}
-            </button>
-          )}
+          <RowLinks row={row} formUrl={byHand ? null : formUrl} onTrace={onTrace} />
           {canReadAgain && !confirmRead && (
             <button type="button" onClick={() => setConfirmRead(true)} className={button}>
               {t("applications.read_again.open")}
@@ -407,9 +331,6 @@ export default function ApplicationRow({
       )}
       {canDrop && confirmSent && (
         <ConfirmPanel kind="sent_outside" call={() => api.markSentOutside(id)} onDone={onStale} onCancel={() => setConfirmSent(false)} />
-      )}
-      {canRescue && confirmRescue && (
-        <ConfirmPanel kind="rescue" call={() => api.rescueApplication(id)} onDone={onStale} onCancel={() => setConfirmRescue(false)} />
       )}
       {canReadAgain && confirmRead && (
         <ConfirmPanel

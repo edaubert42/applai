@@ -1,12 +1,14 @@
 """What the extension's window reads of a copilot application after the click (ADR 0014).
 
-status() says where the application stands, its Review and, once its fill is planned, the files it
-attaches, each with the URL that serves it. review_state says where Review of its filled form
-stands, for the window and for the send's note (applai.apply.copilot_send)."""
+GET /api/browser/copilot is status(), the company contact (applai.offers.company_contact) and the
+rows the site lacks. status() says where the application stands, its Review and, once its fill is
+planned, the files it attaches, each with the URL that serves it. review_state says where Review
+of its filled form stands, for the window and for the send's note (applai.apply.copilot_send)."""
 
 from pathlib import Path
 from typing import Any, Literal, cast
 
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -14,15 +16,19 @@ from sqlalchemy.orm import Session
 from applai.apply.copilot import Refused, known
 from applai.form.cv_headline import shown_intro, title_line
 from applai.form.fill_files import CV, Slot, file_path, letter_language
+from applai.form.fill_queue import Missing, missing_rows
 from applai.form.review.problems import ReviewProblem
-from applai.models import REVIEW_STOPPED, Application, Offer, Triage
+from applai.models import LOCAL_USER_ID, REVIEW_STOPPED, Application, Offer, Triage
+from applai.offers import company_contact
 from applai.orchestrator import ENDED_STATES, ApplicationState
-from applai.profile import load_profile
+from applai.profile import ProfileError, load_profile
 from applai.texts.capture import LINKEDIN_NO_LINK, WAITING
 from applai.texts.cv_tailoring import UNTAILORED
 from applai.texts.draft.answer import COVER_LETTER
+from applai.texts.pdf.cv_source import CvError
 from applai.watch import mail
 
+router = APIRouter(prefix="/api")
 NO_APPLICATION = "applAI n'a pas de candidature pour cette offre."
 type ReviewState = Literal["running", "done", "failed", "stopped"]
 type FormState = Literal["looked_for", "not_found", "closed", "opening", "prepared", "failed"]
@@ -80,6 +86,35 @@ class Status(BaseModel):
     review: ReviewState | None = None  # of the filled form, none before it is filled (review_state)
     problems: list[ReviewProblem] = []  # Review's, blocking ones first
     offer: OfferShown | None = None  # while the application is untaken
+    # Of a person already in touch with the candidate; none untaken, and once ended.
+    contact: company_contact.Shown | None = None
+
+
+class CopilotStatus(Status):
+    """copilot's status, with the rows code filled that no option of the site holds (#1128)."""
+
+    missing: list[Missing]
+
+
+@router.get("/browser/copilot")
+def copilot_status(
+    url: str, request: Request, company: str | None = None, title: str | None = None
+) -> CopilotStatus:
+    """Where the application of the offer at url, else of this company and title, stands, the
+    files its fill plan attaches, each with the URL that serves it, the rows the site lacks
+    (missing_rows) and its company contact; 404 when the offer has no application."""
+    s = request.app.state
+    try:
+        with Session(s.engine) as session:
+            found = status(session, LOCAL_USER_ID, url, s.data_dir, company, title)
+            missing = missing_rows(session.get_one(Application, found.application_id))
+    except Refused as refused:
+        raise HTTPException(refused.status, str(refused)) from None
+    except (ProfileError, CvError) as error:  # their messages quote no value
+        raise HTTPException(500, str(error)) from None
+    runner = s.watch.runner if s.watch is not None else None
+    found.contact = company_contact.shown(s.engine, runner, found.application_id)
+    return CopilotStatus(**dict(found), missing=missing)
 
 
 def status(

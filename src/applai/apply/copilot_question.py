@@ -133,9 +133,10 @@ def _store(
         answer = session.scalar(query) or DraftAnswer(
             user_id=LOCAL_USER_ID, application_id=application_id, field_index=read
         )
+        before = answer.edited_text or answer.text
         take_draft(answer, row)
         session.add(answer)
-        refill(session, application, answer)  # past drafted: accepted, the page gets it
+        refill(session, application, answer, before)  # past drafted: accepted, the page gets it
         moved = (application.state in EARLY) != early or not application.code_read
         moved = moved or len(application.form_fields or []) != seen
         if moved or not drafting.drafts_open(application, copilot=True):

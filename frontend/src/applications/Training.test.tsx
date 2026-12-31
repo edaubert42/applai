@@ -46,7 +46,7 @@ function serve(questions: TrainingQuestion[], round: Partial<Round> = {}) {
 async function open() {
   render(<App />);
   fireEvent.click(screen.getByRole("button", { name: /^(Candidatures|Applications)$/ }));
-  fireEvent.click(await screen.findByRole("button", { name: /^(Voir l’envoi|See what was sent)$/ }));
+  fireEvent.click(await screen.findByRole("button", { name: "Agent de transit" }));
   const panel = await screen.findByRole("tabpanel");
   fireEvent.click(within(panel).getByRole("button", { name: /^(Entraînement|Training)$/ }));
   await within(panel).findByRole("button", { name: /^(Retour aux entretiens|Back to the interviews)$/ });
@@ -434,7 +434,7 @@ it.each([
   serve([], round).now.state = state;
   render(<App />);
   fireEvent.click(screen.getByRole("button", { name: "Candidatures" }));
-  fireEvent.click(await screen.findByRole("button", { name: "Voir l’envoi" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Agent de transit" }));
 
   const panel = await screen.findByRole("tabpanel");
   expect(within(panel).queryAllByRole("button", { name: fr["training.title"] })).toHaveLength(count);

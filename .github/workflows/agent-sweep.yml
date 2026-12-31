@@ -46,7 +46,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # A burst of runs costs at most one probe; the cron and a start by hand always sweep.
+      # A burst of runs costs at most one answered probe; the cron and a start by hand always sweep.
       - name: Skip a sweep started by a run when the sweep swept less than 10 minutes ago
         id: due
         env:
@@ -102,7 +102,8 @@ jobs:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           github_token: ${{ github.token }}
           allow_fork_prs: "false"
-          allowed_bots: github-actions[bot]
+          # Whoever started the run before the sweep: the agents act as claude[bot].
+          allowed_bots: claude[bot],github-actions[bot]
           claude_args: |
             --model claude-sonnet-5-6
             --effort low
@@ -125,6 +126,7 @@ jobs:
             echo "ok=false" >> "$GITHUB_OUTPUT"
             echo "Claude unavailable ($OUTCOME, $first); skipping restarts until the next sweep."
           fi
+      # tools/sweep_due.py finds this step by its name.
       - name: Answer by default what waited 2 hours, start stopped agents again
         if: steps.pending.outputs.any != 'true' || steps.quota.outputs.ok == 'true'
         env:

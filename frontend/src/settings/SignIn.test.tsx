@@ -78,6 +78,20 @@ describe("a site Chrome is signed out of", () => {
     expect(within(screen.getByRole("main")).queryByRole("heading", { name: "Glassdoor" })).toBeNull();
   });
 
+  it("shows for a moment as it arrives, with Sign in, and goes once signed in again", async () => {
+    const { told, refresh } = await open([signedIn]);
+    const passing = () => within(document.querySelector<HTMLElement>("[data-passing]")!);
+    expect(passing().queryByRole("listitem")).toBeNull();
+
+    told.sites = [signedOut()];
+    await refresh();
+    expect(signIn(passing())!.getAttribute("href")).toBe(PAGE);
+
+    told.sites = [signedIn];
+    await refresh();
+    expect(passing().queryByRole("listitem")).toBeNull();
+  });
+
   it("keeps its row when applAI does not answer, says the state was not loaded, then forgets that", async () => {
     const { told, refresh } = await open([signedOut()]);
     told.down = true;

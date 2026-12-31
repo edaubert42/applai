@@ -228,7 +228,7 @@ applAI runs locally, for one candidate.
 │   ├── profile.py, settings.py                # the candidate's profile and settings, read from the data directory
 │   ├── applications.py       # the Applications dashboard
 │   ├── watch/                # finding offers: scan.py: Watch and the mail and LinkedIn readers, alerts, wttj, google, glassdoor, notion, details, match/ (offer); page/ (`content`: what an offer's page says; `logos`: a company's logo, found and kept once; `linkedin_search` and `linkedin_offer`: LinkedIn's public offers page, and an offer's); account/ (the candidate's LinkedIn account: `linkedin_stop`, its warnings; `linkedin_search`, a search run with it)
-│   ├── offers/               # from the first screening to the candidate's decision: screening, triage, review, closed, extension_pages, quota...
+│   ├── offers/               # from the first screening to the candidate's decision: screening, triage, review, closed, extension_pages, quota, company_contact (a person of the company already in touch, said before a copilot send)...
 │   ├── chrome/               # what holds every agent in Chrome to its tab and hosts: the hook and its settings, and the send lock that keeps an agent's tab from sending before final validation (ADR 0011); the applAI extension's copy, version and connection (ADR 0005)
 │   ├── texts/                # reading the form, writing, checking: capture, form_reader, drafting, correct, cv, letter...; pdf/ (cv_source: the CV source, read, refused, tailored; printing: an HTML page printed to a checked A4 PDF); gate/ (the answers gate's decisions: decision, cv, rewrite, writing_rules); draft/ (agent, company, fields, answer, base, checks, judge)
 │   ├── form/                 # filling in Chrome, review, final validation: filling, code_fields, sections, form_filler, validation, sent..., and `review/` (`agent`, `problems`, `screen`)
@@ -257,7 +257,7 @@ I build applAI the way applAI works: agents do the work, a human decides. Of the
 
 I write the issues and the [design decisions](docs/adr/). A pull request merges only once lint, types, tests and a scan for personal data pass; one the reviewer agent found ready on its last commit merges itself, unless it changes the checks or the rules ([ADR 0015](docs/adr/0015-a-pr-ready-on-its-head-merges-itself.md)).
 
-Each pull request is small (at most 200 lines of code and 400 lines of tests) and its description is at most 150 words, checked by CI: what, choices made, how to test, bench impact.
+Each pull request is small (at most 200 lines of code and 400 lines of tests; CI warns above, and fails above five times that) and its description is at most 150 words, checked by CI: what, choices made, how to test, bench impact.
 
 ## Design decisions
 

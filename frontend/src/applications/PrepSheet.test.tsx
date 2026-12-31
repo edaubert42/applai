@@ -30,7 +30,7 @@ async function openTab(round: Partial<Round>, { ask = () => new Response(null, {
   });
   render(<App />);
   fireEvent.click(screen.getByRole("button", { name: /^(Candidatures|Applications)$/ }));
-  fireEvent.click(await screen.findByRole("button", { name: /^(Voir l’envoi|See what was sent)$/ }));
+  fireEvent.click(await screen.findByRole("button", { name: "Agent de transit" }));
   const panel = await screen.findByRole("tabpanel");
   return { now, panel, asked: () => calls.filter((call) => call.method === "POST").length };
 }

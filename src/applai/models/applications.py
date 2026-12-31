@@ -110,16 +110,21 @@ class Application(Base):
     # When « Intéressé » asked the extension for a tab to fill it as copilot in
     # (applai.apply.copilot_tab); none for any other accept, and before #1045.
     tab_asked_at: Mapped[datetime | None]
-    # Sign-in (ADR 0020): when the extension clicked the page's Google control, once; since when
-    # the tab's last read is a sign-in page the candidate passes, none once a read is not.
+    # Sign-in (ADR 0020): when the extension clicked the page's Google control, once per tab given;
+    # since when the tab's last read is a sign-in page the candidate passes, none once one is not.
     copilot_google_at: Mapped[datetime | None]
     copilot_sign_in_at: Mapped[datetime | None]
-    # When code followed the form's URL step in the copilot tab, once (applai.apply.code_fill).
+    # When code followed the form's URL step in the copilot tab, once in each (apply.code_step).
     copilot_step_at: Mapped[datetime | None]
     # When the candidate took the application over in an agent's tab (applai.apply.
     # copilot_take_over): no agent starts on it by itself, until its answers are reopened or, below
     # filled, a new click.
     copilot_taken_over_at: Mapped[datetime | None]
+    # The company contact found in the candidate's mails (offers.company_contact.Contact), kept
+    # until a check that ends finds another or none; and when the last check ended, none since one
+    # began, and once it failed or was cut: no contact then means « not checked ».
+    company_contact: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    company_contact_checked_at: Mapped[datetime | None]
     # By hand (apply.by_hand): when the candidate added it to apply themselves; no agent runs.
     by_hand_at: Mapped[datetime | None]
     # The application kept when applAI dropped this one as its duplicate, their form being one

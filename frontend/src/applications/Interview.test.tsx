@@ -13,6 +13,7 @@ afterEach(() => {
 const AT = "2026-12-16T09:30:00Z";
 const day = new Date(AT).toLocaleDateString("fr", { day: "numeric", month: "short" });
 const said = fr["applications.interviewed"].replace("{day}", day);
+const noted = fr["applications.noted_on"].replace("{day}", day); // the line's words; the panel says said
 const groupName = (key: "interviews", n: number) => fr[`applications.group.${key}`].replace("{n}", String(n));
 const TOGGLE = { interviews: "in_process", sent: "sent" } as const;
 const group = (key: "interviews" | "sent", n: number) =>
@@ -65,8 +66,8 @@ describe("an interview", () => {
     fireEvent.click(group("sent", 1).getByRole("button", { name: fr["applications.interview"] }));
 
     const interviews = await found("interviews", 1);
-    expect(interviews.getByText(said)).toBeTruthy();
-    expect(interviews.getByText(fr["applications.interview"])).toBeTruthy(); // the pill
+    expect(interviews.getByText(noted)).toBeTruthy();
+    expect(interviews.getByText(fr["applications.interview"])).toBeTruthy(); // in the contract type's place
     expect(interviews.queryByText(fr["applications.state.sent"])).toBeNull();
     expect(interviews.queryByRole("button", { name: fr["applications.interview"] })).toBeNull();
     expect(interviews.getByRole("button", { name: fr["applications.refuse"] })).toBeTruthy();
@@ -76,14 +77,14 @@ describe("an interview", () => {
 
     const sent = await found("sent", 1);
     expect(sent.getByRole("button", { name: fr["applications.interview"] })).toBeTruthy();
-    expect(sent.queryByText(said)).toBeNull();
+    expect(sent.queryByText(noted)).toBeNull();
     expect(methods(calls)).toEqual(["POST", "DELETE"]);
   });
 
   it("is one click in the panel of a sent application, which then offers the undo", async () => {
     chosen("sent");
     const calls = await openBoard(server());
-    fireEvent.click(screen.getByRole("button", { name: fr["validation.open_sent"] }));
+    fireEvent.click(screen.getByRole("button", { name: "Agent de transit" }));
     const side = within(await screen.findByRole("complementary"));
 
     fireEvent.click(side.getByRole("button", { name: fr["applications.interview"] }));
@@ -102,14 +103,13 @@ describe("an interview", () => {
     });
     const card = within(screen.getByRole("heading", { name: "Agent de transit" }).closest("li") as HTMLElement);
 
-    expect(card.getByText(said)).toBeTruthy();
-    expect(card.getByText(fr["applications.state.refused"])).toBeTruthy();
     expect(card.getByRole("button", { name: fr["applications.refuse_undo"] })).toBeTruthy();
     expect(card.queryByRole("button", { name: fr["applications.interview"] })).toBeNull();
     expect(card.queryByRole("button", { name: fr["applications.interview_undo"] })).toBeNull();
 
-    fireEvent.click(card.getByRole("button", { name: fr["validation.open_sent"] }));
+    fireEvent.click(card.getByRole("button", { name: "Agent de transit" }));
     const side = within(await screen.findByRole("complementary"));
+    expect(side.getByText(said)).toBeTruthy();
     expect(side.queryByRole("button", { name: fr["applications.interview"] })).toBeNull();
     expect(side.queryByRole("button", { name: fr["applications.interview_undo"] })).toBeNull();
   });
@@ -142,7 +142,7 @@ describe("an interview", () => {
     chosen(interview_at ? "in_process" : "sent");
     await openBoard({ ...routes, [route]: () => (tries++ === 0 ? new Response("boom", { status: 500 }) : routes[route]()) });
     const card = () => within(screen.getByRole("heading", { level: 3, name: "Agent de transit" }).closest("li") as HTMLElement);
-    fireEvent.click(card().getByRole("button", { name: fr["validation.open_sent"] }));
+    fireEvent.click(card().getByRole("button", { name: "Agent de transit" }));
     const side = within(await screen.findByRole("complementary"));
     fireEvent.click(side.getByRole("button", { name: fr[name] }));
     expect(await side.findByText(fr["applications.interview_failed"])).toBeTruthy();
@@ -166,7 +166,7 @@ describe("an interview", () => {
     chosen(interview_at ? "in_process" : "sent");
     await openBoard({ ...routes, [route]: () => (tries++ === 0 ? pending : routes[route]()) });
     const card = () => within(screen.getByRole("heading", { level: 3, name: "Agent de transit" }).closest("li") as HTMLElement);
-    fireEvent.click(card().getByRole("button", { name: fr["validation.open_sent"] }));
+    fireEvent.click(card().getByRole("button", { name: "Agent de transit" }));
     const side = within(await screen.findByRole("complementary"));
     fireEvent.click(side.getByRole("button", { name: fr[name] }));
     fireEvent.click(card().getByRole("button", { name: fr[name] }));
@@ -190,7 +190,7 @@ describe("an interview", () => {
 
     fireEvent.click(group("sent", 1).getByRole("button", { name: fr["applications.interview"] }));
 
-    expect((await found("interviews", 1)).getByText(said)).toBeTruthy();
+    expect((await found("interviews", 1)).getByText(noted)).toBeTruthy();
     expect(screen.queryByRole("alert")).toBeNull();
   });
 });

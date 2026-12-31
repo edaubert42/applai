@@ -14,7 +14,8 @@ leads nowhere is not a network failure: it is recorded as the alert's error, lik
 the reader does not know, and the alert's other offers are kept.
 
 The other mails, replies, are read from their own last one by applai.watch.replies, which looks
-for refusals, acknowledgments, invitations to an interview and exchanges in them.
+for refusals, acknowledgments, invitations to an interview and exchanges in them. search() finds
+those that name a company (applai.offers.company_contact), and records nothing.
 
 GitHub's notifications are neither: Graph leaves them out of every listing, so they are never
 downloaded nor recorded.
@@ -22,7 +23,8 @@ downloaded nor recorded.
 
 import os
 import re
-from collections.abc import Callable, Iterator
+import threading
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -56,6 +58,10 @@ GITHUB = "notifications@github.com"
 # which offer it is.
 TRACKING_PARAMETERS = {"trk", "trackingid", "refid", "gclid", "fbclid", "mc_cid", "mc_eid"}
 TRACKING_PREFIXES = ("utm_",)
+REPLY_FIELDS = "id,receivedDateTime,from,subject,body"
+# Held while the token cache is read or written: a scan and a company contact's check may overlap,
+# and one would read, or leave, half a file.
+_TOKENS = threading.Lock()
 
 
 class MailError(Exception):
@@ -82,18 +88,31 @@ class Reply:
     received_at: datetime  # as Alert's
     subject: str
     text: str  # the body as text, as Graph gives it
+    name: str = ""  # the sender's, as the mail shows it
 
 
 class Mailbox:
-    """The mailbox signed in to with client_id, its token cache in data_dir."""
+    """The mailbox signed in to with client_id, its token cache in data_dir. Graph has timeout
+    seconds to answer, else what http gives it. go_on is called before each request to Graph, and
+    raises to send none."""
 
-    def __init__(self, data_dir: Path, client_id: str, http: httpx2.Client) -> None:
+    def __init__(
+        self,
+        data_dir: Path,
+        client_id: str,
+        http: httpx2.Client,
+        timeout: float | None = None,
+        go_on: Callable[[], None] = lambda: None,
+    ) -> None:
+        self._go_on = go_on
+        self._timeout = httpx2.USE_CLIENT_DEFAULT if timeout is None else timeout
         self._data_dir = Path(data_dir)
         self._cache_file = self._data_dir / TOKEN_FILE
         # MSAL has no type hints: its objects and the dicts it returns are Any here.
         self._cache: Any = msal.SerializableTokenCache()
-        if self._cache_file.exists():
-            self._cache.deserialize(self._cache_file.read_text())
+        with _TOKENS:
+            if self._cache_file.exists():
+                self._cache.deserialize(self._cache_file.read_text())
         self._app: Any = msal.PublicClientApplication(
             client_id, authority=AUTHORITY, token_cache=self._cache, http_client=http
         )
@@ -132,23 +151,34 @@ class Mailbox:
     def replies(self, since: datetime) -> Iterator[Reply]:
         """The other mails received since then, drafts and GitHub's notifications aside, oldest
         first, with their text."""
-        for message in self._messages(since, "id,receivedDateTime,from,subject,body", text=True):
-            sender = _sender(message)
-            if sender and sender not in SOURCES:
-                received = _utc(datetime.fromisoformat(message["receivedDateTime"]))
-                body: dict[str, Any] = message.get("body") or {}
-                subject, text = message.get("subject") or "", body.get("content") or ""
-                yield Reply(message["id"], sender, received, str(subject), str(text))
+        return _replies(self._messages(since, REPLY_FIELDS, text=True))
+
+    def search(self, terms: Iterable[str], since: datetime) -> Iterator[Reply]:
+        """The mails received since that day that match one of the terms, newest first: the
+        candidate's own, job alerts, GitHub's notifications and drafts aside, calendar invitations
+        with the others. A term is a phrase in double quotes, or one with from: or subject: before
+        it, as Graph's $search takes them: accents and case do not matter, apostrophes do."""
+        found = " OR ".join(terms).replace('"', r"\"")
+        found = f"({found})" if " OR " in found else found
+        # The date goes inside the quotes around the whole search: outside them, Graph refuses it.
+        search = f'"{found} AND received>={since:%Y-%m-%d}"'
+        query = {"$search": search, "$select": REPLY_FIELDS, "$top": "50"}
+        aside = {GITHUB} | {str(a.get("username")).lower() for a in self._app.get_accounts()}
+        found_mails = _replies(self._pages(query, text=True))
+        return (reply for reply in found_mails if reply.sender not in aside)
 
     def _messages(self, since: datetime, fields: str, text: bool) -> Iterator[dict[str, Any]]:
-        url: str | None = f"{GRAPH}/me/messages"
-        params: dict[str, str] | None = {
+        params = {
             "$select": fields,
             "$filter": f"receivedDateTime ge {since:%Y-%m-%dT%H:%M:%SZ}"
             f" and from/emailAddress/address ne '{GITHUB}'",
             "$orderby": "receivedDateTime asc",
             "$top": "50",
         }
+        return self._pages(params, text)
+
+    def _pages(self, params: dict[str, str] | None, text: bool) -> Iterator[dict[str, Any]]:
+        url: str | None = f"{GRAPH}/me/messages"
         while url:
             page = self._graph(url, params, text)
             yield from page["value"]
@@ -193,7 +223,10 @@ class Mailbox:
             "Authorization": f"Bearer {self._access_token()}",
             "Prefer": f'{prefer}, outlook.body-content-type="text"' if text else prefer,
         }
-        response = self._http.request(method, url, params=params, headers=headers, json=body)
+        self._go_on()
+        response = self._http.request(
+            method, url, params=params, headers=headers, json=body, timeout=self._timeout
+        )
         if response.status_code == 401:
             raise MailAuthError("Microsoft refused applAI's sign-in: run applai mail login.")
         response.raise_for_status()
@@ -211,10 +244,11 @@ class Mailbox:
         return str(result["access_token"])
 
     def _save_cache(self) -> None:
-        descriptor = os.open(self._cache_file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(descriptor, "w") as file:
-            os.fchmod(descriptor, 0o600)  # O_CREAT sets the mode of a new file only
-            file.write(self._cache.serialize())
+        with _TOKENS:
+            descriptor = os.open(self._cache_file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(descriptor, "w") as file:
+                os.fchmod(descriptor, 0o600)  # O_CREAT sets the mode of a new file only
+                file.write(self._cache.serialize())
 
 
 _GENDER_MARK = re.compile(r"(?: [hfmnxd]){2,}(?= )")  # " h f", " f h n" once folded
@@ -311,11 +345,33 @@ def title_words(title: str) -> str:
     return _GENDER_MARK.sub("", f" {fold(title)} ").strip()
 
 
-def _sender(message: dict[str, Any]) -> str:
-    """The address a Graph message came from, lowercase; empty for a draft, which has none."""
+def _replies(messages: Iterable[dict[str, Any]]) -> Iterator[Reply]:
+    """Those of the Graph messages that are neither a job alert nor a draft."""
+    for message in messages:
+        sender = _sender(message)
+        if sender and sender not in SOURCES:
+            received = _utc(datetime.fromisoformat(message["receivedDateTime"]))
+            body: dict[str, Any] = message.get("body") or {}
+            subject, text = message.get("subject") or "", body.get("content") or ""
+            name = _sender(message, "name")
+            yield Reply(message["id"], sender, received, str(subject), str(text), name)
+
+
+def _sender(message: dict[str, Any], what: str = "address") -> str:
+    """The address a Graph message came from, lowercase, or its sender's name as it is; empty for
+    a draft, which has none."""
     sender: dict[str, Any] = message.get("from") or {}
     address: dict[str, Any] = sender.get("emailAddress") or {}
-    return str(address.get("address") or "").lower()
+    found = str(address.get(what) or "")
+    return found.lower() if what == "address" else found
+
+
+def http_cause(error: httpx2.HTTPError) -> str:
+    """What to say of a failed request: its status or its type, never its message, which holds the
+    URL."""
+    if isinstance(error, httpx2.HTTPStatusError):
+        return f"HTTP {error.response.status_code}"
+    return type(error).__name__
 
 
 def _out_of_consent(link: str) -> str:

@@ -137,7 +137,7 @@ describe("a fast-apply application's card", () => {
     fireEvent.click(screen.getByRole("button", { name: fr["nav.applications"] }));
     const card = within(await screen.findByRole("listitem"));
 
-    expect(card.getByText(fr["applications.fast_apply.mark"])).toBeTruthy();
+    expect(card.queryByText(fr["applications.fast_apply.mark"]) === null).toBe(row.state === "sent"); // a line has no mark
     expect(card.queryByRole("button", { name: fr["applications.fast_apply.cancel"] })).toBeNull();
   });
 
@@ -206,16 +206,15 @@ describe("a sent fast-apply application", () => {
     localStorage.setItem("applai.toggle", "sent");
     render(<App />);
     fireEvent.click(screen.getByRole("button", { name: fr["nav.applications"] }));
-    const open = async (index: number) =>
-      fireEvent.click((await screen.findAllByRole("button", { name: fr["validation.open_sent"] }))[index] as HTMLElement);
+    const open = async (name: string) => fireEvent.click(await screen.findByRole("button", { name }));
 
-    await open(0);
+    await open("Chef de quai");
     const panel = within(await screen.findByRole("complementary"));
     expect(panel.getByRole("heading", { name: "Chef de quai" })).toBeTruthy();
     const note = (await panel.findByText(fr["validation.sent_by_fast_apply"])).closest("p");
     expect(note?.querySelector("svg[data-icon='lightning']")).toBeTruthy();
 
-    await open(1);
+    await open("Agent de transit");
     await screen.findByRole("heading", { name: "Agent de transit", level: 2 });
     expect(screen.queryByText(fr["validation.sent_by_fast_apply"])).toBeNull();
   });
@@ -230,7 +229,7 @@ describe("a sent fast-apply application", () => {
     localStorage.setItem("applai.toggle", "sent");
     render(<App />);
     fireEvent.click(screen.getByRole("button", { name: fr["nav.applications"] }));
-    fireEvent.click(await screen.findByRole("button", { name: fr["validation.open_sent"] }));
+    fireEvent.click(await screen.findByRole("button", { name: "Chef de quai" }));
 
     const panel = within(await screen.findByRole("complementary"));
     await panel.findByText(fr["message.send_not_read"]); // the review is read

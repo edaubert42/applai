@@ -22,6 +22,8 @@ interface Settings {
   formatTime: (iso: string) => string;
   /** A date (YYYY-MM-DD) in the candidate's language, like "1 mars 2027". */
   formatDate: (date: string) => string;
+  /** The day of a date and time, with no year, like "22 nov.". */
+  formatDay: (iso: string) => string;
   /** A relative age in the candidate's language, like "il y a 3 j". */
   formatAgo: (iso: string) => string;
 }
@@ -71,6 +73,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       year: "numeric",
       timeZone: "UTC",
     });
+  const formatDay = (iso: string) => new Date(iso).toLocaleDateString(language, { day: "numeric", month: "short" });
   const formatAgo = (iso: string): string => {
     const minutes = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 60_000));
     if (minutes < 1) return t("time.ago.now");
@@ -86,7 +89,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   };
   return (
     <SettingsContext.Provider
-      value={{ language, setLanguage, theme, setTheme, t, lookup, formatTime, formatDate, formatAgo }}
+      value={{ language, setLanguage, theme, setTheme, t, lookup, formatTime, formatDate, formatDay, formatAgo }}
     >
       {children}
     </SettingsContext.Provider>

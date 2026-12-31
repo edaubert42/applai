@@ -6,6 +6,7 @@ On copilot, code reads and fills the candidate's tab (ADR 0019). Many forms firs
 - **Else the candidate, in the same tab.** A read with a password field, or one after the Google click, is answered `sign_in`: the extension's window says « Connecte-toi dans cet onglet ». Either answer locks the tab. In a copilot tab code fills, lock.js lets through the submit of a form holding a password field and no file field; every other submit stays cancelled, and an agent's tab, or a copilot tab an agent works in, is unchanged.
 - **A page that also offers the application form without an account is not a sign-in page.** Its password field's form stands beside a control that asks for a file (« Choisir un fichier »): the form_reader reads the form, and Google is not clicked (#1452).
 - **The fill goes on by itself.** The loop reads again at each page load of the locked tab, and a page with a form is captured and filled as ADR 0019 says, with no click from the candidate in applAI.
+- Amended by [ADR 0028](0028-an-application-given-another-tab-is-filled-again-there.md): the Google click is once per tab given to the application.
 
 ## Considered options
 

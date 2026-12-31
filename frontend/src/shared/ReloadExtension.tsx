@@ -25,16 +25,29 @@ export function SignIn({ service }: { service: Service }) {
  * Settings. A click posts a reload to the page's own window (extension/wake.js relays it, the background reloads the
  * extension from its folder), then asks /api/services again 10 s later and hands the answer to onServices: still not
  * connected then, the row says the extension did not answer. It sends nothing and fills nothing (ADR 0003).
+ * onWaiting hears when that wait starts and ends, even once the button is gone from the page.
  */
-export default function ReloadExtension({ service, onServices }: { service: Service; onServices: (services: Services) => void }) {
+export default function ReloadExtension({
+  service,
+  onServices,
+  onWaiting,
+}: {
+  service: Service;
+  onServices: (services: Services) => void;
+  onWaiting?: (waiting: boolean) => void;
+}) {
   const { t } = useSettings();
   const [waiting, setWaiting] = useState(false);
   const [answer, setAnswer] = useState<"none" | "asked" | "failed">("none");
   if (service.id !== "extension" || service.hint !== "reload_extension") return null;
 
+  const wait = (next: boolean) => {
+    setWaiting(next);
+    onWaiting?.(next);
+  };
   const reload = () => {
     reloadExtension();
-    setWaiting(true);
+    wait(true);
     setAnswer("none");
     setTimeout(() => {
       api
@@ -46,7 +59,7 @@ export default function ReloadExtension({ service, onServices }: { service: Serv
           },
           () => setAnswer("failed"),
         )
-        .finally(() => setWaiting(false));
+        .finally(() => wait(false));
     }, ANSWER_MS);
   };
 

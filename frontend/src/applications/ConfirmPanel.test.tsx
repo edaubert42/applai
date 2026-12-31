@@ -78,7 +78,7 @@ describe("recording a send made outside applAI", () => {
 
     await choose("sent");
     const sentGroup = within(screen.getByRole("region", { name: fr["applications.toggle.sent"] }));
-    expect(sentGroup.getByText(fr["applications.state.sent"])).toBeTruthy();
+    expect(sentGroup.getByRole("heading", { name: "Agent de quai" })).toBeTruthy();
     expect(sentGroup.queryByRole("button", { name: fr["applications.sent_outside.open"] })).toBeNull();
     expect(posts(calls)).toEqual(["/api/applications/5/sent-outside"]);
     expect(calls.some((call) => call.path.startsWith("/api/browser/") && call.path !== "/api/browser/status")).toBe(false);
@@ -104,7 +104,7 @@ describe("recording a send made outside applAI", () => {
     fails = false;
     fireEvent.click(screen.getByRole("button", { name: fr["applications.sent_outside.confirm"] }));
     await choose("sent");
-    expect(screen.getByText(fr["applications.state.sent"])).toBeTruthy();
+    expect(screen.getByRole("region", { name: fr["applications.toggle.sent"] })).toBeTruthy();
     expect(posts(calls)).toEqual(["/api/applications/1/sent-outside", "/api/applications/1/sent-outside"]);
   });
 
@@ -121,7 +121,7 @@ describe("recording a send made outside applAI", () => {
     fireEvent.click(screen.getByRole("button", { name: fr["applications.sent_outside.confirm"] }));
 
     await choose("ended");
-    expect(screen.getByText(fr["applications.state.dropped"])).toBeTruthy();
+    expect(screen.getByRole("region", { name: fill(fr["applications.group.dropped"], { n: 1 }) })).toBeTruthy();
     expect(screen.queryByRole("alert")).toBeNull();
   });
 });
@@ -199,7 +199,7 @@ describe("rescuing a dropped application", () => {
     fireEvent.click(screen.getByRole("button", { name: fr["applications.rescue.confirm"] }));
 
     expect((await screen.findByRole("alert")).textContent).toBe(fr["applications.rescue.failed"]);
-    expect(screen.getByText(fr["applications.state.dropped"])).toBeTruthy();
+    expect(screen.getByRole("region", { name: fill(fr["applications.group.dropped"], { n: 1 }) })).toBeTruthy();
 
     fails = false;
     fireEvent.click(screen.getByRole("button", { name: fr["applications.rescue.confirm"] }));
@@ -232,7 +232,7 @@ describe("rescuing a dropped application", () => {
 
     const why = words[sent ? "applications.rescue.duplicate_sent" : "applications.rescue.duplicate_open"];
     expect((await screen.findByRole("alert")).textContent).toBe(fill(why, kept));
-    expect(rowOf(dropped.title).getByText(words["applications.state.dropped"])).toBeTruthy();
+    expect(screen.getByRole("region", { name: fill(words["applications.group.dropped"], { n: 1 }) })).toBeTruthy();
     expect(posts(calls)).toEqual(["/api/applications/21/rescue"]);
   });
 

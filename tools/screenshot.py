@@ -25,7 +25,7 @@ from typing import Any, cast
 
 import panel_screen
 from demo_gif import ROOT, running_demo, ui_labels
-from playwright.sync_api import Browser, Page, ViewportSize
+from playwright.sync_api import Browser, Locator, Page, ViewportSize
 from playwright.sync_api import Error as PlaywrightError
 from questions import BOT, comments
 
@@ -78,11 +78,16 @@ def _check_png(data: bytes) -> None:
         raise ScreenshotError("empty or invalid PNG")
 
 
+def _open_panel(rows: Locator) -> None:
+    """A sent application's title opens its panel."""
+    rows.get_by_role("heading").get_by_role("button").first.click()
+
+
 def _open_round_screen(page: Page, screen: str) -> None:
     """From the board, the panel of the application with an interview round, then the screen."""
     page.get_by_role("button", name=LABELS["in_process_toggle"]).click()
     row = page.get_by_role("listitem").filter(has_text=LABELS["round_position"])
-    row.get_by_role("button", name=LABELS["see_sent"]).first.click()
+    _open_panel(row)
     panel = page.get_by_role("tabpanel")
     if screen == "rounds":
         panel.get_by_role("heading", name=LABELS["prep_sheet_checks"]).wait_for()
@@ -120,7 +125,7 @@ def _open_screen(page: Page, base: str, screen: str) -> None:
         page.get_by_role("heading", name=LABELS["problems"]).wait_for()
     elif screen == "sent":
         page.get_by_role("button", name=LABELS["sent_toggle"]).click()
-        page.get_by_role("button", name=LABELS["see_sent"]).first.click()
+        _open_panel(page.get_by_role("listitem"))
         page.get_by_role("tablist", name=LABELS["sent_tabs"]).wait_for()
     elif screen in _ROUND_SCREENS:
         _open_round_screen(page, screen)

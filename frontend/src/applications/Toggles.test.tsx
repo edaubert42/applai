@@ -176,7 +176,7 @@ describe("the toggles of the Applications screen", () => {
       },
     });
     choose("sent");
-    fireEvent.click(screen.getByRole("button", { name: fr["validation.open_sent"] }));
+    fireEvent.click(screen.getByRole("button", { name: "Préparateur" }));
     const side = within(await screen.findByRole("complementary"));
 
     fireEvent.click(side.getByRole("button", { name: fr["applications.interview"] }));
