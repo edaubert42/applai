@@ -652,8 +652,9 @@ def test_a_short_letter_of_any_length_passes_in_a_box_too_small_for_a_full_one(
     application_id, _, letter_id = _drafted_with_letter(engine)
     with Session(engine) as session, session.begin():
         session.get_one(Application, application_id).form_fields = [
-            LETTER_FIELDS[0], {**LETTER_FIELDS[1], "max_chars": 2249},
-        ]  # fmt: skip
+            LETTER_FIELDS[0],
+            {**LETTER_FIELDS[1], "max_chars": 2249},
+        ]
 
     with client_with(data_dir, FakeBackend([_letter_result(small), _supported(1)])) as client:
         res = client.post(f"/api/applications/{application_id}/draft/{letter_id}/short")
