@@ -17,12 +17,11 @@ from sqlalchemy.orm import Session
 from applai.models import LOCAL_USER_ID, Application, Offer
 from applai.notion import client
 from applai.notion.client import NotionError
+from applai.notion.config import CONFIG_FILE, load_config
 from applai.orchestrator import SENT_STATES
 from applai.watch.notion import (
-    CONFIG_FILE,
     LOGOS_NOT_WRITTEN,
     TOKEN_VARIABLE,
-    load_config,
     logo_file,
     rows_of,
 )

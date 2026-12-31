@@ -4,6 +4,7 @@ import json
 import os
 from collections import defaultdict
 from collections.abc import Callable, Collection, Mapping
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal, cast
@@ -139,15 +140,39 @@ def services_status(
     )
 
 
+@dataclass(frozen=True, slots=True)
+class _OfferInfo:
+    id: int
+    url: str
+    source: str | None
+    state: str
+    board: str | None
+    detail_error: str | None
+    detail_failed_at: datetime | None
+    page_failed_at: datetime | None
+    closed_checked_at: datetime | None
+    by_extension: bool
+
+
+@dataclass(frozen=True, slots=True)
+class _RunInfo:
+    id: int
+    agent: str
+    model: str
+    started_at: datetime
+    cost_usd: float | None
+    outcome: str
+
+
 def _site_health(
-    offers: list[Offer],
+    offers: list[_OfferInfo],
     reads: dict[int, datetime],
     *,
     ext: bool,
     conn: bool = True,
     out: Collection[str] = (),  # signed-out sites: reads count, failures are their rows'
 ) -> tuple[State, datetime | None, datetime | None, str | None]:
-    def fail_of(o: Offer) -> datetime | None:
+    def fail_of(o: _OfferInfo) -> datetime | None:
         dates = (o.page_failed_at if ext else None, o.detail_failed_at)
         return max(filter(None, dates), default=None)
 
@@ -175,11 +200,20 @@ def _sites(
     ext_version: str | None = None,
     copy_error: str | None = None,
 ) -> list[dict[str, Any]]:
-    offers = list(
-        s.scalars(
-            select(Offer).where(Offer.user_id == uid, Offer.origin != OfferOrigin.OLD_WORKFLOW)
-        )
+    raw_offers = s.execute(
+        select(
+            Offer.id,
+            Offer.url,
+            Offer.source,
+            Offer.state,
+            Offer.board,
+            Offer.detail_error,
+            Offer.detail_failed_at,
+            Offer.page_failed_at,
+            Offer.closed_checked_at,
+        ).where(Offer.user_id == uid, Offer.origin != OfferOrigin.OLD_WORKFLOW)
     )
+    offers = [_OfferInfo(*row, by_extension=read_by_extension(row[1])) for row in raw_offers]
     sc = StateChange
     q_r = select(sc.offer_id, func.max(sc.changed_at)).where(
         sc.user_id == uid, sc.from_state == OfferState.NEW, sc.to_state == OfferState.DESCRIBED
@@ -189,7 +223,7 @@ def _sites(
     conn = ext_id is not None and connected(asked, local_now)
     out = [site for site, known in sessions.items() if not known.signed_in]
     est, eread, efail, emsg = _site_health(
-        [o for o in offers if read_by_extension(o.url)],
+        [o for o in offers if o.by_extension],
         reads,
         ext=True,
         conn=conn and not ext_err,
@@ -214,7 +248,7 @@ def _sites(
     rows = [
         _row("extension", est, eread, ext_err or copy_error or emsg, efail, ehint, connected=conn)
     ]
-    by_src: dict[str, list[Offer]] = defaultdict(list)
+    by_src: dict[str, list[_OfferInfo]] = defaultdict(list)
     for o in offers:
         if o.source:
             by_src[o.source].append(o)
@@ -224,14 +258,14 @@ def _sites(
     for src in dict.fromkeys([*known, *sorted(by_src), *out]):  # Glassdoor's only signed out
         items = by_src.get(src, [])
         read_there = src in ("alert_jobteaser", "glassdoor")
-        is_ext = any(read_by_extension(o.url) for o in items) if items else read_there
+        is_ext = any(o.by_extension for o in items) if items else read_there
         is_li = any(on_linkedin(o.url) for o in items) if items else src == "alert_linkedin"
         how = "linkedin_reader" if is_li else "extension" if is_ext else "alert_email"
         s_conn = li_set if is_li else None
         st, read_at, fail_at, msg = _site_health(items, reads, ext=is_ext, conn=s_conn is not False)
         hint: str | None = _site_hint(st, is_ext, is_li, s_conn)
         if hint and api_failed(msg):  # retriage asks again, but not for what the extension reads
-            again = any(api_failed(o.detail_error) and not read_by_extension(o.url) for o in items)
+            again = any(api_failed(o.detail_error) and not o.by_extension for o in items)
             hint = "ats_api" if again else "ats_api_extension"
         counts = {str(x): sum(1 for o in items if o.state == x) for x in _SITE_STATES}
         boards = sorted({o.board for o in items if o.board}) if src == "alert_google" else []
@@ -293,7 +327,7 @@ _CHROME_AGENTS = (FORM_READER, FORM_FILLER)
 _PAGE_OUTCOMES = (*KEPT, "no_form", MOVED_ON, TAB_UNUSABLE)
 
 
-def _worked(run: AgentRun) -> bool:
+def _worked(run: _RunInfo) -> bool:
     """The agent answered: a page's stop, or a run code refused a part of and kept the rest."""
     return run.outcome in _PAGE_OUTCOMES or run.outcome.startswith(f"{REFUSED}:")
 
@@ -302,17 +336,25 @@ def _worked(run: AgentRun) -> bool:
 _CLAUDE_WIDE = (FailureKind.RATE_LIMIT, FailureKind.OVERLOADED)
 
 
-def _over(run: AgentRun, any_ok: _Dt) -> bool:
+def _over(run: _RunInfo, any_ok: _Dt) -> bool:
     return run.outcome in _CLAUDE_WIDE and any_ok is not None and any_ok > run.started_at
 
 
 def _agents(s: Session, uid: int, now: datetime) -> list[dict[str, Any]]:
     # None says anything of Claude's health: the run has not ended, applAI stopped, or the
     # candidate took the application over.
-    q = select(AgentRun).where(AgentRun.user_id == uid, AgentRun.outcome.not_in(_NOT_ENDED))
-    by_agent: dict[str, list[AgentRun]] = defaultdict(list)
-    for r in s.scalars(q.order_by(AgentRun.started_at.desc(), AgentRun.id.desc())):
-        by_agent[r.agent].append(r)
+    q = select(
+        AgentRun.id,
+        AgentRun.agent,
+        AgentRun.model,
+        AgentRun.started_at,
+        AgentRun.cost_usd,
+        AgentRun.outcome,
+    ).where(AgentRun.user_id == uid, AgentRun.outcome.not_in(_NOT_ENDED))
+    by_agent: dict[str, list[_RunInfo]] = defaultdict(list)
+    for row in s.execute(q.order_by(AgentRun.started_at.desc(), AgentRun.id.desc())):
+        run = _RunInfo(*row)
+        by_agent[run.agent].append(run)
     day = now.replace(hour=0, minute=0, second=0, microsecond=0)
     any_ok = max(
         (r.started_at for runs in by_agent.values() for r in runs if r.outcome == OK), default=None
@@ -335,7 +377,7 @@ def _agents(s: Session, uid: int, now: datetime) -> list[dict[str, Any]]:
     return [*rows, *_claude_in_chrome(by_agent)]
 
 
-def _claude_in_chrome(by_agent: dict[str, list[AgentRun]]) -> list[dict[str, Any]]:
+def _claude_in_chrome(by_agent: dict[str, list[_RunInfo]]) -> list[dict[str, Any]]:
     """Its row once an agent ran in Chrome: broken from a run that reached no browser until the
     next run in Chrome that succeeds."""
     runs = sorted(
@@ -358,11 +400,15 @@ def _mailbox(
 ) -> dict[str, Any]:
     client_id = watch.ms_client_id if watch is not None else os.environ.get(MAIL_VAR)
     signed_in = bool(client_id) and _has_mail_account(data_dir)
-    q = select(MailRead).where(MailRead.user_id == uid)
-    mails = list(s.scalars(q.order_by(MailRead.read_at.desc(), MailRead.id.desc())))
-    last_read = mails[0].read_at if mails else None
-    last_ok = next((m.read_at for m in mails if m.error is None), None)
-    m_fail = next(((m.read_at, m.error) for m in mails if m.error), None)
+    mine = MailRead.user_id == uid
+    last_read = s.scalar(select(func.max(MailRead.read_at)).where(mine))
+    last_ok = s.scalar(select(func.max(MailRead.read_at)).where(mine, MailRead.error.is_(None)))
+    m_fail = s.execute(
+        select(MailRead.read_at, MailRead.error)
+        .where(mine, MailRead.error.is_not(None), MailRead.error != "")
+        .order_by(MailRead.read_at.desc(), MailRead.id.desc())
+        .limit(1)
+    ).first()
     done = [sc for sc in scans if sc.finished_at]
     s_fail = next(
         ((sc.finished_at, "; ".join(e)) for sc in done if sc.finished_at and (e := _mail_errs(sc))),

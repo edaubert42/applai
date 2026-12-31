@@ -15,6 +15,7 @@ Dropped applications do not count. An invalid file is a QuotaError naming it, ne
 import os
 from collections.abc import Collection
 from datetime import date, datetime, timedelta
+from functools import lru_cache
 from pathlib import Path
 from typing import Annotated
 
@@ -61,6 +62,25 @@ class QuotaFull(Exception):
         super().__init__(f"{LIMITS_FILE}: {quota.company}: {quota.used}/{quota.max} used")
 
 
+@lru_cache(maxsize=8)
+def _parse_limits(raw: bytes) -> tuple[Limit, ...]:
+    try:
+        content = yaml.safe_load(raw)
+    except yaml.YAMLError:
+        raise QuotaError(f"{LIMITS_FILE}: not valid YAML") from None
+    if content is None:
+        return ()
+    try:
+        return tuple(TypeAdapter(list[Limit]).validate_python(content))
+    except ValidationError as error:
+        problems = [
+            f"{'.'.join(str(part) for part in detail['loc']) or 'the file'}: {detail['msg']}"
+            for detail in error.errors()
+        ]
+    # Outside the except clause, so the ValidationError, which quotes values, is not chained.
+    raise QuotaError("\n  ".join([f"{LIMITS_FILE}: refused", *problems]))
+
+
 def load_limits(data_dir: Path | str | None = None) -> list[Limit]:
     """The limits of company_limits.yaml in data_dir (by default APPLAI_DATA_DIR's), if any."""
     if data_dir is None:
@@ -69,24 +89,12 @@ def load_limits(data_dir: Path | str | None = None) -> list[Limit]:
             raise QuotaError(f"{DATA_DIR_VARIABLE} is not set")
     path = Path(data_dir) / LIMITS_FILE
     try:
-        content = yaml.safe_load(path.read_bytes())
+        raw = path.read_bytes()
     except FileNotFoundError:
         return []
     except OSError as error:
         raise QuotaError(f"{LIMITS_FILE}: cannot be read ({error.strerror})") from None
-    except yaml.YAMLError:
-        raise QuotaError(f"{LIMITS_FILE}: not valid YAML") from None
-    if content is None:
-        return []
-    try:
-        return TypeAdapter(list[Limit]).validate_python(content)
-    except ValidationError as error:
-        problems = [
-            f"{'.'.join(str(part) for part in detail['loc']) or 'the file'}: {detail['msg']}"
-            for detail in error.errors()
-        ]
-    # Outside the except clause, so the ValidationError, which quotes values, is not chained.
-    raise QuotaError("\n  ".join([f"{LIMITS_FILE}: refused", *problems]))
+    return list(_parse_limits(raw))
 
 
 def quotas(
@@ -106,17 +114,25 @@ def quotas(
     if not limits:
         return found
     dates = _application_dates(session, user_id, applied_statuses)
-    for company in companies:
-        names = company_names(company)
-        limit = next((lim for lim in limits if names & company_names(lim.company)), None)
-        if limit is None:
+    limits_list = list(limits)
+    by_name: dict[str, list[int]] = {}  # every limit of a name, in the file's order
+    for idx, lim in enumerate(limits_list):
+        for name in company_names(lim.company):
+            by_name.setdefault(name, []).append(idx)
+    counted_by_limit: list[list[datetime]] = [[] for _ in limits_list]
+    for offer_company, when in dates:
+        matched = {idx for name in company_names(offer_company) for idx in by_name.get(name, ())}
+        for idx in matched:
+            if when > now - timedelta(days=limits_list[idx].days):
+                counted_by_limit[idx].append(when)
+    for bucket in counted_by_limit:
+        bucket.sort()
+    for company in dict.fromkeys(companies):
+        named = [by_name[name][0] for name in company_names(company) if name in by_name]
+        if not named:
             continue
-        since = now - timedelta(days=limit.days)
-        counted = sorted(
-            when
-            for offer_company, when in dates
-            if when > since and company_names(offer_company) & company_names(limit.company)
-        )
+        idx = min(named)  # the first limit of the file
+        limit, counted = limits_list[idx], counted_by_limit[idx]
         full = len(counted) >= limit.max
         found[company] = Quota(
             company=limit.company,

@@ -21,7 +21,7 @@ from applai.app import create_app
 from applai.database import open_database
 from applai.models import AgentRun, CompanyRating, Offer, Scan, Triage
 from applai.offers.triage import TRIAGE_MODEL
-from applai.watch.glassdoor import read_search
+from applai.watch.glassdoor import ratings, read_search
 from applai.watch.scan import Watch
 
 HELD = "https://jobs.example.org/acme-robotics/held"  # a page the scan waits on, while it runs
@@ -526,3 +526,22 @@ def test_a_by_hand_offer_whose_company_has_a_logo_asks_for_nothing(
     _by_hand(running, "Acme Robotics")
 
     assert _companies(running) == ["Held Company"]
+
+
+def test_a_company_with_two_names_shows_the_first_rating_kept_for_either(data_dir: Path):
+    # Several pairs: which name of a set comes first changes from one process to the next.
+    now = datetime(2026, 11, 20, 9, 0)
+    pairs = [(f"norvane {n}", f"brightlake {n}") for n in "abcdefgh"]
+    engine = open_database(data_dir)
+    with Session(engine) as session, session.begin():
+        for first, second in pairs:
+            for name, rating in ((first, 3.9), (second, 2.0)):
+                page = PROFILE.format(name, 1)
+                session.add(CompanyRating(user_id=1, company=name, names=[name], rating=rating,
+                                          url=page, read_at=now, due_at=now))  # fmt: skip
+                session.flush()
+        companies = [f"{second} ({first})" for first, second in pairs]
+        found = ratings(session, 1, companies)
+    engine.dispose()
+
+    assert [found[company].rating for company in companies] == [3.9] * len(pairs)

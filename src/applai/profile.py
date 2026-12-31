@@ -10,6 +10,7 @@ which may be the real candidate's data (ADR 0001).
 import os
 from collections.abc import Iterable, Iterator, Mapping
 from enum import StrEnum
+from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Any, Literal, Self, cast
 
@@ -255,29 +256,40 @@ class Profile(_Section):
         return self
 
 
-def load_profile(data_dir: Path | str | None = None) -> Profile:
-    """Read the profile in data_dir, by default the directory APPLAI_DATA_DIR names."""
-    if data_dir is None:
-        data_dir = os.environ.get(DATA_DIR_VARIABLE) or _no_data_dir()
-    path = Path(data_dir) / PROFILE_FILE
-    content = _read_yaml(path)
+@lru_cache(maxsize=8)
+def _parse_profile(path: Path, raw: bytes) -> Profile:
+    content = _load_yaml_bytes(path, raw)
     try:
         profile = Profile.model_validate(content)
     except ValidationError as error:
         problems = [_describe(detail, content) for detail in error.errors()]
     else:
-        problems = [
-            f"{key}: not a file inside the data directory"
-            for key, path in _cv_paths(profile)
-            if _inside(data_dir, path) is None
-        ]
-        if "base_letters" in profile.model_fields_set:
-            problems.append(f"base_letters: read from {BASE_LETTER_FILE}, not from the profile")
-        if not problems:
-            return profile.model_copy(update={"base_letters": _base_letters(data_dir)})
+        return profile
     # Raised outside the except clause, so the ValidationError, whose text holds the
     # refused values, is not even chained to the ProfileError.
     raise _refused(path, problems)
+
+
+def load_profile(data_dir: Path | str | None = None) -> Profile:
+    """Read the profile in data_dir, by default the directory APPLAI_DATA_DIR names."""
+    if data_dir is None:
+        data_dir = os.environ.get(DATA_DIR_VARIABLE) or _no_data_dir()
+    path = Path(data_dir) / PROFILE_FILE
+    try:
+        raw = path.read_bytes()
+    except OSError as error:
+        raise _refused(path, [f"cannot be read ({error.strerror})"]) from None
+    profile = _parse_profile(path, raw)
+    problems = [
+        f"{key}: not a file inside the data directory"
+        for key, cv_path in _cv_paths(profile)
+        if _inside(data_dir, cv_path) is None
+    ]
+    if "base_letters" in profile.model_fields_set:
+        problems.append(f"base_letters: read from {BASE_LETTER_FILE}, not from the profile")
+    if problems:
+        raise _refused(path, problems)
+    return profile.model_copy(update={"base_letters": _base_letters(data_dir)})
 
 
 def _cv_paths(profile: Profile) -> list[tuple[str, str]]:
@@ -406,20 +418,23 @@ _Loader.add_constructor(
 )
 
 
+def _load_yaml_bytes(path: Path, raw: bytes, what: str = "profile") -> object:
+    try:
+        return yaml.load(raw, Loader=_Loader)
+    except _RepeatedKeyError as error:
+        problem = f"line {error.line}: repeats a key of the same mapping"
+    except yaml.MarkedYAMLError as error:
+        mark = error.problem_mark or error.context_mark
+        problem = f"line {mark.line + 1}: not valid YAML" if mark else "not valid YAML"
+    except yaml.YAMLError:
+        problem = "not valid YAML"
+    raise _refused(path, [problem], what)
+
+
 def _read_yaml(path: Path, what: str = "profile") -> object:
     # PyYAML's own messages can quote the file (a tag, a line), so only the position is kept.
     try:
-        stream = path.open("rb")
+        raw = path.read_bytes()
     except OSError as error:
         raise _refused(path, [f"cannot be read ({error.strerror})"], what) from None
-    with stream:
-        try:
-            return yaml.load(stream, Loader=_Loader)
-        except _RepeatedKeyError as error:
-            problem = f"line {error.line}: repeats a key of the same mapping"
-        except yaml.MarkedYAMLError as error:
-            mark = error.problem_mark or error.context_mark
-            problem = f"line {mark.line + 1}: not valid YAML" if mark else "not valid YAML"
-        except yaml.YAMLError:
-            problem = "not valid YAML"
-    raise _refused(path, [problem], what)
+    return _load_yaml_bytes(path, raw, what)

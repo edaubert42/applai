@@ -2,7 +2,7 @@
 
 from datetime import datetime
 
-from sqlalchemy import JSON, ForeignKey, UniqueConstraint
+from sqlalchemy import JSON, ForeignKey, Index, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from applai.models.base import Base, utc_now
@@ -19,7 +19,11 @@ class MailRead(Base):
     """
 
     __tablename__ = "mails_read"
-    __table_args__ = (UniqueConstraint("user_id", "message_id"),)
+    __table_args__ = (
+        UniqueConstraint("user_id", "message_id"),
+        Index("ix_mails_read_user_kind_sender", "user_id", "kind", "sender"),
+        Index("ix_mails_read_user_read_at", "user_id", "read_at"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int]
@@ -38,7 +42,10 @@ class CompanyReply(Base):
     still showing one taken away never marks a later one."""
 
     __tablename__ = "company_replies"
-    __table_args__ = ({"sqlite_autoincrement": True},)
+    __table_args__ = (
+        Index("ix_company_replies_user_cleared", "user_id", "cleared_at"),
+        {"sqlite_autoincrement": True},
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int]
@@ -170,6 +177,7 @@ class Scan(Base):
     """
 
     __tablename__ = "scans"
+    __table_args__ = (Index("ix_scans_user_started", "user_id", "started_at"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int]

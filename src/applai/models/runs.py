@@ -2,7 +2,7 @@
 
 from datetime import datetime
 
-from sqlalchemy import ForeignKey
+from sqlalchemy import ForeignKey, Index
 from sqlalchemy.orm import Mapped, mapped_column
 
 from applai.models.base import Base, utc_now
@@ -12,6 +12,10 @@ class StateChange(Base):
     """One move of an offer, or of its application, from one state to another."""
 
     __tablename__ = "state_changes"
+    __table_args__ = (
+        Index("ix_state_changes_application_id", "application_id"),
+        Index("ix_state_changes_user_states", "user_id", "from_state", "to_state"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int]
@@ -31,6 +35,7 @@ class AgentRun(Base):
     """
 
     __tablename__ = "agent_runs"
+    __table_args__ = (Index("ix_agent_runs_user_agent_started", "user_id", "agent", "started_at"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int]

@@ -43,6 +43,13 @@ describe("a company's logo", () => {
 
     expect(await cssFor(classes)).toMatch(/background-color:\s*#fff\b/);
   });
+
+  it("loads once it comes near the screen, off the page's own thread", () => {
+    const { container } = render(<Logo card={{ company: "Acme Robotics", logo: "acme-robotics.png" }} className="" />);
+    const image = container.querySelector("img");
+
+    expect([image?.getAttribute("loading"), image?.getAttribute("decoding")]).toEqual(["lazy", "async"]);
+  });
 });
 
 describe("the blue pills", () => {

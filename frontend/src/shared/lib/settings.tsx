@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import en from "../../locales/en.json";
 import fr from "../../locales/fr.json";
 import { applyTheme, type ThemeName } from "./theme";
@@ -64,16 +64,17 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     messages[language][key].replace(/\{(\w+)\}/g, (_, name: string) => String(values[name] ?? ""));
   const lookup: Settings["lookup"] = (key) =>
     Object.hasOwn(messages[language], key) ? messages[language][key as MessageKey] : undefined;
-  const formatTime = (iso: string) =>
-    new Date(iso).toLocaleString(language, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
-  const formatDate = (date: string) =>
-    new Date(`${date}T00:00:00Z`).toLocaleDateString(language, {
-      day: "numeric",
-      month: "long",
-      year: "numeric",
-      timeZone: "UTC",
-    });
-  const formatDay = (iso: string) => new Date(iso).toLocaleDateString(language, { day: "numeric", month: "short" });
+  const formats = useMemo(
+    () => ({
+      time: new Intl.DateTimeFormat(language, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }),
+      date: new Intl.DateTimeFormat(language, { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }),
+      day: new Intl.DateTimeFormat(language, { day: "numeric", month: "short" }),
+    }),
+    [language],
+  );
+  const formatTime = (iso: string) => formats.time.format(new Date(iso));
+  const formatDate = (date: string) => formats.date.format(new Date(`${date}T00:00:00Z`));
+  const formatDay = (iso: string) => formats.day.format(new Date(iso));
   const formatAgo = (iso: string): string => {
     const minutes = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 60_000));
     if (minutes < 1) return t("time.ago.now");

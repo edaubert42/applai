@@ -14,7 +14,7 @@ from applai.agents import AgentError, AgentResult, AgentRunner, FailureKind, Fak
 from applai.app import create_app
 from applai.backends.claude_cli import ClaudeCLI
 from applai.models import AgentRun, Offer, StateChange, Triage
-from applai.offers.contract import offer_contract_type
+from applai.models.contract import offer_contract_type
 from applai.offers.review import View, cards
 from applai.offers.screening import contracts
 from applai.offers.triage import (
