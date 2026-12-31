@@ -109,6 +109,33 @@ def test_two_passages_of_a_letter_are_both_replaced_the_rest_byte_for_byte_judge
     ]
 
 
+@pytest.mark.parametrize("over", [0, 1])
+def test_passages_in_a_box_with_a_limit_are_given_the_room_the_rest_of_the_text_leaves(
+    tmp_path: Path, engine: Engine, over: int
+):
+    limit, body = 2000, "\n\n".join([" ".join(paragraph(1)), SECOND, THIRD])
+    before = f"Madame, Monsieur,\n\n{body}\n\nCordialement,\nJeanne Dupont"
+    each = (limit - len(before)) // 2  # of what is free, for each of the two passages
+    rooms, long = [len(SECOND) + each, len(THIRD) + each], "livraisons " * limit
+    new = [long[: rooms[0] - 1] + ".", long[: rooms[1] - 1 + 2 * over] + "."]  # as told, or over
+    backend = Chrome(*lettered(), redrafted(7, new[0])[0], *redrafted(7, new[1]))
+    with code_fill_client(tmp_path, backend) as client:
+        aid = planned_application(client, engine, [*PLANNED, {**LETTER, "max_chars": limit}])
+        assert stored_answer(engine, aid, 7).text == before
+        rewrite = _rewrite(client, engine, aid, TICKED)
+
+    asked = [json.loads(backend.specs[n].input)["questions"][0]["max_chars"] for n in (2, 3)]
+    assert asked == rooms
+    text = stored_answer(engine, aid, 7).text
+    if over:  # refused whole, the text as it was
+        assert (rewrite.status_code, text) == (502, before)
+        assert f"more than {limit}" in (get_application(engine, aid).draft_error or "")
+    else:
+        assert rewrite.status_code == 200, rewrite.text
+        assert text == before.replace(SECOND, new[0]).replace(THIRD, new[1])
+        assert limit - 1 <= len(text) <= limit
+
+
 def test_on_copilot_past_drafted_the_fill_takes_the_final_text_and_its_report_goes_once(
     tmp_path: Path, engine: Engine
 ):

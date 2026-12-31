@@ -35,7 +35,7 @@ def place(session: Session, application: Application, page: range | None) -> Non
     questions, slot = drafted_fields(fields, page, placed)
     free = [i for i in (*questions, slot) if i is not None and i not in taken]
     letter = _letter(session, application, texts)
-    if letter is not None and slot is not None and slot in free and _fits(letter, fields[slot]):
+    if letter is not None and slot is not None and slot in free and fits(letter, fields[slot]):
         letter = letter if letter.field_index == NO_FIELD else _again(letter)
         letter.field_index, letter.label = slot, fields[slot]["label"]
         session.add(letter)
@@ -47,7 +47,7 @@ def place(session: Session, application: Application, page: range | None) -> Non
     for answer in kept:
         words = _words(answer.label)
         at = boxes.get(words)
-        if at is not None and same[words] == alike[words] == 1 and _fits(answer, fields[at]):
+        if at is not None and same[words] == alike[words] == 1 and fits(answer, fields[at]):
             answer.field_index, answer.label = at, fields[at]["label"]
 
 
@@ -108,6 +108,7 @@ def _usable(text: DraftAnswer) -> bool:
     return bool(text.edited_text or text.text) and text.status != AnswerStatus.REJECTED
 
 
-def _fits(text: DraftAnswer, field: dict[str, Any]) -> bool:
+def fits(text: DraftAnswer, field: dict[str, Any]) -> bool:
+    """Whether the text, as the candidate last read it, is within its field's max_chars."""
     limit = field.get("max_chars")
     return not limit or len(text.edited_text or text.text) <= limit

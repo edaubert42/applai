@@ -11,7 +11,7 @@ from applai.models import NO_FIELD, Application, Label, forget_fill
 from applai.text import fold
 from applai.texts.draft.answer import COVER_LETTER
 from applai.texts.draft.fields import drafted_fields
-from applai.texts.draft.kept_texts import first_read, in_fields
+from applai.texts.draft.kept_texts import first_read, fits, in_fields
 
 
 def _places(fields: list[dict[str, Any]]) -> dict[tuple[str, str, int], int]:
@@ -27,8 +27,8 @@ def _places(fields: list[dict[str, Any]]) -> dict[tuple[str, str, int], int]:
 def carry_over(session: Session, application: Application, fields: list[dict[str, Any]]) -> None:
     """Before fields replace the application's form: move each answer, its text and decision
     kept, to the field of the same label and type, the letter to the form's letter slot; remove
-    those whose field is gone, their labels kept, but one written by hand stays, in no field;
-    forget what follows the answers gate."""
+    those whose field is gone, their labels kept, but one written by hand stays, in no field, as
+    does one its field is now too short for; forget what follows the answers gate."""
     by_hand = first_read(session, application) if application.by_hand_until else None
     places, letter = _places(fields), drafted_fields(fields)[1]
     now_at = {old: places.get(key) for key, old in _places(application.form_fields or []).items()}
@@ -36,11 +36,13 @@ def carry_over(session: Session, application: Application, fields: list[dict[str
     for answer in session.scalars(in_fields(application.id)).all():
         is_letter = answer.kind == COVER_LETTER
         at = letter if is_letter else now_at.get(answer.field_index)
-        if at is not None and (is_letter or at != letter):  # the slot is the letter's alone
+        kept = by_hand is not None and answer.created_at < by_hand
+        free = at is not None and (is_letter or at != letter)  # the slot is the letter's alone
+        if at is not None and free and not (kept and not fits(answer, fields[at])):
             answer.field_index, answer.label = at, fields[at]["label"]
             continue
         variants.pop(str(answer.id), None)  # SQLite may give its id to a new answer
-        if by_hand is not None and answer.created_at < by_hand:
+        if kept:
             answer.field_index = NO_FIELD
         else:
             named = update(Label).where(Label.answer_id == answer.id)

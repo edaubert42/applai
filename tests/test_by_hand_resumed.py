@@ -4,8 +4,8 @@ for word. The real app, SQLite, migrations and PDFs; the network and the models 
 
 Paths of by_hand_at and of the kept texts: the ask alone, the tab posted (a new one, the one copilot
 had), a second post, a text written or drafted again meanwhile, the form read by code or by the
-form_reader, on a later page, never found, another application's then rescued, a Drafting that
-fails, the answers reopened, the send, the tab closed, added again by its URL."""
+form_reader, on a later page, never found, another application's then rescued and read again, a
+Drafting that fails, the answers reopened, the send, the tab closed, added again by its URL."""
 
 import io
 import json
@@ -576,6 +576,19 @@ def test_a_drafting_that_fails_keeps_the_letter_in_its_slot_and_a_retry_writes_t
     assert _places(engine, aid) == [(6, "cover_letter", "accepted"), (5, "question", "accepted")]
 
 
+def _other(engine: Engine) -> int:
+    """Another application, to the same form."""
+    with Session(engine) as session, session.begin():
+        offer = Offer(user_id=1, url=URL, title="Data engineer", company="Northwind")
+        offer.state = "accepted"
+        session.add(offer)
+        session.flush()
+        other = Application(user_id=1, offer_id=offer.id, state="drafted")
+        session.add(other)
+        session.flush()
+        return other.id
+
+
 def test_a_form_that_is_another_applications_drops_it_with_its_letter_and_a_rescue_places_it(
     tmp_path: Path, engine: Engine
 ):
@@ -585,15 +598,7 @@ def test_a_form_that_is_another_applications_drops_it_with_its_letter_and_a_resc
     with _client(tmp_path, backend) as client:
         aid = _by_hand(client, f"{SITE}/annonces/7731")
         _written(client, aid, None)
-        with Session(engine) as session, session.begin():
-            offer = Offer(user_id=1, url=URL, title="Data engineer", company="Northwind")
-            offer.state = "accepted"
-            session.add(offer)
-            session.flush()
-            other = Application(user_id=1, offer_id=offer.id, state="drafted")
-            session.add(other)
-            session.flush()
-            kept = other.id
+        kept = _other(engine)
         _resume(client, aid)
         assert post_form(client, aid).json()["answer"] == "done"
         dropped, texts = get_application(engine, aid), _places(engine, aid)
@@ -610,6 +615,34 @@ def test_a_form_that_is_another_applications_drops_it_with_its_letter_and_a_resc
     assert get_application(engine, aid).by_hand_at is None
     assert reread.status_code == 202  # a form with no slot for it now: it stays stored
     assert [(t.field_index, t.text) for t in _texts(engine, aid)] == [(NO_FIELD, letter)]
+
+
+@pytest.mark.parametrize("room", [0, -1])  # as long as the letter, or one character short
+def test_a_form_read_again_with_a_box_shorter_than_the_letter_keeps_it_stored_and_drafts_one(
+    tmp_path: Path, engine: Engine, room: int
+):
+    slot = {**NAME, "label": "Lettre de motivation", "type": "textarea"}
+    limited = {**slot, "max_chars": len(EDITED) + room}
+    drafted = [_short_letter(1, F1), judge_result(True)] if room else []
+    reads = [form_read(*FORM_READER_FORM, box) for box in (slot, limited)]
+    with _client(tmp_path, Chrome(*WRITTEN, *reads, *drafted)) as client:
+        aid = _by_hand(client, f"{SITE}/annonces/7731")
+        _written(client, aid, None)
+        assert _edit(client, aid, _texts(engine, aid)[0], EDITED) == 200
+        kept = _other(engine)
+        _resume(client, aid)
+        assert post_form(client, aid).json()["answer"] == "done"
+        drop = {"reasons": ["salary"]}
+        assert client.post(f"/api/applications/{kept}/drop", json=drop, headers=HERE).is_success
+        assert client.post(f"/api/applications/{aid}/rescue", headers=HERE).status_code == 204
+        assert [text.field_index for text in _texts(engine, aid)] == [2]
+        reread = client.post(f"/api/applications/{aid}/read-again", headers=HERE)
+        shown = _shown(client, aid)
+
+    assert (reread.status_code, shown) == (202, [(2, "cover_letter")])
+    letter, *others = _texts(engine, aid)
+    assert (letter.field_index, letter.edited_text) == (NO_FIELD if room else 2, EDITED)
+    assert [(text.field_index, text.text) for text in others] == ([(2, F1)] if room else [])
 
 
 @pytest.mark.parametrize("texts", [0, 1])
