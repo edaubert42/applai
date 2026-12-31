@@ -2,14 +2,14 @@ import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 
 import { api, type Reply } from "../api";
 import ClearButton from "./ClearButton";
 import { ReplyCard, useReplies } from "./replies";
-import ReloadExtension from "../shared/ReloadExtension";
+import ReloadExtension, { SignIn } from "../shared/ReloadExtension";
 import { ServiceLogo } from "../shared/ServiceLogo";
+import { useAskedAgain } from "../shared/lib/asked-again";
 import { serverMessages } from "../shared/lib/server-message";
 import { STATE_DOT, serviceHint, serviceName } from "../shared/lib/service-state";
 import { useSettings, useStored } from "../shared/lib/settings";
 import { isMarked, itemsOf, marked, noticesOf, synced, type Item, type Marks, type Notice, type Told } from "./notices";
 
-const NOTICES_MS = 60_000;
 const PASSING_MS = 6_000;
 const STORE = "applai.notices";
 const link = "cursor-pointer text-sm font-semibold text-link focus-visible:outline-2 focus-visible:outline-link";
@@ -37,13 +37,13 @@ export default function NoticeBell({
   const [down, setDown] = useState(false);
   const [open, setOpen] = useState(false);
   const [dotted, setDotted] = useState<string[]>([]);
-  const [asks, setAsks] = useState(0);
+  const [confirmed, setConfirmed] = useState(0); // a confirmed refusal asks applAI again at once
+  const asks = useAskedAgain() + confirmed;
   const [passing, setPassing] = useState<string[]>([]); // the keys of the problems and replies on the passing card
   const [reloading, setReloading] = useState(false);
   // What this page has met, kept like the store: a problem not in it is new. Null until applAI first answers.
   const known = useRef<Marks | null>(null);
   const gone = useCallback(() => setPassing([]), []);
-  const ask = useCallback(() => setAsks((count) => count + 1), []);
   const box = useRef<HTMLDivElement>(null);
   const bell = useRef<HTMLButtonElement>(null);
   const [saved, setSaved] = useStored<string>(STORE, null, "{}");
@@ -94,16 +94,6 @@ export default function NoticeBell({
       current = false;
     };
   }, [asks, scanEnds]);
-  useEffect(() => {
-    window.addEventListener("focus", ask);
-    const timer = setInterval(() => {
-      if (document.visibilityState === "visible") ask();
-    }, NOTICES_MS);
-    return () => {
-      window.removeEventListener("focus", ask);
-      clearInterval(timer);
-    };
-  }, [ask]);
   useEffect(() => {
     if (!told) return;
     const items = itemsOf(told);
@@ -177,7 +167,7 @@ export default function NoticeBell({
       fresh={dotted.includes(`reply:${reply.id}`)}
       onOpen={() => openApplication(reply)}
       onClear={() => clearReplies([reply.id])}
-      onConfirmed={ask}
+      onConfirmed={() => setConfirmed((count) => count + 1)}
       onWaiting={onWaiting}
     />
   );
@@ -366,6 +356,7 @@ function NoticeCard({
       {notice.service && (
         <div className="max-w-32 shrink-0 self-center empty:hidden">
           <ReloadExtension service={notice.service} onServices={onServices} onWaiting={onWaiting} />
+          <SignIn service={notice.service} />
         </div>
       )}
       <ClearButton onClick={onClear} />

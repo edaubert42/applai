@@ -15,8 +15,11 @@ async function readWith(pages, status = 200) {
     if (url === `${APPLAI}/api/browser/pages`) return Response.json(pages);
     return new Response(url.startsWith(APPLAI) ? null : `<html>${url}</html>`, { status });
   });
-  return calls;
+  return calls.filter(noSession);
 }
+
+// What a LinkedIn page says of its session is sessions.test.js's.
+const noSession = ([url]) => url !== `${APPLAI}/api/browser/sessions`;
 
 test("it reports a page that fails to applAI, which asks for it again after the next scan", async () => {
   const report = { method: "POST", headers: { "Content-Type": "application/json" } };
@@ -252,7 +255,7 @@ async function readApplyWith(answer, listed = [{ application_id: 3, url: LINKEDI
     if (url === `${APPLAI}/api/browser/apply-links`) return Response.json(listed);
     return url.startsWith(APPLAI) ? new Response(null, { status: 204 }) : answer(url);
   });
-  return calls;
+  return calls.filter(noSession);
 }
 
 test("it fetches a LinkedIn job page once with the browser's session and posts its HTML, no click", async () => {
