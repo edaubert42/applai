@@ -1,0 +1,9 @@
+name: env probe
+description: Throwaway, removed before the PR opens
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        OTHER: inner
+      run: python3 -c 'import os; print("PROBE turns =", os.environ.get("CLAUDE_CODE_MAX_TURNS"), "background =", os.environ.get("CLAUDE_CODE_DISABLE_BACKGROUND_TASKS"))'
