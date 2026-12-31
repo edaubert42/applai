@@ -5,11 +5,13 @@ profile and app; the models are mocked."""
 import json
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from pathlib import Path
 
 import pytest
 from chrome_filling import filled_in_chrome
 from drafted_copilot import agents_run
+from fake_microsoft import mailbox_watch
 from fast_apply_forms import (
     CLEAN,
     FIELDS,
@@ -73,10 +75,11 @@ def test_a_form_gate_that_raises_keeps_its_error_authorizes_nothing_and_a_retry_
     with engine.begin() as connection:
         connection.execute(text(REFUSE_AUTHORIZED))
     runner = AgentRunner(FakeBackend([CLEAN]))
+    profile, watch = load_profile(data_dir), mailbox_watch(data_dir, runner)
 
     with pytest.raises(IntegrityError, match="refused"):
         review_through_the_pipeline(
-            runner, engine, data_dir, application_id, load_profile(data_dir), lambda: NOON
+            runner, engine, data_dir, application_id, profile, lambda: NOON, watch
         )
 
     application = application_of(engine, application_id)
@@ -123,7 +126,8 @@ def test_after_the_demo_replays_a_fill_review_passes_the_form_gate(
     monkeypatch.setattr(demo_fill, "FILLS", tmp_path)
     runner = AgentRunner(FakeBackend([CLEAN]))
 
-    demo_fill.replay_fill(engine, data_dir, runner, application_id, lambda: NOON)
+    review = partial(review_in_background, watch=mailbox_watch(data_dir, runner))
+    demo_fill.replay_fill(engine, data_dir, runner, application_id, lambda: NOON, review)
 
     assert moves(engine, application_id)[-3:] == GATE_PASSED
     assert application_of(engine, application_id).send_authorized_at is not None
@@ -136,7 +140,9 @@ def _by_the_candidate(engine: Engine, data_dir: Path, application_id: int) -> No
 
 def _by_the_supervisor(engine: Engine, data_dir: Path, application_id: int) -> None:
     runner = AgentRunner(FakeBackend([CLEAN]))
-    supervisor.tick(engine, data_dir, runner, lambda: datetime.now(UTC) + timedelta(minutes=3))
+    review = partial(review_in_background, watch=mailbox_watch(data_dir, runner))
+    later = datetime.now(UTC) + timedelta(minutes=3)
+    supervisor.tick(engine, data_dir, runner, lambda: later, review)
 
 
 @pytest.mark.parametrize("retry", [_by_the_candidate, _by_the_supervisor])

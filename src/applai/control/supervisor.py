@@ -45,6 +45,7 @@ from sqlalchemy.orm import Session
 
 from applai.agents import AgentError, AgentRunner, AgentSpec, AlreadyRunning, Effort
 from applai.form.filling import plan_in_background
+from applai.form.review_form import Review
 from applai.form.validation import OFFER_CLOSED, drop_closed_offer
 from applai.models import (
     BLOCKED,
@@ -229,9 +230,15 @@ def blocked(session: Session, user_id: int) -> dict[int, Blocked]:
     return found
 
 
-def tick(engine: Engine, data_dir: Path, runner: AgentRunner, clock: Clock) -> None:
-    """Mark blocked what must be, then run each retry due and ask the agent about each closed
-    offer, one after the other."""
+def tick(
+    engine: Engine,
+    data_dir: Path,
+    runner: AgentRunner,
+    clock: Clock,
+    review: Review = review_in_background,
+) -> None:
+    """Mark blocked what must be, then run each retry due, a Review's with review, and ask the
+    agent about each closed offer, one after the other."""
     now = clock().astimezone(UTC).replace(tzinfo=None)
     due: list[tuple[int, _Failure]] = []
     asked: list[tuple[int, _Failure]] = []
@@ -260,7 +267,7 @@ def tick(engine: Engine, data_dir: Path, runner: AgentRunner, clock: Clock) -> N
                             step=_step(failure), reason=GIVEN_UP if fixable else None,
                             at=now))  # fmt: skip
     for application_id, failure in due:
-        _retry(engine, data_dir, runner, application_id, failure, now, clock)
+        _retry(engine, data_dir, runner, application_id, failure, now, clock, review)
     for application_id, failure in asked:
         _ask(engine, runner, application_id, failure, now)
 
@@ -349,6 +356,7 @@ def _retry(
     failure: _Failure,
     now: datetime,
     clock: Clock,
+    review: Review,
 ) -> None:
     if failure.stage == DRAFTING_STAGE:
         try:
@@ -366,7 +374,7 @@ def _retry(
             plan_in_background(engine, data_dir, runner, application_id, clock)
     elif _take_retry(engine, application_id, failure, now, (_S.FILLED, _S.REVIEWED),
                 {"review_error": None}):  # fmt: skip
-        review_in_background(engine, data_dir, runner, application_id, clock)
+        review(engine, data_dir, runner, application_id, clock)
 
 
 def _take_retry(

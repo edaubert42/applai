@@ -15,6 +15,7 @@ from uuid import uuid4
 import httpx2
 import pytest
 import uvicorn
+from fake_microsoft import FakeMicrosoft, mailbox_watch
 from fastapi.testclient import TestClient
 from helpers import EXTENSION_ID
 from sqlalchemy import Engine
@@ -103,8 +104,10 @@ def chrome_app(
     address: str | None = ADDRESS,
     clock: Clock = local_now,
     pages: dict[str, str] | None = None,
+    microsoft: FakeMicrosoft | None = None,
 ) -> Any:
-    """The real app; pages: the HTML each URL of the network answers, any other a 404."""
+    """The real app; pages: the HTML each URL of the network answers, any other a 404. Signed in to
+    microsoft's mailbox when given, which is then the whole network."""
 
     def serve(request: httpx2.Request) -> httpx2.Response:
         html = (pages or {}).get(str(request.url))
@@ -112,6 +115,8 @@ def chrome_app(
 
     http = httpx2.Client(transport=httpx2.MockTransport(serve))
     watch = Watch(http=http, runner=AgentRunner(backend), ms_client_id=None)
+    if microsoft is not None:
+        watch = mailbox_watch(tmp_path, watch.runner, microsoft)
     app = create_app(tmp_path, frontend_dir=tmp_path / "none", watch=watch, clock=clock)
     app.state.address = address  # as applai serve sets it
     return app

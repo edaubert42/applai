@@ -512,6 +512,8 @@
   "fast_apply.stopped.handed_over": "applAI vous a rendu la main.",
   "fast_apply.stopped.fill_again": "la candidature a été reprise, l’envoi vous revient.",
   "fast_apply.stopped.taken_over": "vous avez repris le formulaire dans son onglet, l’envoi vous revient.",
+  "fast_apply.stopped.company_contact": "vous êtes peut-être déjà en contact avec l’entreprise : cherchez-la dans vos mails avant d’envoyer.",
+  "fast_apply.stopped.contact_not_checked": "applAI n’a pas pu vérifier si vous êtes déjà en contact avec l’entreprise : cherchez-la dans vos mails avant d’envoyer.",
   "trace.open": "Trace",
   "trace.title": "Trace de la candidature",
   "trace.error": "La trace n’a pas pu être chargée.",

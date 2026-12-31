@@ -3,7 +3,8 @@ whose send the candidate authorized in advance, while it is clean.
 
 The pipeline hands Drafting pass_answers_gate for reaching drafted (a later page's gate too),
 and Review pass_form_gate for reaching reviewed (applai.pipeline), run in the transaction that
-moves the application there. A
+moves the application there. The form gate is handed what the check for a company contact, made
+just before that Review, found (applai.offers.company_contact). A
 clean application passes with actor fast_apply and no label, counted in no correction rate
 (ADR 0004); the extension then sends it as any other (ADR 0003). At the first problem it waits
 at its gate, its fast_apply_stopped code saying why, and fast apply ends: every later gate is
@@ -19,6 +20,7 @@ from sqlalchemy.orm import Session
 
 from applai.form.review.problems import merged_fields, missing_required
 from applai.models import BLOCKED, HANDED_OVER, Application, CvChange, DraftAnswer, Supervision
+from applai.offers.company_contact import Checked
 from applai.orchestrator import Actor, ApplicationState, move
 from applai.profile import Profile
 from applai.texts.correct import check_answers, judge_warnings
@@ -32,11 +34,27 @@ def _running(application: Application) -> bool:
     return application.fast_apply_at is not None and application.fast_apply_stopped is None
 
 
+def passes_form_gate(application: Application) -> bool:
+    """Whether a Review of the application ends at pass_form_gate: fast apply runs on it, and it is
+    not copilot's, whose send is the candidate's click."""
+    return _running(application) and application.copilot_at is None
+
+
 def _problem(
-    session: Session, application: Application, profile: Profile, form: bool
+    session: Session,
+    application: Application,
+    profile: Profile,
+    form: bool,
+    contact: Checked = "not_checked",
 ) -> str | None:
     """The first problem that keeps the application from being clean, as its stop code, or
-    None; form adds the checks of a filled and reviewed form."""
+    None; form adds the checks of a filled and reviewed form, contact first: what the check for a
+    company contact just found. A contact an earlier check kept stops it too, but an earlier
+    « none » never counts."""
+    if form and (contact == "contact" or application.company_contact is not None):
+        return "company_contact"
+    if form and contact != "none":
+        return "contact_not_checked"
     query = select(DraftAnswer).where(DraftAnswer.application_id == application.id)
     answers = list(session.scalars(query))
     if any(answer.status not in _CHECKABLE for answer in answers):  # missing, rejected, cleared
@@ -89,14 +107,15 @@ def pass_answers_gate(session: Session, application: Application, profile: Profi
 
 
 def pass_form_gate(
-    session: Session, application: Application, profile: Profile, now: datetime
+    session: Session, application: Application, profile: Profile, now: datetime, contact: Checked
 ) -> None:
     """Record a reviewed application's form check, final validation and send authorization,
     authorized at now (UTC, no time zone), while fast apply runs on it and it is clean; else
-    record why fast apply stopped."""
+    record why fast apply stopped. contact is what the check made just before this Review found
+    (applai.pipeline.review)."""
     if not _running(application):
         return
-    if code := _problem(session, application, profile, form=True):
+    if code := _problem(session, application, profile, form=True, contact=contact):
         application.fast_apply_stopped = code
         return
     # One conditional UPDATE: a turn-off (DELETE /fast-apply) committed since the read wins.

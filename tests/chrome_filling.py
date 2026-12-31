@@ -8,10 +8,12 @@ import shlex
 import subprocess
 from collections.abc import Callable
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 from typing import Any
 
 from chrome_reading import CV, EXTENSION, FORM, NAME, OFFER, Chrome, add_application, chrome_app
+from fake_microsoft import FakeMicrosoft, mailbox_watch
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, update
 from sqlalchemy.orm import Session
@@ -115,7 +117,8 @@ def filled_in_chrome(
     *reviews: AgentResult | Exception,
 ) -> Chrome:  # fmt: skip
     """The form_filler fills the planned application in a tab it opens, as the extension's ask
-    starts it, and returns its models; each of reviews answers one Review run after it."""
+    starts it, and returns its models; each of reviews answers one Review run after it. The
+    candidate's mailbox is empty."""
     with Session(engine) as session, session.begin():
         session.get_one(Application, application_id).read_in_chrome_at = datetime.now(UTC).replace(
             tzinfo=None)  # fmt: skip
@@ -125,14 +128,21 @@ def filled_in_chrome(
     filled = AgentResult(output=output, usage=usage)
     backend = Chrome(filled, *reviews, during=opens_its_tab(engine))
     runner = AgentRunner(backend)
+    review = partial(review_in_background, watch=mailbox_watch(data_dir, runner))
     form_filler.fill_in_chrome(engine, data_dir, runner, application_id, ADDRESS,
                                runner.lock(form_filler.AGENT, application_id=application_id),
-                               lambda: datetime.now(UTC), review_in_background)  # fmt: skip
+                               lambda: datetime.now(UTC), review)  # fmt: skip
     return backend
 
 
-def fill_client(tmp_path: Path, backend: Chrome, address: str | None = ADDRESS) -> TestClient:
-    return TestClient(chrome_app(tmp_path, backend, address), base_url="http://127.0.0.1")
+def fill_client(
+    tmp_path: Path,
+    backend: Chrome,
+    address: str | None = ADDRESS,
+    microsoft: FakeMicrosoft | None = None,
+) -> TestClient:
+    app = chrome_app(tmp_path, backend, address, microsoft=microsoft)
+    return TestClient(app, base_url="http://127.0.0.1")
 
 
 def ask_for_fills(client: TestClient) -> list[dict[str, Any]]:
