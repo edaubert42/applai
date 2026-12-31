@@ -47,18 +47,31 @@ from applai.models import AgentRun, Application, Offer
 from applai.orchestrator import Actor, move
 
 QUOTE = "Seriez-vous disponible jeudi pour un appel ?"
-CALL = Mail("call", "camille@brightlake.example", NOW - timedelta(days=2),
-            f"Bonjour, {QUOTE} Camille, Brightlake", "Votre profil", "Camille Martin")  # fmt: skip
+CALL = Mail(
+    "call",
+    "camille@brightlake.example",
+    NOW - timedelta(days=2),
+    f"Bonjour, {QUOTE} Camille, Brightlake",
+    "Votre profil",
+    "Camille Martin",
+)
 SAID = {"contact": True, "sure": True, "mail": 1, "person": "Camille Martin", "quote": QUOTE}
 FOUND, POSSIBLE = result(SAID), result(SAID | {"sure": False})
 NOBODY = result(SAID | {"contact": False, "mail": None, "quote": ""})
 KEPT = {"sure": True, "person": "Camille Martin", "on": "2026-11-12", "quote": QUOTE}
 DOWN = AgentError("review", FailureKind.TIMEOUT)
 EARLIER = datetime(2026, 11, 20, 10, 0)  # an earlier check's end
-STAGES = {"form_captured": Actor.FORM_CAPTURE, "drafted": Actor.DRAFTING,
-          "answers_checked": Actor.FAST_APPLY, "filled": Actor.FILLING}  # fmt: skip
-GATE_PASSED = [("filled", "reviewed", "review"), ("reviewed", "form_checked", "fast_apply"),
-               ("form_checked", "validated", "fast_apply")]  # fmt: skip
+STAGES = {
+    "form_captured": Actor.FORM_CAPTURE,
+    "drafted": Actor.DRAFTING,
+    "answers_checked": Actor.FAST_APPLY,
+    "filled": Actor.FILLING,
+}
+GATE_PASSED = [
+    ("filled", "reviewed", "review"),
+    ("reviewed", "form_checked", "fast_apply"),
+    ("form_checked", "validated", "fast_apply"),
+]
 
 
 class Models(Chrome):
@@ -164,8 +177,9 @@ def test_a_check_that_fails_stops_fast_apply_whatever_an_earlier_one_found(
     if failure in ("graph", "network", "unexpected"):
         microsoft.search_failures.append(what)
     if failure == "too many mails":
-        microsoft.mails = [Mail(f"{n}", CALL.sender, NOW - timedelta(hours=n), "Brightlake")
-                           for n in range(1, 22)]  # fmt: skip
+        microsoft.mails = [
+            Mail(f"{n}", CALL.sender, NOW - timedelta(hours=n), "Brightlake") for n in range(1, 22)
+        ]
     agent = [what] if failure in ("agent", "too many mails") else []
     checked_at = None if before == "never checked" else EARLIER
     kept = KEPT if before == "contact" else None
@@ -180,8 +194,12 @@ def test_a_check_that_fails_stops_fast_apply_whatever_an_earlier_one_found(
         _review(client, application_id)
         code = "company_contact" if before == "contact" else "contact_not_checked"
         assert _stopped(client, engine, application_id) == code
-        supervisor.tick(engine, data_dir, cast(Any, client.app).state.watch.runner,
-                        lambda: datetime.now(UTC) + timedelta(hours=1))  # fmt: skip
+        supervisor.tick(
+            engine,
+            data_dir,
+            cast(Any, client.app).state.watch.runner,
+            lambda: datetime.now(UTC) + timedelta(hours=1),
+        )
         assert models.ran == [*["company_contact" for _ in agent], "review"]  # nothing retried
         assert validate_and_authorize(client, application_id).status_code == 204
         assert _sends(client) == [application_id]
@@ -378,8 +396,11 @@ def test_a_takeover_during_the_check_ends_it_and_nothing_is_reviewed_nor_sent(
         models.meanwhile["company_contact"] = held
         started = pool.submit(_review, client, application_id)
         assert checking.wait(20)
-        taken = client.post(f"/api/browser/copilot/{application_id}/take-over",
-                            json={"tab_id": TAB}, headers=EXTENSION)  # fmt: skip
+        taken = client.post(
+            f"/api/browser/copilot/{application_id}/take-over",
+            json={"tab_id": TAB},
+            headers=EXTENSION,
+        )
         assert (taken.status_code, started.result(20)) == (204, 202)
         assert _sends(client) == []
         wait_until(lambda: len(models.specs) == 2)
@@ -409,9 +430,18 @@ def test_applai_stopped_during_the_check_sends_nothing_and_the_retry_checks_agai
     application_id = _filled(engine)
     with Session(engine) as session, session.begin():  # as a stopped process leaves its run
         offer_id = session.get_one(Application, application_id).offer_id
-        session.add(AgentRun(user_id=1, offer_id=offer_id, application_id=application_id,
-                             agent="company_contact", model="claude-haiku-5-5", started_at=EARLIER,
-                             duration_ms=0, outcome="running"))  # fmt: skip
+        session.add(
+            AgentRun(
+                user_id=1,
+                offer_id=offer_id,
+                application_id=application_id,
+                agent="company_contact",
+                model="claude-haiku-5-5",
+                started_at=EARLIER,
+                duration_ms=0,
+                outcome="running",
+            )
+        )
     with fill_client(data_dir, Models(FOUND, CLEAN), microsoft=microsoft) as client:
         cut = application_of(engine, application_id)
         assert (cut.state, cut.review_error) == ("filled", "interrupted_review")
