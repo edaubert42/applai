@@ -24,6 +24,7 @@ from chrome_filling import (
 from chrome_reading import EXTENSION, FORM, NAME, Chrome, add_application, get_application
 from chrome_reading import engine as engine  # fixture
 from chrome_refilling import OLD_PNG, REFUSED, Relocking, fill_again, filled_in_chrome
+from fake_microsoft import FakeMicrosoft
 from sqlalchemy import Engine
 
 from applai.agents import AgentResult, Usage
@@ -135,7 +136,7 @@ def test_fast_apply_never_sends_an_application_with_a_required_unread_field(
     blank.output["choices"] = {"2": {"options": None, "rests_on": None}}
     backend = Chrome(_with_unread(YEARS), REVIEWED, blank, REVIEWED, during=opens_its_tab(engine))
 
-    with fill_client(tmp_path, backend) as client:
+    with fill_client(tmp_path, backend, microsoft=FakeMicrosoft()) as client:
         plan_fill(client, application_id)
         ask_for_fills(client)
         ask_for_fills(client)
@@ -151,7 +152,7 @@ def test_a_fill_with_no_unread_field_behaves_as_today(tmp_path: Path, engine: En
     application_id = _fast_applying(engine)
     backend = Chrome(_with_unread(), REVIEWED, during=opens_its_tab(engine))
 
-    with fill_client(tmp_path, backend) as client:
+    with fill_client(tmp_path, backend, microsoft=FakeMicrosoft()) as client:
         plan_fill(client, application_id)
         ask_for_fills(client)
         review = client.get(f"/api/applications/{application_id}/review").json()
@@ -199,7 +200,7 @@ def test_fast_apply_never_sends_an_application_with_an_entry_the_site_left_in_er
     optional = _with_unread({**ENTRY, "required": False})
     backend = Chrome(optional, REVIEWED, during=opens_its_tab(engine))
 
-    with fill_client(tmp_path, backend) as client:
+    with fill_client(tmp_path, backend, microsoft=FakeMicrosoft()) as client:
         plan_fill(client, application_id)
         ask_for_fills(client)
         sends = client.get("/api/browser/sends", headers=EXTENSION).json()

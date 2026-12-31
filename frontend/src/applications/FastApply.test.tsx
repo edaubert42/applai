@@ -17,6 +17,7 @@ const fill = (template: string, values: Record<string, string | number>) =>
 const STOP_CODES = [
   "judge_warning", "answer_missing", "cv_photo", "cv_warning", "review_problem",
   "required_empty", "stage_error", "handed_over", "fill_again", "taken_over",
+  "company_contact", "contact_not_checked",
 ] as const;
 
 const second = aCard({ id: 2, title: "Développeuse web", company: "Globex Studio", logo: null, score: 74 });

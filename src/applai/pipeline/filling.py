@@ -11,7 +11,6 @@ from applai.form import fill_queue, form_filler
 from applai.form.fill_queue import FORM_FILLER
 from applai.models import LOCAL_USER_ID, Application
 from applai.orchestrator import ApplicationState
-from applai.pipeline.review import review_in_background
 from applai.settings import SettingsError
 from applai.texts.form_reader import AGENT as FORM_READER
 
@@ -64,7 +63,7 @@ def fill_next(state: State) -> None:
                     state.address,
                     lock,
                     state.clock,
-                    review_in_background,
+                    state.review,
                 )
         finally:
             if not started:

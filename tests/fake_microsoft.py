@@ -19,8 +19,10 @@ import pytest
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
+from applai.agents import AgentRunner
 from applai.models import MailRead, Offer
 from applai.watch.mail import Mailbox
+from applai.watch.scan import Watch
 
 ALERTS = Path(__file__).parent / "fixtures/alerts"
 TENANT = "9188040d-6c67-4c5b-b112-36a304b66dad"  # Microsoft's tenant of personal accounts
@@ -286,6 +288,15 @@ def signed_in_mailbox(data_dir: Path, microsoft: FakeMicrosoft) -> Mailbox:
     mailbox = Mailbox(data_dir, CLIENT_ID, microsoft.client)
     mailbox.login(lambda _: None)
     return mailbox
+
+
+def mailbox_watch(
+    data_dir: Path, runner: AgentRunner, microsoft: FakeMicrosoft | None = None
+) -> Watch:
+    """The watch of a candidate signed in to microsoft's mailbox, by default an empty one."""
+    microsoft = microsoft or FakeMicrosoft()
+    signed_in_mailbox(data_dir, microsoft)
+    return Watch(http=microsoft.client, runner=runner, ms_client_id=CLIENT_ID)
 
 
 def stored_offers(engine: Engine) -> list[Offer]:

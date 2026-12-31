@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 from chrome_filling import TAB, filled_in_chrome
 from cv_tailoring import BULLETS, cv_change, tailored_cv
+from fake_microsoft import mailbox_watch
 from fake_notion import NOTION_YAML, TOKEN, FakeNotion
 from fake_notion import notion as notion  # fixture
 from fast_apply_forms import (
@@ -56,10 +57,11 @@ def _drafted(engine: Engine, data_dir: Path, *results: AgentResult) -> int:
 
 def _reviewed(engine: Engine, data_dir: Path, *problems: dict[str, str], **values: Any) -> int:
     """A fast-apply application reviewed by Review from filled: its form gate."""
-    stored = {"form_fields": FIELDS, "filled_fields": FILLED, "fill_plan": PLAN, **values}
-    application_id = fast_applying(engine, "filled", **stored)
+    stored: dict[str, Any] = {"form_fields": FIELDS, "filled_fields": FILLED, "fill_plan": PLAN}
+    application_id = fast_applying(engine, "filled", **stored | values)
     runner = AgentRunner(FakeBackend([result({"problems": list(problems)})]))
-    review_form(runner, engine, data_dir, application_id, load_profile(data_dir), lambda: NOON)
+    profile, watch = load_profile(data_dir), mailbox_watch(data_dir, runner)
+    review_form(runner, engine, data_dir, application_id, profile, lambda: NOON, watch)
     return application_id
 
 
@@ -213,7 +215,7 @@ def test_a_form_not_clean_stops_fast_apply_at_the_form_gate(
 def test_fast_apply_turned_off_while_the_form_gate_runs_authorizes_no_send(
     data_dir: Path, engine: Engine
 ):
-    stored = {"form_fields": FIELDS, "filled_fields": FILLED, "fill_plan": PLAN}
+    stored: dict[str, Any] = {"form_fields": FIELDS, "filled_fields": FILLED, "fill_plan": PLAN}
     application_id = fast_applying(engine, "reviewed", review_problems=[], **stored)
 
     with Session(engine) as session, session.begin():
@@ -221,7 +223,9 @@ def test_fast_apply_turned_off_while_the_form_gate_runs_authorizes_no_send(
         with fast_apply_client(data_dir) as client:
             turned_off = client.delete(f"/api/applications/{application_id}/fast-apply")
         assert turned_off.status_code == 204
-        pass_form_gate(session, application, load_profile(data_dir), NOON.replace(tzinfo=None))
+        pass_form_gate(
+            session, application, load_profile(data_dir), NOON.replace(tzinfo=None), "none"
+        )
 
     application = application_of(engine, application_id)
     assert (application.state, application.send_authorized_at) == ("reviewed", None)

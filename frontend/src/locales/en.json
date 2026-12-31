@@ -509,6 +509,8 @@
   "fast_apply.stopped.handed_over": "applAI handed the application back to you.",
   "fast_apply.stopped.fill_again": "the application was resumed, so the send is yours.",
   "fast_apply.stopped.taken_over": "you took the form over in its tab, so the send is yours.",
+  "fast_apply.stopped.company_contact": "you may already be in contact with the company: search for it in your mails before you send.",
+  "fast_apply.stopped.contact_not_checked": "applAI could not check whether you are already in contact with the company: search for it in your mails before you send.",
   "trace.open": "Trace",
   "trace.title": "Trace of the application",
   "trace.error": "The trace could not be loaded.",
