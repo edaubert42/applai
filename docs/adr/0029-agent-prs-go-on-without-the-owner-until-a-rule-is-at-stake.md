@@ -15,13 +15,13 @@ A pull request can stop for several causes. This amends ADR 0015, 0017 and 0022:
 - **Size warns, and turns red at 5 times the limit.** Above 200 lines of code or 400 of tests, the check warns and the reviewer refuses every line the issue does not ask for. Above 1000 or 2000, it is red and only the owner's `big-ok` passes it: 1 of the last 33 large pull requests. A new `# fmt: skip` line still fails.
 - **Opus fixes until the sixth failed review.** The first is fixed by Sonnet, the second to fifth by Opus; the sixth hands over to the owner. From the third on, the fixer reads the earlier verdicts and repairs their shared cause. 10 of the 13 pull requests merged after three failed reviews were ready before a sixth, but repaired from the owner's sessions: that the fixer does as well is not proven yet.
 - **The screenshot tools merge themselves.** `tools/screenshot.py`, `tools/panel_screen.py`, `tools/demo_gif.py` and `tools/ui_labels.json` only draw images: they hold no rule a pull request is judged by.
-- **An ADR about the product merges itself**, unless a line it changes speaks of sending, locks, gates, autonomy, facts, private data or merging. It records what its issue decided; the reviewer refuses one that says more. Of the last 7 pull requests held by an ADR alone, 1 would have merged itself: the others were about sending or facts.
+- **A change to an ADR about the product merges itself** (0005, 0006, 0007, 0018, 0019, 0020), unless one of its lines speaks of what the owner decides, below. It records what its issue decided; the reviewer refuses one that says more. A new ADR waits: each one added in those days was about sending, facts or these agents. Of the 7 pull requests held by an ADR alone, 1 would have merged itself.
 - **A red `main` starts the coder.** The job that opens the `red-main` issue labels it `ready-for-agent` and starts the coder. On that issue only, the bot's label counts as the owner's.
 
 ## What still waits for the owner
 
 - **What judges or merges a pull request**: `.github/`, every other file of `tools/`, every `CLAUDE.md`. A change there never approves itself.
-- **The ADRs on sending, autonomy, facts, private data and the agents that build applAI**: 0001, 0003, 0004, 0008 to 0017, 0021 to 0026 and this one. So does a new ADR, or a change to another one, that speaks of these: code looks for the words, and holds the pull request when it cannot read the change.
+- **Sending, autonomy, facts, private data and the agents that build applAI**: every new ADR, every ADR not listed above, and a change to a listed one whose lines speak of these. Code looks for the words, and holds the pull request when it cannot read the change.
 - **More than 5 times the size limit, and a sixth failed review.**
 - **A coder's question about sending, or about an issue that is wrong.**
 
