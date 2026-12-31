@@ -1,10 +1,9 @@
 """Open one issue when CI or Frontend is red on main, and start the coder on it (ADR 0022, 0029).
 
 Run by .github/workflows/red-main.yml, one run at a time. While that issue, found by its label, is
-open, another red run opens none: it only starts a coder that did not start, or stopped on an
-error. Started twice before its branch exists, the second coder waits for the first, then
-tools/blockers.py refuses it. Until main is green, only the PR that closes the issue merges itself
-(tools/auto_merge.py).
+open, another red run opens none: it only starts the coder whose start failed. One that started is
+never started again here, as it may still build, or wait for answers, with no branch pushed. Until
+main is green, only the PR that closes the issue merges itself (tools/auto_merge.py).
 
 Usage: GITHUB_REPOSITORY_OWNER=... RUN_NAME=... RUN_URL=... RUN_SHA=... python3 tools/red_main.py
 """
@@ -54,6 +53,11 @@ def main(run: Run = subprocess.run, env: Mapping[str, str] = os.environ) -> int:
             number = str(issues[0]["number"])
             print(f"No issue opened: #{number} is open.")
             failed = f"Coder not started on #{number}"
+            named = ("--event", "workflow_dispatch", "--limit", "200", "--json", "displayTitle")
+            runs = gh_json(run, "run", "list", "--workflow", "agent-coder.yml", *named)
+            if any(r["displayTitle"] == f"Coder on issue {number}" for r in runs):  # its run-name
+                print(f"{failed}: it started already")
+                return 0
             reason = check(run, int(number), env["GITHUB_REPOSITORY_OWNER"])
             if reason != "ready":
                 print(f"{failed}: {reason}")

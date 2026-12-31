@@ -27,12 +27,12 @@ RUN = {
 
 class FakeGh:
     """Stands in for GitHub: keeps the issues opened with their labels and body, and the coders
-    started; a coder pushes its branch as it starts, unless it is still `queued`."""
+    started; a coder pushes its branch only once it has built the repair (`pushed`)."""
 
     def __init__(self) -> None:
         self.issues: list[dict[str, Any]] = []
         self.started: list[int] = []
-        self.queued = False
+        self.pushed = False
         self.fail: str | None = None  # the command that fails
 
     def label(self, number: int, event: str, by: str) -> None:
@@ -57,13 +57,16 @@ class FakeGh:
             case ["gh", "workflow", "run", "agent-coder.yml", "-f", which]:
                 self.started.append(int(which.removeprefix("issue=")))
                 return subprocess.CompletedProcess(args, 0, "", "")
+            case ["gh", "run", "list", "--workflow", "agent-coder.yml", *rest]:
+                assert " ".join(rest[:2]) == "--event workflow_dispatch"
+                runs = [{"displayTitle": f"Coder on issue {number}"} for number in self.started]
+                return subprocess.CompletedProcess(args, 0, json.dumps(runs), "")
             case ["gh", "api", *_, path] if path.endswith("/events?per_page=100"):
                 events = self.issues[int(path.split("/")[4]) - 1]["events"]
                 return subprocess.CompletedProcess(args, 0, "\n".join(map(json.dumps, events)), "")
             case ["gh", "api", path] if "/matching-refs/" in path:
                 number = int(path.split("/agent/issue-")[1].rstrip("-"))
-                pushed = number in self.started and not self.queued
-                refs = [{"ref": f"refs/heads/agent/issue-{number}-repair"}] if pushed else []
+                refs = [{"ref": f"refs/heads/agent/issue-{number}-repair"}] if self.pushed else []
                 return subprocess.CompletedProcess(args, 0, json.dumps(refs), "")
             case ["gh", "api", *_, path] if path.endswith("/comments?per_page=100"):
                 return subprocess.CompletedProcess(args, 0, "", "")
@@ -99,6 +102,18 @@ def test_a_second_red_run_opens_no_other_issue_while_the_first_is_open():
     assert gh.started == [1, 2]
 
 
+def test_a_red_run_never_starts_a_second_coder_while_the_first_builds_or_asks_or_has_pushed(
+    capsys: pytest.CaptureFixture[str],
+):
+    gh = FakeGh()
+    gh.started = [11]  # the coder of another issue
+    for pushed in (False, False, True):
+        gh.pushed = pushed
+        assert main(run=gh, env=RUN) == 0
+    assert gh.started == [11, 1]
+    assert "Coder not started on #1: it started already" in capsys.readouterr().out
+
+
 def test_a_start_that_failed_turns_the_job_red_and_the_next_run_starts_the_coder_once(
     capsys: pytest.CaptureFixture[str],
 ):
@@ -114,11 +129,12 @@ def test_a_start_that_failed_turns_the_job_red_and_the_next_run_starts_the_coder
 
 def test_an_issue_whose_label_the_owner_removed_starts_nothing(capsys: pytest.CaptureFixture[str]):
     gh = FakeGh()
-    gh.queued = True
-    assert main(run=gh, env=RUN) == 0
+    gh.fail = "workflow run"
+    assert main(run=gh, env=RUN) == 1
+    gh.fail = None
     gh.label(1, "unlabeled", OWNER)
     assert main(run=gh, env=RUN) == 0
-    assert gh.started == [1]
+    assert gh.started == []
     assert "Coder not started on #1: not labeled ready-for-agent" in capsys.readouterr().out
 
 
@@ -134,6 +150,24 @@ def test_a_github_failure_fails_the_job_and_a_retry_opens_one_issue(
     gh.fail = None
     assert main(run=gh, env=RUN) == main(run=gh, env=RUN) == 0
     assert len(gh.issues) == 1
+
+
+def test_a_failing_read_of_the_coder_s_runs_starts_nothing_and_fails_the_job(
+    capsys: pytest.CaptureFixture[str],
+):
+    gh = FakeGh()
+    assert main(run=gh, env=RUN) == 0
+    gh.fail = "run list"
+    assert main(run=gh, env=RUN) == 1
+    assert gh.started == [1]
+    assert "Coder not started on #1: gh failed: HTTP 502" in capsys.readouterr().out
+
+
+def test_a_coder_dispatched_on_an_issue_is_named_after_it():
+    """How red_main.py knows that it started; a run the label starts keeps the issue's title."""
+    workflow = yaml.safe_load((WORKFLOWS / "agent-coder.yml").read_text())
+    named = "inputs.issue && format('Coder on issue {0}', inputs.issue)"
+    assert workflow["run-name"] == f"${{{{ {named} || github.event.issue.title }}}}"
 
 
 def test_only_a_red_push_run_on_main_starts_it_one_at_a_time_with_main_s_code():
