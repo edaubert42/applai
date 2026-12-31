@@ -258,8 +258,8 @@ def test_postuler_does_what_interested_does_and_sends_nothing(tmp_path: Path, en
         {"application_id": application_id, "offer_url": URL},  # the page to open at once
     )
     assert labels == [("interested", False)]
-    form = {"application_id": application_id, "url": URL, "front": False}  # its form's, looked for
-    assert asked == [form]
+    form = {"application_id": application_id, "url": URL}  # its form's, looked for
+    assert asked == [form | {"front": False, "tab_id": None}]
     application = get_application(engine, application_id)
     assert (application.state, application.fast_apply_at) == ("created", None)
     assert (application.send_authorized_at, sends) == (None, [])
