@@ -1,7 +1,8 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { api, type Category, type Service, type ServiceState, type Services, type WritingRule } from "../api";
-import ReloadExtension from "../shared/ReloadExtension";
+import ReloadExtension, { SignIn } from "../shared/ReloadExtension";
 import { ServiceLogo } from "../shared/ServiceLogo";
+import { useAskedAgain } from "../shared/lib/asked-again";
 import { serverMessages } from "../shared/lib/server-message";
 import { modelName, serviceHint, serviceName } from "../shared/lib/service-state";
 import { useSettings } from "../shared/lib/settings";
@@ -35,7 +36,8 @@ function rowsOf(services: Services, category: Category): { service: Service; cat
  * error), and nothing here signs in or sends;
  * the extension's row asking for a reload has a Relancer button (ReloadExtension), which reloads the extension only;
  * the LinkedIn row, stopped by a warning, has « Reprendre » (LinkedInStop); a source whose alerts stopped has
- * `I stopped this alert` (SilentAlert).
+ * `I stopped this alert` (SilentAlert); a site Chrome is signed out of has `Sign in` (SignIn). The services are asked
+ * again each minute, so what ended goes with no click.
  * (settings.tsx is the theme and language context, not this page.)
  */
 export default function SettingsScreen() {
@@ -44,16 +46,22 @@ export default function SettingsScreen() {
   const [services, setServices] = useState<Services | null>(null);
   const [failed, setFailed] = useState(false);
 
+  const asks = useAskedAgain();
+
   useEffect(() => {
     let current = true;
     api.services().then(
-      (loaded) => current && setServices(loaded),
+      (loaded) => {
+        if (!current) return;
+        setServices(loaded);
+        setFailed(false);
+      },
       () => current && setFailed(true),
     );
     return () => {
       current = false;
     };
-  }, []);
+  }, [asks]);
 
   const categories = SECTION_CATEGORIES[section];
 
@@ -244,6 +252,7 @@ function ServiceRow({ service, category, onServices }: { service: Service; categ
         {sub && <p className="text-sm text-muted">{sub}</p>}
         {error && <p className="text-sm">{serverMessages(error, lookup)}</p>}
         <ReloadExtension service={service} onServices={onServices} />
+        <SignIn service={service} />
         {service.stop_id !== undefined && <LinkedInStop stop={service.stop_id} since={service.last_error_at} onServices={onServices} />}
         {service.last_alert_at && <SilentAlert source={service.id} last={service.last_alert_at} onServices={onServices} />}
       </div>
