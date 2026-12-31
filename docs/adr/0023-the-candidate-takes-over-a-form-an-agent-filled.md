@@ -10,6 +10,7 @@ The lock (ADR 0011) cannot tell the candidate's click from the agent's, so in a 
 
 - Amended by [ADR 0024](0024-a-click-the-candidate-makes-is-never-cancelled-where-no-agent-works.md): in a copilot tab no agent works in, a trusted click is the candidate's, and the lock tells it from a script's.
 - Amended by [ADR 0026](0026-a-takeover-ends-the-agents-run-at-any-moment.md): it no longer waits for the agents, it ends their run, at any state below `validated`.
+- Amended by [ADR 0028](0028-an-application-given-another-tab-is-filled-again-there.md): copilot's click in another tab brings a reviewed or checked form back to `filled` too, and fills it again there.
 
 ## Considered options
 

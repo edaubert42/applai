@@ -258,7 +258,7 @@ def test_a_dropped_application_answers_409_with_its_date_and_nothing_moves(
     assert [_count(engine, model) for model in (Offer, Application, Label)] == [1, 1, 0]
 
 
-@pytest.mark.parametrize("state", ["created", "filled", "validated"])
+@pytest.mark.parametrize("state", ["created", "filled"])
 def test_an_application_in_progress_is_taken_over_never_duplicated_nor_moved(
     tmp_path: Path, engine: Engine, state: str
 ):

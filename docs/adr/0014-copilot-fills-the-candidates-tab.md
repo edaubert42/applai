@@ -12,6 +12,7 @@ To send about 15 applications a day, the candidate wants a path with no stop bet
 - Amended by [ADR 0019](0019-code-fills-what-it-read.md): the extension reads the candidate's tab and fills what it read by code, the known fields first, the answers and files once drafted; the agents fill only what code leaves.
 - Amended by [ADR 0023](0023-the-candidate-takes-over-a-form-an-agent-filled.md): a form an agent filled in its own tab becomes copilot's when the candidate takes that tab over.
 - Amended by [ADR 0024](0024-a-click-the-candidate-makes-is-never-cancelled-where-no-agent-works.md): the candidate's click passes before the form is filled too, unless an agent works in the tab, and what they send is recorded from any state.
+- Amended by [ADR 0028](0028-an-application-given-another-tab-is-filled-again-there.md): given another tab, an application in progress goes on from its step there, everything filled again; a validated one is refused.
 
 ## Considered options
 

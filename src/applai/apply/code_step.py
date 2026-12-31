@@ -6,9 +6,10 @@ reads it (applai.apply.code_fill). Its application waits while the form's URL st
 (applai.texts.capture: find_form, or the extension's fetch of the offer's page). Then, once,
 code moves the locked tab to the form's URL when it is not the page read, else to the read's
 « Postuler » link, on the hosts the tab's lock allows (applai.chrome.settings.allowed_hosts),
-and reads the page there; it never clicks. copilot_step_at keeps it to once, set in the
-caller's transaction, under the database's write lock: a read again, an overlapping one, or one
-after a new click, goes to the form_reader, as a read with no step to follow does.
+and reads the page there; it never clicks. copilot_step_at keeps it to once per tab given (ADR
+0028), set in the caller's transaction, under the database's write lock: a read again, an
+overlapping one, or one after a new click in that tab, goes to the form_reader, as a read with no
+step to follow does.
 
 It also tells the pages the candidate turned themselves before applAI filled them (ADR 0024).
 """

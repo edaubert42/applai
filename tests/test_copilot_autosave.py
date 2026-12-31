@@ -281,8 +281,8 @@ def test_the_review_screen_reads_a_copilot_tab_as_closed_as_long_as_fill_again_i
         assert read() == (True, "fill_lock_failed")
         assert client.post(f"/api/applications/{app_id}/fill-again").status_code == 409
 
-        assert _click(engine, client, app_id) == 202  # reviewed: it takes the tab, fills nothing
-        assert read() == (False, "fill_lock_failed")
+        assert _click(engine, client, app_id) == 202  # reviewed: filled again in the new tab
+        assert read() == (False, None)
         assert client.post(f"/api/applications/{app_id}/fill-again").status_code == 204
 
         own = add_application(engine, state="filled")  # applAI's own tab, which it opens again
