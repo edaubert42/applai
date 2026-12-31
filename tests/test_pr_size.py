@@ -5,7 +5,7 @@ import pr_size
 import pytest
 import yaml
 from helpers import git
-from pr_size import CODE_LIMIT, TEST_LIMIT, main
+from pr_size import CEILING, CODE_LIMIT, TEST_LIMIT, main
 
 CI = Path(__file__).parents[1] / ".github/workflows/ci.yml"
 SKIP = "# fmt: " + "skip"  # Split so that this file has no such line of its own.
@@ -24,19 +24,44 @@ def _commit(repo: Path, files: dict[str, int | str]) -> None:
     git(repo, "commit", "-q", "-m", "work")
 
 
-def test_code_and_tests_each_have_their_own_limit(repo: Path):
+def _warns(capsys: pytest.CaptureFixture[str], base: str = "main") -> bool:
+    """Whether the PR passes with GitHub's warning that it is over a limit."""
+    assert main([base]) == 0
+    return capsys.readouterr().out.startswith("::warning::PR size: ")
+
+
+def test_code_and_tests_each_have_their_own_limit(repo: Path, capsys: pytest.CaptureFixture[str]):
     _commit(repo, {"src/a.py": CODE_LIMIT, "tests/test_a.py": TEST_LIMIT})
-    assert main(["main"]) == 0
+    assert not _warns(capsys)
     _commit(repo, {"src/b.py": 1})
-    assert main(["main"]) == 1
+    assert _warns(capsys)
 
 
-def test_tests_over_their_limit_fail_while_code_is_small(repo: Path):
+def test_tests_over_their_limit_warn_while_code_is_small(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+):
     _commit(repo, {"src/a.py": 10, "tests/test_a.py": TEST_LIMIT + 1})
+    assert _warns(capsys)
+
+
+@pytest.mark.parametrize(
+    ("path", "limit"), [("src/a.py", CODE_LIMIT), ("tests/test_a.py", TEST_LIMIT)]
+)
+def test_above_the_ceiling_only_the_owner_s_label_passes(
+    repo: Path, capsys: pytest.CaptureFixture[str], path: str, limit: int
+):
+    _commit(repo, {path: CEILING * limit})
+    assert _warns(capsys)
+    _commit(repo, {path: CEILING * limit + 1})
     assert main(["main"]) == 1
+    out = capsys.readouterr().out
+    assert f"{CEILING * limit + 1} changed lines" in out
+    assert "big-ok" in out
 
 
-def test_test_files_are_those_under_tests_or_named_dot_test(repo: Path):
+def test_test_files_are_those_under_tests_or_named_dot_test(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+):
     """Together they would exceed the code limit, so each must count as tests."""
     _commit(
         repo,
@@ -46,23 +71,27 @@ def test_test_files_are_those_under_tests_or_named_dot_test(repo: Path):
             "frontend/src/b.test.ts": 100,
         },
     )
-    assert main(["main"]) == 0
+    assert not _warns(capsys)
 
 
-def test_lock_files_are_not_counted(repo: Path):
+def test_lock_files_are_not_counted(repo: Path, capsys: pytest.CaptureFixture[str]):
     _commit(repo, {"src/a.py": CODE_LIMIT, "uv.lock": 900, "frontend/package-lock.json": 900})
-    assert main(["main"]) == 0
+    assert not _warns(capsys)
 
 
-def test_failure_prints_both_counts_and_both_limits(repo: Path, capsys: pytest.CaptureFixture[str]):
+def test_the_warning_prints_both_counts_and_both_limits(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+):
     _commit(repo, {"src/a.py": 250, "tests/test_a.py": 120})
-    assert main(["main"]) == 1
+    assert main(["main"]) == 0
     out = capsys.readouterr().out
     assert f"code 250 changed lines, limit {CODE_LIMIT}" in out
     assert f"tests 120 changed lines, limit {TEST_LIMIT}" in out
 
 
-def test_a_merge_checkout_counts_only_the_pr_after_main_moved(repo: Path):
+def test_a_merge_checkout_counts_only_the_pr_after_main_moved(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+):
     """GitHub checks out the PR merged into today's main; the event's base sha stays old."""
     stale = subprocess.run(
         ["git", "rev-parse", "main"], check=True, capture_output=True, text=True
@@ -71,8 +100,8 @@ def test_a_merge_checkout_counts_only_the_pr_after_main_moved(repo: Path):
     git(repo, "checkout", "-q", "main")
     _commit(repo, {"src/merged_since.py": 600})
     git(repo, "merge", "-q", "--no-ff", "-m", "merge", "work")
-    assert main([stale]) == 1
-    assert main(["HEAD^1"]) == 0
+    assert _warns(capsys, stale)
+    assert not _warns(capsys, "HEAD^1")
 
 
 def test_a_new_fmt_skip_line_fails_and_names_its_file(
@@ -112,6 +141,11 @@ def test_ci_runs_the_check_on_pull_requests_unless_labeled_big_ok():
     assert "big-ok" in run
 
 
+def test_claude_md_gives_the_ceiling():
+    text = (ROOT / "CLAUDE.md").read_text()
+    assert f"above {CEILING * CODE_LIMIT} or {CEILING * TEST_LIMIT} it is red" in text
+
+
 @pytest.mark.parametrize("doc", ["CLAUDE.md", "README.md", "docs/plan.md"])
 def test_the_docs_quote_both_limits(doc: str):
     text = (ROOT / doc).read_text()
@@ -137,9 +171,9 @@ def test_lines_moved_unchanged_to_another_file_are_not_counted(
     _start_from(repo, {"src/old.py": _block("moved", 300), "src/use.py": "import a\n"})
     imports = "".join(f"import m{i}\n" for i in range(20))
     _commit(repo, {"src/old.py": "", "src/new.py": _block("moved", 300), "src/use.py": imports})
-    assert main(["main"]) == 0
+    assert not _warns(capsys)
     _commit(repo, {"src/extra.py": _block("extra", 200)})
-    assert main(["main"]) == 1
+    assert main(["main"]) == 0
     assert "code 221 changed lines" in capsys.readouterr().out
 
 
@@ -150,28 +184,30 @@ def test_the_count_printed_leaves_out_the_moved_lines(
     _commit(
         repo, {"src/old.py": "", "src/new.py": _block("moved", 300), "src/e.py": _block("e", 250)}
     )
-    assert main(["main"]) == 1
+    assert main(["main"]) == 0
     assert "code 250 changed lines" in capsys.readouterr().out
 
 
-def test_different_lines_are_not_matched(repo: Path):
+def test_different_lines_are_not_matched(repo: Path, capsys: pytest.CaptureFixture[str]):
     _start_from(repo, {"src/old.py": _block("old", 150)})
     _commit(repo, {"src/old.py": _block("new", 150)})
-    assert main(["main"]) == 1
+    assert _warns(capsys)
 
 
 def test_changed_lines_of_a_moved_block_count(repo: Path, capsys: pytest.CaptureFixture[str]):
     _start_from(repo, {"src/old.py": _block("moved", 300)})
     _commit(repo, {"src/old.py": "", "src/new.py": _block("moved", 90) + _block("edited", 210)})
-    assert main(["main"]) == 1
+    assert main(["main"]) == 0
     assert "code 420 changed lines" in capsys.readouterr().out
 
 
-def test_blank_and_punctuation_only_lines_count_even_when_moved(repo: Path):
+def test_blank_and_punctuation_only_lines_count_even_when_moved(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+):
     filler = "".join(f"{')' if i % 2 else '},'}\n\n" for i in range(150))
     _start_from(repo, {"src/old.py": filler})
     _commit(repo, {"src/old.py": "", "src/new.py": filler})
-    assert main(["main"]) == 1
+    assert _warns(capsys)
 
 
 def test_a_line_moved_between_code_and_tests_counts_on_both_sides(
@@ -179,21 +215,25 @@ def test_a_line_moved_between_code_and_tests_counts_on_both_sides(
 ):
     _start_from(repo, {"src/old.py": _block("moved", 201)})
     _commit(repo, {"src/old.py": "", "tests/test_new.py": _block("moved", 201)})
-    assert main(["main"]) == 1
+    assert main(["main"]) == 0
     assert "code 201 changed lines" in capsys.readouterr().out
 
 
-def test_indentation_does_not_matter_for_a_moved_block(repo: Path):
+def test_indentation_does_not_matter_for_a_moved_block(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+):
     _start_from(repo, {"src/old.py": _block("moved", 300)})
     _commit(repo, {"src/old.py": "", "src/new.py": "class A:\n" + _block("moved", 300, "    ")})
-    assert main(["main"]) == 0
+    assert not _warns(capsys)
 
 
-def test_a_line_moved_inside_one_file_is_still_counted(repo: Path):
+def test_a_line_moved_inside_one_file_is_still_counted(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+):
     lines = _block("x", 150).splitlines(keepends=True)
     _start_from(repo, {"src/a.py": "".join(lines)})
     _commit(repo, {"src/a.py": "".join(reversed(lines))})
-    assert main(["main"]) == 1
+    assert _warns(capsys)
 
 
 def test_the_docstring_and_the_failure_message_say_moved_lines_are_not_counted(

@@ -1,7 +1,9 @@
-"""Fail when a PR changes more lines than CLAUDE.md allows, or adds a `# fmt: skip` line.
+"""Warn when a PR changes more lines than CLAUDE.md asks for, fail far above or on `# fmt: skip`.
 
 Counts added plus deleted lines between BASE and HEAD, tests (`tests/`, `*.test.*`) and
 everything else apart, each against its own limit; lock files are generated and not counted.
+Over a limit it warns, and the reviewer refuses the lines the issue does not ask for; above
+CEILING times a limit it fails (ADR 0029).
 A line deleted in one file and added unchanged (leading and trailing spaces apart) in another
 is moved, not changed: it is not counted. Blank lines and lines without a letter or a digit
 (`)`, `},`) never match.
@@ -19,6 +21,7 @@ from collections.abc import Iterator
 
 CODE_LIMIT = 200
 TEST_LIMIT = 400
+CEILING = 5  # Times a limit; above it, only the owner's `big-ok` passes (ADR 0029).
 IGNORED = {"uv.lock", "frontend/package-lock.json"}
 SKIP_MARKER = "# fmt: " + "skip"  # Split so that this file has no such line of its own.
 
@@ -96,18 +99,22 @@ def main(argv: list[str]) -> int:
     base = argv[0] if argv else "origin/main"
     code, tests = changed_lines(base)
     skips = new_fmt_skips(base)
-    if code > CODE_LIMIT or tests > TEST_LIMIT:
+    times = max(code / CODE_LIMIT, tests / TEST_LIMIT)
+    if times > 1:
+        warning = "" if times > CEILING else "::warning::"
         print(
-            f"PR size: code {code} changed lines, limit {CODE_LIMIT}; "
+            f"{warning}PR size: code {code} changed lines, limit {CODE_LIMIT}; "
             f"tests {tests} changed lines, limit {TEST_LIMIT} "
             "(lock files and lines moved unchanged between files not counted)."
         )
-        print("Split the work into smaller issues, or the owner labels the PR `big-ok`.")
+        print("Remove every line the issue does not ask for.")
+    if times > CEILING:
+        print(f"Above {CEILING} times a limit: split it, or the owner labels the PR `big-ok`.")
     if skips:
         files = ", ".join(skips)
         print(f"PR adds `{SKIP_MARKER}` lines, which hide code from the formatter: {files}.")
         print("Remove them, or the owner labels the PR `big-ok`.")
-    return 1 if (code > CODE_LIMIT or tests > TEST_LIMIT or skips) else 0
+    return 1 if times > CEILING or skips else 0
 
 
 if __name__ == "__main__":
