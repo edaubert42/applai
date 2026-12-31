@@ -522,7 +522,7 @@ def test_the_refusal_seen_migration_marks_every_refusal_already_recorded_as_seen
         assert seen == [(1, 1), (2, 1), (3, 0)]
     app = create_app(tmp_path, frontend_dir=tmp_path / "none")
     with TestClient(app, base_url="http://127.0.0.1") as client:
-        assert client.get("/api/refusals/unseen").json() == []
+        assert client.get("/api/replies").json() == []
 
 
 def test_the_account_search_migration_keeps_the_reads_and_searches_and_downgrades(
