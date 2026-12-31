@@ -28,12 +28,12 @@ const done = () => new Response(null, { status: 204 });
 
 /** applAI as the test last told it: it keeps what is seen, cleared and confirmed. */
 function applai(replies: Reply[], { incidents = false, board = {} as Partial<Applications> } = {}) {
-  const server = { replies, board, incidents, down: false, failing: "" as "" | "seen" | "clear" | "refusal", calls: [] as Call[] };
+  const server = { replies, board, incidents, down: false, boardDown: false, failing: "" as "" | "seen" | "clear" | "refusal", calls: [] as Call[] };
   const ids = (call: Call) => (call.body as { ids: number[] }).ids;
   server.calls = fakeApi({
     ...reviewRoutes(),
     ...applicationsRoutes(),
-    "GET /api/applications": () => applicationsRoutes(server.board)["GET /api/applications"],
+    "GET /api/applications": () => (server.boardDown ? boom() : applicationsRoutes(server.board)["GET /api/applications"]),
     "GET /api/services": () => servicesRoutes(server.incidents ? { mailbox: [mailbox] } : {})["GET /api/services"],
     "GET /api/replies": () => (server.down ? boom() : server.replies),
     "POST /api/replies/seen": (call: Call) => {
@@ -324,6 +324,30 @@ describe("a click on a reply's card", () => {
     await toggle();
     await open();
 
+    expect(pressed()).toEqual([fr["applications.toggle.sent"]]);
+    expect(scrolled).toHaveLength(1);
+  });
+
+  it("forgets the request when the board could not be read, which a new click makes again", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    // A working row: the board reads again by itself.
+    const server = await start([aReply()], { board: { sent: [app()], waiting: [app({ id: 9, offer_id: 9, state: "drafted" })] } });
+    await click(screen.getByRole("button", { name: fr["nav.applications"] }));
+
+    server.boardDown = true;
+    await toggle();
+    await open();
+    expect(screen.getByRole("alert").textContent).toBe(fr["applications.error"]);
+    await click(screen.getByRole("button", { name: new RegExp(`^${fr["applications.toggle.ended"]}`) }));
+    server.boardDown = false;
+    await act(() => vi.advanceTimersByTimeAsync(4_100));
+
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(pressed()).toEqual([fr["applications.toggle.ended"]]);
+    expect(scrolled).toEqual([]);
+
+    await toggle();
+    await open();
     expect(pressed()).toEqual([fr["applications.toggle.sent"]]);
     expect(scrolled).toHaveLength(1);
   });
