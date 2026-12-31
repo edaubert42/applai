@@ -394,7 +394,7 @@ def test_a_rescued_duplicate_that_asked_for_a_tab_is_listed_again(
         assert _rescue(client, aid).status_code == 204
         asked = client.get("/api/browser/code-fills", headers=EXTENSION).json()
 
-    assert asked == [{"application_id": aid, "url": JOB}]
+    assert asked == [{"application_id": aid, "url": JOB, "front": False}]
 
 
 def test_two_overlapping_rescues_of_one_form_bring_back_one_application(

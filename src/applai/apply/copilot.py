@@ -195,7 +195,8 @@ def go_on(session: Session, application: Application, tab_id: int, now: datetime
 
     A step that failed starts again; a drafted application passes its answers gate. In another
     tab, everything is filled again, a filled form by the form_filler at its next ask; in the
-    same one, only a fill that failed."""
+    same one, only a fill that failed. The ask for its tab (applai.apply.copilot_tab) ends."""
+    application.resume_asked_at = None
     another, failed = application.copilot_tab_id != tab_id, fill_failed(application)
     unread = application.form_agent_error is not None and form_reader.to_read(application)
     if another:
@@ -300,13 +301,13 @@ def start(
     if not created and kept not in (None, click.language):
         raise Refused(409, LANGUAGE_CHOSEN[kept])
     if application.copilot_taken_over_at is not None:
-        _start_again(application)
+        start_again(application)
     application.copilot_at = now
     application.copilot_language, application.copilot_photo = click.language, click.photo
     return application, created
 
 
-def _start_again(application: Application) -> None:
+def start_again(application: Application) -> None:
     """A click on an application taken over asks applAI to fill it again: what the takeover ended
     starts as after a failure, the CV tailoring too, before a fill (the caller clears cv_error)."""
     state = application.state

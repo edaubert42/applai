@@ -212,7 +212,7 @@ def move(
     if isinstance(item, Application) and to_state not in ENDED_STATES and not rescue:
         values["form_agent_error"] = values["form_agent_reason"] = None
     if lifts_lock:
-        values["lock_tab"] = values["lock_set_at"] = None
+        values["lock_tab"] = values["lock_set_at"] = values["resume_asked_at"] = None
         if to_state == ApplicationState.VALIDATED:
             values["send_tab"] = Application.lock_tab  # as it was: the form just checked is there
     result = session.execute(

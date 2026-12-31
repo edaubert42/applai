@@ -16,7 +16,7 @@ from starlette.background import BackgroundTask
 
 from applai.agents import AgentError, AlreadyRunning
 from applai.api import browser
-from applai.api.deps import _MinScore, _Profile, _Session
+from applai.api.deps import _MinScore, _Profile, _Session, _watch
 from applai.api.offers import NewOffer
 from applai.api.texts import _start_drafting, _start_reader, generated_cv
 from applai.apply import by_hand, by_hand_check, copilot, copilot_send, copilot_tab
@@ -93,29 +93,36 @@ def add_by_hand(body: ByHandRequest, session: _Session, request: Request) -> by_
 def code_fill_tab(
     application_id: int, body: copilot_tab.TabOpened, request: Request, later: BackgroundTasks
 ) -> copilot.Started:
-    """The tab the extension opened for a listed application (applai.apply.copilot_tab): its CV
-    is tailored at once, as at the click, and a failure is kept as its cv_error."""
+    """The tab the extension opened, or brought back, for a listed application
+    (applai.apply.copilot_tab), which goes on there as at the click (_go_on)."""
     s = request.app.state
     if s.demo:
         raise HTTPException(403, "Refused: copilot fills nothing in the demo.")
-    watch: Watch | None = s.watch
-    if watch is None:
-        raise HTTPException(503, "The watch is off: applAI was started without it.")
-    tailoring = None
-    try:
-        with Session(s.engine) as session, session.begin():
-            app = copilot_tab.open_tab(session, application_id, body.tab_id, utc(s.clock()))
-            tailoring = cv_tailoring.lock_at_click(watch.runner, app)
-            started = copilot.Started(offer_id=app.offer_id, application_id=app.id)
-    except BaseException:  # nothing written, and no background task releases the lock
-        if tailoring is not None:
-            tailoring.release()
-        raise
-    if tailoring is not None:
-        tailor = cv_tailoring.tailor_in_background
-        later.add_task(tailor, s.engine, s.data_dir, watch.runner, application_id, tailoring)
-    company_contact.start(s.engine, s.data_dir, watch, application_id, s.clock)
+    watch, now = _watch(request), utc(s.clock())
+    with Session(s.engine) as session:
+        try:
+            app, given = copilot_tab.open_tab(
+                session, watch.runner, application_id, body.tab_id, now
+            )
+        except copilot.Refused as refused:
+            raise HTTPException(refused.status, str(refused)) from None
+        started = copilot.Started(offer_id=app.offer_id, application_id=app.id)
+        if given in ("new_tab", "own_tab"):
+            _go_on(session, app, body.tab_id, request, later, code_fill=True)
+    if given in ("new_tab", "taken_over"):  # it became copilot's
+        company_contact.start(s.engine, s.data_dir, watch, application_id, s.clock)
     return started
+
+
+@router.post("/applications/{application_id}/resume", status_code=202)
+def ask_for_tab(application_id: int, session: _Session, request: Request) -> None:
+    """The candidate asks for the tab of an unfinished application (applai.apply.copilot_tab): the
+    ask is kept for the extension, and nothing starts before that tab."""
+    s = request.app.state
+    if s.demo:
+        raise HTTPException(403, DEMO)
+    _watch(request)  # without it no tab is taken
+    _run_copilot(session, copilot_tab.ask_unfinished, application_id, s.data_dir, utc(s.clock()))
 
 
 class CopilotStart(copilot.CopilotRequest):
@@ -146,12 +153,8 @@ def _copilot_start(body: CopilotStart, session: Session, min_score: int,
 
     A new application's form is captured as after a decision: its form's URL is looked for,
     then the form_reader agent reads it in the candidate's tab. One taken over goes on from its
-    step in the click's tab (copilot.go_on): one whose form_reader or Drafting failed is read or
-    drafted again, as the retry routes do: 409 while that agent runs on it.
-    CV tailoring starts here, first, on one not drafted yet or whose last tailoring failed;
-    skipped while it runs (applai.pipeline.cv_tailoring). Refused in the demo, and to any page
-    but the extension's. With code_fill, no form_reader starts here: the extension's first read
-    decides."""
+    step in the click's tab (_go_on). Refused in the demo, and to any page but the extension's.
+    With code_fill, no form_reader starts here: the extension's first read decides."""
     s = request.app.state
     if s.demo:
         raise HTTPException(403, DEMO)
@@ -163,7 +166,6 @@ def _copilot_start(body: CopilotStart, session: Session, min_score: int,
         application, created = copilot.start(
             session, LOCAL_USER_ID, body, s.data_dir, watch.http, statuses, now, min_score
         )
-        no_filler = copilot.no_filler(watch.runner, application, body.tab_id)
     except copilot.Duplicate as duplicate:
         raise HTTPException(409, duplicate.detail) from None
     except copilot.Refused as refused:
@@ -177,27 +179,7 @@ def _copilot_start(body: CopilotStart, session: Session, min_score: int,
     except IntegrityError:  # the same URL created by another click meanwhile: its values unsaid
         raise HTTPException(409, ADDED_MEANWHILE) from None
     started = copilot.Started(offer_id=application.offer_id, application_id=application.id)
-    with no_filler:
-        then = copilot.go_on(session, application, body.tab_id, now)
-        tailoring = cv_tailoring.lock_at_click(watch.runner, application)
-        try:
-            if then == "read" and s.address is not None and not body.code_fill:
-                # As a retry: a fresh hook state, in the candidate's tab.
-                _start_reader(started.application_id, session, request, later, in_kept_tab=False)
-            elif then == "draft":
-                _start_drafting(application, session, request, later)
-            session.commit()
-        except BaseException:  # nothing written, and no background task releases the lock
-            if tailoring is not None:
-                tailoring.release()
-            raise
-    if tailoring is not None:  # first: Drafting, which a task above may start, waits for it
-        tailor = cv_tailoring.tailor_in_background
-        args = (s.engine, s.data_dir, watch.runner, started.application_id, tailoring)
-        later.tasks.insert(0, BackgroundTask(tailor, *args))
-    if then == "plan":
-        later.add_task(s.plan_fill, s.engine, s.data_dir, watch.runner, started.application_id,
-                       s.clock)  # fmt: skip
+    _go_on(session, application, body.tab_id, request, later, code_fill=body.code_fill)
     if created:
         later.add_task(find_form, s.engine, started.application_id, watch.http)
         # Once found, or not, the form_reader reads it (ADR 0013).
@@ -207,6 +189,48 @@ def _copilot_start(body: CopilotStart, session: Session, min_score: int,
                            draft_in_background)  # fmt: skip
     company_contact.start(s.engine, s.data_dir, watch, started.application_id, s.clock)
     return started
+
+
+def _go_on(  # noqa: PLR0913 - the application, its tab, and what starts there
+    session: Session,
+    application: Application,
+    tab_id: int,
+    request: Request,
+    later: BackgroundTasks,
+    *,
+    code_fill: bool,
+) -> None:
+    """Have copilot go on with the application from its step in the tab given (copilot.go_on),
+    commit, and start what follows: one whose form_reader or Drafting failed is read or drafted
+    again, as the retry routes do: 409 while that agent runs on it, or the form_filler in another
+    tab. CV tailoring starts here, first, on one not drafted yet or whose last tailoring failed;
+    skipped while it runs (applai.pipeline.cv_tailoring). With code_fill, no form_reader."""
+    s, application_id = request.app.state, application.id
+    runner = s.watch.runner
+    try:
+        no_filler = copilot.no_filler(runner, application, tab_id)
+    except copilot.Refused as refused:
+        raise HTTPException(refused.status, str(refused)) from None
+    with no_filler:
+        then = copilot.go_on(session, application, tab_id, utc(s.clock()))
+        tailoring = cv_tailoring.lock_at_click(runner, application)
+        try:
+            if then == "read" and s.address is not None and not code_fill:
+                # As a retry: a fresh hook state, in the candidate's tab.
+                _start_reader(application_id, session, request, later, in_kept_tab=False)
+            elif then == "draft":
+                _start_drafting(application, session, request, later)
+            session.commit()
+        except BaseException:  # nothing written, and no background task releases the lock
+            if tailoring is not None:
+                tailoring.release()
+            raise
+    if tailoring is not None:  # first: Drafting, which a task above may start, waits for it
+        tailor = cv_tailoring.tailor_in_background
+        args = (s.engine, s.data_dir, runner, application_id, tailoring)
+        later.tasks.insert(0, BackgroundTask(tailor, *args))
+    if then == "plan":
+        later.add_task(s.plan_fill, s.engine, s.data_dir, runner, application_id, s.clock)
 
 
 @router.post("/browser/copilot/preview")
