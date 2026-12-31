@@ -483,7 +483,6 @@ def _apply(session: Session, user_id: int, reply: Reply, answer: _Answer | None)
             continue
         application.refusal_quote = answer.quote
         application.refusal_received_at = reply.received_at
-        application.refusal_seen_at = None  # a notice again, whatever was seen before
         session.add(CompanyReply(kind="probable_refusal", application_id=application.id, **said))
         if sure:
             move(session, application, ApplicationState.REFUSED, Actor.WATCH)
