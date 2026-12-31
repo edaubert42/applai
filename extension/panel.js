@@ -16,7 +16,7 @@ import { FRONT } from "./background/fronts.js";
 import { QUESTION } from "./background/menu.js";
 import { LOCKS_KEY, lockEntry } from "./background/send_lock.js";
 import { COPILOT_SEND_PREFIX } from "./background/sends.js";
-import { APPLAI, call, h, statusPath } from "./popup.js";
+import { APPLAI, call, contactNote, h, statusPath } from "./popup.js";
 import { answersSection } from "./panel/answers.js";
 import { cvSection } from "./panel/cv.js";
 import { filesSection } from "./panel/files.js";
@@ -158,11 +158,11 @@ async function followLock(current, lock) {
 // failed, the candidate took over, or the application is sent or dropped.
 const settled = (status) => status.state in ENDED || status.failed != null || status.filled != null || status.taken_over === true;
 
-// Reads the status again every POLL_MS while the files or the answers are not all there, or a page an
-// agent fills may still change (panel.waits), as long as the panel is the last one opened; a read
-// applAI does not answer is read again.
+// Reads the status again every POLL_MS while the files or the answers are not all there, a page an
+// agent fills may still change (panel.waits), or applAI looks for a company contact, as long as the
+// panel is the last one opened; a read applAI does not answer is read again.
 async function follow(current, path, panel, reopen) {
-  while (!settled(panel.status()) || panel.waits()) {
+  while (!settled(panel.status()) || panel.waits() || panel.status().contact?.checking) {
     await pause();
     if (!current()) return;
     try {
@@ -202,10 +202,14 @@ function sections(show, tabId, first, draft, ask, { entry, reopen, path }) {
     if (read?.ok) status = read.data;
     return answered;
   };
+  // The company contact, changed in place: a redraw would take the focus from the box the candidate types in.
+  const contacts = h("div", { class: "contacts" });
+  const tell = () => contacts.replaceChildren(...[contactNote(status)].filter(Boolean));
   const redraw = () => {
     const alone = question.nodes().length ? question.nodes() : [...list.nodes(), ...cv.nodes(), ...infos.nodes()];
+    tell();
     if (alone.length) show(alone);
-    else show(send.nodes(), overview.nodes(), cv.row(), files.nodes(), overview.entry());
+    else show(status.contact && contacts, send.nodes(), overview.nodes(), cv.row(), files.nodes(), overview.entry());
   };
   const shared = { applicationId: status.application_id, redraw, current: () => status };
   const send = sendSection({ ...shared, tabId, entry, reopen });
@@ -222,6 +226,11 @@ function sections(show, tabId, first, draft, ask, { entry, reopen, path }) {
   files.readSlots().then(redraw, () => {}); // what the page shows, its file slots too
   // The status read again, and the draft with it, unless the candidate changed an answer since it began.
   const update = async (read) => {
+    const now = JSON.stringify(read);
+    if (status.contact && read.contact && now !== JSON.stringify(status) && now === JSON.stringify({ ...status, contact: read.contact })) {
+      status = read; // the contact alone changed
+      return tell();
+    }
     if (!await list.refresh()) return;
     status = read;
     redraw();

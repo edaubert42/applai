@@ -19,16 +19,15 @@ from applai.api import browser
 from applai.api.deps import _MinScore, _Profile, _Session
 from applai.api.offers import NewOffer
 from applai.api.texts import _start_drafting, _start_reader, generated_cv
-from applai.apply import by_hand, by_hand_check, copilot, copilot_infos, copilot_send, copilot_tab
-from applai.apply import copilot_status as status_read
+from applai.apply import by_hand, by_hand_check, copilot, copilot_send, copilot_tab
 from applai.chrome.extension import record_extension_version
 from applai.form import cv_headline, validation
 from applai.form.fill_files import CV
-from applai.form.fill_queue import FORM_FILLER, Missing, missing_rows
+from applai.form.fill_queue import FORM_FILLER
 from applai.form.sent import SentError
 from applai.models import LOCAL_USER_ID, Application
 from applai.models.base import utc
-from applai.offers import offer_reader
+from applai.offers import company_contact, offer_reader
 from applai.offers.quota import QuotaError, QuotaFull
 from applai.orchestrator import SENT_STATES, ApplicationState, TransitionError
 from applai.pipeline import cv_tailoring
@@ -115,6 +114,7 @@ def code_fill_tab(
     if tailoring is not None:
         tailor = cv_tailoring.tailor_in_background
         later.add_task(tailor, s.engine, s.data_dir, watch.runner, application_id, tailoring)
+    company_contact.start(s.engine, s.data_dir, watch, application_id, s.clock)
     return started
 
 
@@ -205,6 +205,7 @@ def _copilot_start(body: CopilotStart, session: Session, min_score: int,
             later.add_task(form_reader.read_in_chrome, s.engine, s.data_dir, watch.runner,
                            started.application_id, s.address, s.clock,
                            draft_in_background)  # fmt: skip
+    company_contact.start(s.engine, s.data_dir, watch, started.application_id, s.clock)
     return started
 
 
@@ -246,47 +247,6 @@ def copilot_read_offer(body: copilot.PageRequest, request: Request) -> OfferRead
     if found is None:
         raise HTTPException(404, offer_reader.NO_OFFER)
     return OfferRead(title=found[0], company=found[1])
-
-
-class CopilotStatus(status_read.Status):
-    """copilot's status, with the rows code filled that no option of the site holds (#1128)."""
-
-    missing: list[Missing]
-
-
-@router.get("/browser/copilot")
-def copilot_status(
-    url: str, session: _Session, request: Request,
-    company: str | None = None, title: str | None = None,
-) -> CopilotStatus:  # fmt: skip
-    """Where the application of the offer at url, else of this company and title, stands, the
-    files its fill plan attaches, each with the URL that serves it, and the rows the site lacks
-    (missing_rows); 404 when the offer has no application."""
-    data_dir = request.app.state.data_dir
-    try:
-        status = status_read.status(session, LOCAL_USER_ID, url, data_dir, company, title)
-        missing = missing_rows(session.get_one(Application, status.application_id))
-        return CopilotStatus(**dict(status), missing=missing)
-    except copilot.Refused as refused:
-        raise HTTPException(refused.status, str(refused)) from None
-    except (ProfileError, CvError) as error:  # their messages quote no value
-        raise HTTPException(500, str(error)) from None
-
-
-@router.get("/browser/copilot/{application_id}/infos")
-def copilot_info_rows(
-    application_id: int, session: _Session, request: Request
-) -> list[copilot_infos.Info]:
-    """What the candidate may copy into a field code could not fill, read from the profile
-    (applai.apply.copilot_infos); 404 for an unknown application or another user's."""
-    try:
-        return copilot_infos.infos(
-            session, LOCAL_USER_ID, application_id, request.app.state.data_dir
-        )
-    except copilot.Refused as refused:
-        raise HTTPException(refused.status, str(refused)) from None
-    except ProfileError as error:  # its message quotes no value
-        raise HTTPException(500, str(error)) from None
 
 
 def _run_copilot[T](session: Session, fn: Callable[..., T], *args: Any, **kw: Any) -> T:
