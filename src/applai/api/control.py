@@ -83,6 +83,7 @@ def services(request: Request, session: _Session) -> ServicesStatus:
         s.extension_asked_at,
         s.scanner,
         s.watch,
+        s.site_sessions.known(),
         s.extension_version,
         s.extension_copy_error,
     )
