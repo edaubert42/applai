@@ -531,6 +531,31 @@ describe("the card of a new notice", () => {
     expect(passed()).toEqual([]);
   });
 
+  it("goes though the focused button was removed from it", async () => {
+    const errors = ["Offer 12: HTTP 500", "offer 13: HTTP 500"];
+    const told = await open();
+    await arrive(told, { errors });
+    act(() => within(passing()).getByRole("button", { expanded: false }).focus());
+    await arrive(told, { errors: errors.slice(0, 1) });
+
+    expect(passed()).toEqual([OFFERS]);
+    await wait(6_100);
+    expect(passed()).toEqual([]);
+  });
+
+  it("goes though the focused Reload was disabled while it waited", async () => {
+    const extension = aService({ id: "extension", state: "red", hint: "reload_extension", connected: false });
+    const told = await open();
+    await arrive(told, { services: { sites: [extension] } });
+    act(() => inCard(fr["services.reload"]).focus());
+    fireEvent.click(inCard(fr["services.reload"]));
+    await wait(10_000);
+
+    expect(passed()).toEqual([fr["settings.service.extension"]]);
+    await wait(6_100);
+    expect(passed()).toEqual([]);
+  });
+
   it("has Reload, stays until applAI answers, says when it did not, and goes once the extension is back", async () => {
     const extension = aService({ id: "extension", state: "red", hint: "reload_extension", connected: false });
     const told = await open();

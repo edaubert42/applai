@@ -217,7 +217,12 @@ export default function NoticeBell({ scanEnds, onOpenSettings }: { scanEnds: num
 function PassingCard({ since, waiting, onGone, children }: { since: string; waiting: boolean; onGone: () => void; children: ReactNode }) {
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
+  const card = useRef<HTMLDivElement>(null);
   const held = hovered || focused || waiting;
+  // A focused button removed or disabled by a redraw sends no blur that can be counted on.
+  useEffect(() => {
+    if (focused && !card.current?.querySelector(":focus:not(:disabled)")) setFocused(false);
+  }, [children, focused]);
   useEffect(() => {
     if (held) return;
     const timer = setTimeout(onGone, PASSING_MS);
@@ -225,6 +230,7 @@ function PassingCard({ since, waiting, onGone, children }: { since: string; wait
   }, [held, since, onGone]);
   return (
     <div
+      ref={card}
       role="status"
       onPointerEnter={() => setHovered(true)}
       onPointerLeave={() => setHovered(false)}
