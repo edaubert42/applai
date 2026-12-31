@@ -305,12 +305,14 @@ describe("a click on a reply's card", () => {
     const server = await start([aReply()], { board: { sent: [app({ contract_type: "permanent" })] } });
     await click(screen.getByRole("button", { name: fr["nav.applications"] }));
 
-    server.board = { exchanges: [app({ contract_type: "permanent", exchange_at: "2026-12-02T10:30:00Z" })] };
+    const moved = { contract_type: "permanent", exchange_at: "2026-12-02T10:30:00Z" } as const;
+    server.board = { exchanges: [app({ ...moved, id: 9, offer_id: 9 }), app(moved)] }; // two rows that look alike
     await toggle();
     await open();
 
     expect(pressed()).toEqual([fr["applications.toggle.in_process"]]);
-    expect(scrolled).toEqual([screen.getByRole("heading", { level: 3, name: "Agent de transit" }).closest("li")]);
+    const [, second] = screen.getAllByRole("heading", { level: 3, name: "Agent de transit" });
+    expect(scrolled).toEqual([second!.closest("li")]);
   });
 
   it("brings back the board from the screen of another application", async () => {

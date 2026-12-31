@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, type Reply } from "../api";
 import ClearButton from "./ClearButton";
+import ReplyMark from "./ReplyMark";
 import RefusalButton from "../shared/RefusalButton";
-import ReplyMark from "../shared/ReplyMark";
 import { Logo } from "../shared/ReviewCard";
 import { useRoundTime } from "../shared/lib/rounds";
 import { useSettings } from "../shared/lib/settings";

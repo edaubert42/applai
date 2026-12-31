@@ -1,5 +1,5 @@
 import type { Reply } from "../api";
-import { useSettings } from "./lib/settings";
+import { useSettings } from "../shared/lib/settings";
 
 const CALENDAR = "M8 2v4M16 2v4M3 10h18M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z";
 const BUBBLE = "M7.9 20A9 9 0 1 0 4 16.1L2 22z";

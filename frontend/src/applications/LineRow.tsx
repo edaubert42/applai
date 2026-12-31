@@ -8,7 +8,7 @@ import { FailureSlot } from "../shared/OneClickButton";
 import { Logo } from "../shared/ReviewCard";
 import RefusalButton from "../shared/RefusalButton";
 import RefusalNote from "./RefusalNote";
-import ReplyMark from "../shared/ReplyMark";
+import ReplyMark from "../header/ReplyMark";
 import RoundButton from "../sent/RoundButton";
 import { DuplicateLine, RowLinks } from "./RowParts";
 import { currentRound, useRoundTime } from "../shared/lib/rounds";
