@@ -6,7 +6,7 @@ conflict fixer run on `agent/*` branches only; the reviewer on every branch (#83
   fixer     the latest CI, Frontend or Screenshots run on the head failed over 1 hour ago, with
             no commit and no agent comment but a `Verdict:` since, and not on a `Fix CI:` commit
             (the fixer's own repair): the sweep dispatches agent-fixer.yml with the run's id.
-            Or the latest `Verdict:` is `Verdict: changes needed` (under 3 total) over 1 hour ago
+            Or the latest `Verdict:` is `Verdict: changes needed` (under 6 total) over 1 hour ago
             with no agent comment and no commit since but `Fix CI:` repairs and merges, which
             fix no finding (ADR 0017): dispatches agent-fixer.yml with the PR number.
   conflict  GitHub marks the PR `CONFLICTING` with main: no CI and no reviewer can run on it, so
@@ -46,7 +46,7 @@ WAIT = timedelta(hours=1)
 RESTARTS = 3  # per PR, a UTC day
 VERDICT = "Verdict:"
 CHANGES = "Verdict: changes needed"
-MAX_REVIEWS = 3
+MAX_REVIEWS = 6  # as agent-fixer.yml (ADR 0029)
 CHECKS = ("CI", "Frontend", "Screenshots")  # the workflows agent-fixer.yml repairs
 REVIEWER = "Agent reviewer"
 STARTED = "Sweep: {} started again"
@@ -146,12 +146,12 @@ def _fixed(run: Run, number: int) -> datetime:
 
 
 def unanswered_changes(thread: list[Item], committed: datetime) -> Item | None:
-    """The latest `Verdict: changes needed` (under 3 total) with no commit or reply since."""
+    """The latest `Verdict: changes needed` (under 6 total) with no commit or reply since."""
     verdicts = [c for c in thread if _login(c) == AGENT and _body(c).startswith(VERDICT)]
     if not verdicts or not _body(verdicts[-1]).startswith(CHANGES):
         return None
     if sum(1 for c in verdicts if _body(c).startswith(CHANGES)) >= MAX_REVIEWS:
-        return None  # third failed review hands over to the owner
+        return None  # the sixth failed review hands over to the owner
     latest = verdicts[-1]
     at = _time(latest)
     if committed > at:

@@ -361,7 +361,8 @@ def test_unanswered_changes_needed_over_an_hour_old_starts_the_fixer():
     comments = {
         7: [_changes(HOUR_1_01)],  # 1st failed review, 1h01 old, no push or reply since
         8: [_changes(timedelta(hours=4)), _changes(HOUR_1_01)],  # 2nd failed review
-        9: [_changes(timedelta(hours=6)), _changes(timedelta(hours=4)), _changes(HOUR_1_01)],  # 3rd
+        9: [_changes(timedelta(hours=6))] * 4 + [_changes(HOUR_1_01)],  # 5th
+        14: [_changes(timedelta(hours=6))] * 5 + [_changes(HOUR_1_01)],  # 6th: the owner's
         10: [_changes(MINUTES_59)],  # < 1h old
         11: [_changes(timedelta(hours=3))],  # head commit is newer (pushed 2h ago)
         12: [_changes(timedelta(hours=2)), _comment(AGENT, "Cannot fix: tool denied.", MINUTES_59)],
@@ -370,12 +371,13 @@ def test_unanswered_changes_needed_over_an_hour_old_starts_the_fixer():
     runs = {n: [_run(500 + n, "Agent reviewer", conclusion="success")] for n in comments}
     prs = [_pr(n) for n in comments]
     github = FakeGitHub(prs, comments, runs, pushed=timedelta(hours=5))
-    github.prs[4] = _pr(11, head=OLD)
+    github.prs[list(comments).index(11)] = _pr(11, head=OLD)
     github.committed[OLD] = _ago(timedelta(hours=2))
     github.runs[11] = [_run(511, "Agent reviewer", head=OLD, conclusion="success")]
     assert _sweep(github) == 0
-    assert github.started == [("fixer-review", 7), ("fixer-review", 8), ("reviewer", 511)]
-    assert github.posted[:2] == [(7, _again("fixer", 1)), (8, _again("fixer", 1))]
+    fixed = [("fixer-review", n) for n in (7, 8, 9)]
+    assert github.started == [*fixed, ("reviewer", 511)]
+    assert github.posted[:3] == [(n, _again("fixer", 1)) for n in (7, 8, 9)]
 
 
 def test_pr_restart_pending_reports_whether_a_pr_agent_is_due(capsys: pytest.CaptureFixture[str]):

@@ -2,7 +2,7 @@
 # - the owner mentions @claude in an issue or a PR (answer, fix review findings, review again);
 # - CI fails on an agent branch (one automatic attempt per failure, never on its own fix);
 # - the reviewer says `changes needed`: 1st time Sonnet fixes, 2nd time the PR becomes `hard`
-#   and Opus fixes, 3rd time the agents stop and hand over to the owner;
+#   and Opus fixes until the 5th, 6th time the agents stop and hand over to the owner (ADR 0029);
 # - the sweep sees an agent PR in conflict with main: the fixer merges main (#836).
 name: Agent fixer
 
@@ -222,7 +222,7 @@ jobs:
           comments_json=$(gh api "repos/$REPO/issues/$PR/comments" --paginate --slurp | jq 'add // []')
           count=$(printf '%s' "$comments_json" | jq '[.[] | select(.user.login == "claude[bot]" and (.body | startswith("Verdict: changes needed")))] | length')
           go=false
-          if [ "$state" = OPEN ] && [ "$cross" = false ] && [ "$count" -lt 3 ] && [[ "$branch" == agent/* ]]; then
+          if [ "$state" = OPEN ] && [ "$cross" = false ] && [ "$count" -lt 6 ] && [[ "$branch" == agent/* ]]; then
             if [ "$EVENT" = issue_comment ]; then
               go=true
             else
@@ -244,17 +244,17 @@ jobs:
             fi
           fi
           { echo "pr=$PR"; echo "count=$count"; echo "branch=$branch"; echo "go=$go"; } >> "$GITHUB_OUTPUT"
-      - name: Third failed review, hand over to the owner
-        if: github.event_name == 'issue_comment' && steps.verdicts.outputs.count >= 3
+      - name: Sixth failed review, hand over to the owner
+        if: github.event_name == 'issue_comment' && steps.verdicts.outputs.count >= 6
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           PR: ${{ steps.verdicts.outputs.pr }}
           OWNER: ${{ github.repository_owner }}
         run: |
-          gh pr comment "$PR" --repo "$REPO" --body "Third failed review: the agents stop here. @$OWNER, this one needs you."
+          gh pr comment "$PR" --repo "$REPO" --body "Sixth failed review: the agents stop here. @$OWNER, this one needs you."
       - name: Second failed review, escalate to hard
-        if: steps.verdicts.outputs.go == 'true' && steps.verdicts.outputs.count == 2
+        if: steps.verdicts.outputs.go == 'true' && steps.verdicts.outputs.count >= 2
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -283,10 +283,10 @@ jobs:
           allow_fork_prs: "false"
           allowed_bots: claude[bot],github-actions[bot]
           restrict_untrusted_prs: "false"
-          # Escalation: Sonnet at medium after the first failed review, Opus at high after the second.
+          # Escalation: Sonnet at medium after the first failed review, Opus at high from the second.
           claude_args: |
-            --model ${{ steps.verdicts.outputs.count == 2 && 'claude-opus-5-6' || 'claude-sonnet-5-6' }}
-            --effort ${{ steps.verdicts.outputs.count == 2 && 'high' || 'medium' }}
+            --model ${{ steps.verdicts.outputs.count >= 2 && 'claude-opus-5-6' || 'claude-sonnet-5-6' }}
+            --effort ${{ steps.verdicts.outputs.count >= 2 && 'high' || 'medium' }}
             --max-turns 100
             --allowedTools "Read,Edit,Write,Glob,Grep,Bash(uv:*),Bash(python3 tools/*),Bash(git:*),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh issue view:*),Bash(gh pr comment:*),Bash(npm ci:*),Bash(npm run:*),Bash(npm test:*)"
           prompt: |
@@ -295,7 +295,7 @@ jobs:
 
             1. Read the review with `gh pr view ${{ steps.verdicts.outputs.pr }} --comments`, the issue the PR closes, and CLAUDE.md.
             2. Make the smallest fix for every finding of the latest review. If you disagree with one, say why in a PR comment instead of changing the code.
-               Never delete or weaken a test or a check.
+               Never delete or weaken a test or a check.${{ steps.verdicts.outputs.count >= 3 && ' Several fixes already failed on this PR: read every earlier verdict too, find the shared cause of what keeps coming back, repair that rather than one more case, and test the neighbouring cases the reviewer would try next.' || '' }}
             3. Iterate with targeted tests (`uv run pytest -q --tb=short <path>`), then run every gate listed in CLAUDE.md once at the end (`uv run pytest -n auto --dist load --maxschedchunk=4 -q --tb=short`, frontend gates only if `frontend/` changed), commit with a message starting with `Fix review:`, and push.
                The push starts a new review.
             4. If a finding is about the PR title or description, rewrite them with
