@@ -18,7 +18,7 @@ from pydantic import BaseModel, ConfigDict
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from applai.models import TAKEN_OVER, Application, DraftAnswer, Label, Offer
+from applai.models import NO_FIELD, TAKEN_OVER, Application, DraftAnswer, Label, Offer
 from applai.orchestrator import Actor, ApplicationState, move
 from applai.profile import Profile
 from applai.text import word_diff as word_diff  # applai.apply.copilot_send's from here
@@ -30,6 +30,7 @@ from applai.texts.draft.answer import (
     sentence_text,
 )
 from applai.texts.draft.company import company_facts
+from applai.texts.draft.kept_texts import in_fields
 from applai.texts.drafting import (
     drafts_open,
     gate_page,
@@ -92,15 +93,19 @@ class Draft(BaseModel):
 
 
 def gate_answers(session: Session, application: Application) -> list[DraftAnswer]:
-    """The answers the application's gate reads: a later gate's, its page's only."""
+    """The answers the application's gate reads: a later gate's, its page's only; never a text no
+    field of the form takes (NO_FIELD)."""
     page = gate_page(session, application)
-    query = select(DraftAnswer).where(DraftAnswer.application_id == application.id)
+    query = in_fields(application.id)
     answers = session.scalars(query.order_by(DraftAnswer.field_index, DraftAnswer.id))
     return [answer for answer in answers if page is None or answer.field_index in page]
 
 
 def refuse_earlier(session: Session, application: Application, answer: DraftAnswer) -> None:
-    """Raise GateRefused for an answer an earlier answers gate checked: its labels stay."""
+    """Raise GateRefused for an answer an earlier answers gate checked: its labels stay; and for a
+    text no field of the form takes (NO_FIELD)."""
+    if answer.field_index == NO_FIELD:
+        raise GateRefused(f"Answer {answer.id} is in no field of the form.")
     page = gate_page(session, application)
     if page is not None and answer.field_index not in page:
         raise GateRefused(f"Answer {answer.id} was checked at an earlier answers gate.")

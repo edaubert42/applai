@@ -29,7 +29,7 @@ from applai.form.review.problems import (
     merged_fields,
 )
 from applai.form.unread_fields import join, joining
-from applai.models import REVIEW_STOPPED, Application, DraftAnswer, Offer
+from applai.models import NO_FIELD, REVIEW_STOPPED, Application, DraftAnswer, Offer
 from applai.offers.triage import prompt_facts
 from applai.orchestrator import SENT_STATES, Actor, ApplicationState, move
 from applai.profile import Profile
@@ -100,6 +100,7 @@ def _review(
         offer = session.get_one(Offer, app.offer_id)
         checked = session.scalars(select(DraftAnswer).where(
             DraftAnswer.application_id == application_id,
+            DraftAnswer.field_index != NO_FIELD,
             DraftAnswer.status.in_([AnswerStatus.ACCEPTED, AnswerStatus.EDITED]),
         ).order_by(DraftAnswer.field_index))  # fmt: skip
         page = joining(app)

@@ -4,13 +4,14 @@ follows its field, the fill and its review are forgotten, planned again at the n
 from collections import Counter
 from typing import Any
 
-from sqlalchemy import select, update
+from sqlalchemy import update
 from sqlalchemy.orm import Session
 
-from applai.models import Application, DraftAnswer, Label, forget_fill
+from applai.models import Application, Label, forget_fill
 from applai.text import fold
 from applai.texts.draft.answer import COVER_LETTER
 from applai.texts.draft.fields import drafted_fields
+from applai.texts.draft.kept_texts import in_fields
 
 
 def _places(fields: list[dict[str, Any]]) -> dict[tuple[str, str, int], int]:
@@ -30,8 +31,7 @@ def carry_over(session: Session, application: Application, fields: list[dict[str
     places, letter = _places(fields), drafted_fields(fields)[1]
     now_at = {old: places.get(key) for key, old in _places(application.form_fields or []).items()}
     variants = dict(application.answer_variants or {})
-    of_it = select(DraftAnswer).where(DraftAnswer.application_id == application.id)
-    for answer in session.scalars(of_it).all():
+    for answer in session.scalars(in_fields(application.id)).all():
         is_letter = answer.kind == COVER_LETTER
         at = letter if is_letter else now_at.get(answer.field_index)
         if at is None or (at == letter and not is_letter):  # the slot is the letter's alone

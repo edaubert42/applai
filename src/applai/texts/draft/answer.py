@@ -180,6 +180,11 @@ def letter_closing(language: str, formal: bool) -> str:
     return _FORMAL_CLOSINGS[language] if formal else _LETTER_ENDS[language][1]
 
 
+def greeting_language(letter: str) -> str | None:
+    """The language a letter was drafted in, by the greeting code gave it; none for another text."""
+    return next((lang for lang, ends in _LETTER_ENDS.items() if letter.startswith(ends[0])), None)
+
+
 def answer_text(  # noqa: PLR0913 - each argument a part of the text, as its callers hold them
     kind: str,
     field: dict[str, Any],

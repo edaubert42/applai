@@ -4,8 +4,8 @@ models are mocked.
 
 Paths of resume_asked_at: asked again, its 10 minutes over, the tab posted (another, copilot's own,
 the agent's), two posts at once, a post as it is asked again, a refused post, the extension's click,
-Take over, the form read meanwhile, by hand, the offer closed, validated, sent, dropped then
-rescued."""
+Take over, the form read meanwhile, the offer closed, validated, sent, dropped then rescued. By
+hand: test_by_hand_resumed.py."""
 
 from collections.abc import Callable
 from datetime import timedelta
@@ -137,7 +137,9 @@ REFUSED: list[tuple[str, dict[str, Any], str]] = [
     ("dropped", {}, "refused_dropped"),
     ("validated", {}, "refused_validated"),
     ("validated", {"send_authorized_at": AT}, "refused_validated"),
-    ("created", {"by_hand_at": AT}, "refused_by_hand"),
+    ("sent", {"by_hand_at": AT}, "refused_sent"),
+    ("dropped", {"by_hand_at": AT}, "refused_dropped"),
+    ("created", {"by_hand_at": AT, "closed_at": AT}, "refused_offer_closed"),
     ("reviewed", {"closed_at": AT}, "refused_offer_closed"),
 ]
 
@@ -490,7 +492,6 @@ def _drop(client: TestClient, aid: int) -> Any:
         (_authorize, "validated", "refused_validated"),
         (_send, "sent", "refused_sent"),
         (_drop, "dropped", "refused_dropped"),
-        ({"by_hand_at": AT}, "form_checked", "refused_by_hand"),
         ({"closed_at": AT}, "form_checked", "refused_offer_closed"),
     ],
 )

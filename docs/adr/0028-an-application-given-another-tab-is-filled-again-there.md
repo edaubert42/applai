@@ -10,7 +10,7 @@ An unfinished application often has no tab left: the candidate closed it, or the
 - **Refused, nothing written**: while the form_filler works on it in another tab, and once validated, as applAI may be about to send it.
 - **The same tab given again changes nothing**; only a step that failed starts again.
 
-By hand is refused here. It will hold until the candidate resumes the application (#1538).
+**By hand holds until the candidate resumes the application** (#1538). The ask alone changes nothing; once its tab is given, the application is copilot's for good, its tab closed or not, and its URL added again is refused. Its texts are kept word for word. The letter goes in the form's letter slot, on each page that has one, and an answer in the only field with its label. A text no field takes stays stored, shown nowhere, and is never cut. Its checked CV gives its title and its photo to the one sent, and no other is tailored. The click on the offer still refuses an application by hand.
 
 ## Considered options
 

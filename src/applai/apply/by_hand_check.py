@@ -115,6 +115,21 @@ def kept_file(
     return content
 
 
+def keep_cv(application: Application, data_dir: Path) -> None:
+    """Give an application resumed (by_hand.hand_over) the CV its last check kept, by its title and
+    photo, as its tailored one: no other is tailored. Nothing without one, in another language than
+    the application's, or with a CV tailored before it was by hand, which stays."""
+    try:
+        made = json.loads((checked_dir(data_dir, application.id) / MADE).read_bytes())[CV]["made"]
+    except (OSError, ValueError, KeyError):
+        return
+    kept = kept_file(data_dir, application.id, CV, made) is not None
+    cv = CvChoice.model_validate(made)
+    if kept and application.cv_photo is None and cv.lang == application.copilot_language:
+        application.cv_headline, application.cv_error = cv.title.strip(), None
+        application.cv_photo = application.copilot_photo = "with" if cv.photo else "without"
+
+
 def kept_letter(session: Session, data_dir: Path, application: Application) -> bytes | None:
     """The letter the last check kept, while its text and language are those checked."""
     made = _letter_made(session, application)

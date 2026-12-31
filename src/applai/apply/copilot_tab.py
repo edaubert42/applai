@@ -7,21 +7,24 @@
   « already applied », by hand and copilot's own click ask for none. Until its tab is posted, no
   form_reader reads it (applai.texts.form_reader.to_read).
 - ask_unfinished(), POST /api/applications/{id}/resume (applai.api.apply): the candidate asks for
-  the tab of an unfinished application, at any step (resume_asked_at). Refused with a code, nothing
-  written, when no tab can make it copilot's (copilot_take_over.out_of_reach), when the site closed
-  its offer, or without a CV in its language. No state moves and no agent starts before the tab.
+  the tab of an unfinished application, at any step (resume_asked_at), by hand too. Refused with a
+  code, nothing written, when no tab can make it copilot's (copilot_take_over.out_of_reach), when
+  the site closed its offer, or without a CV in its language. No state moves and no agent starts
+  before the tab, and one by hand stays so.
 
 GET /api/browser/code-fills lists both, once each, none in the demo. An accepted offer is listed
 once its form's URL step ended: the form's URL, else the offer's page for a LinkedIn offer with no
 link (its Easy Apply); one whose form's URL was not found waits for the candidate's paste. A
 resumed application is listed in front, whatever that step gave, for LISTED after its ask: no tab
 opens by surprise when Chrome comes back later. It waits while the form_reader reads its form in a
-tab of its own.
+tab of its own, and one by hand while a text of it is written, which would be lost.
 
 POST /api/browser/code-fills/{id}/tab gives a listed application its tab (open_tab; the route is
 applai.api.apply.code_fill_tab, above the pipeline), one opened just before LISTED ended too. It
 goes on from its step there as at the click on « Remplir avec applAI » (applai.apply.copilot.go_on)
 with code_fill: no form_reader starts before the extension's first read (applai.apply.code_fill).
+One by hand becomes copilot's first, for good, with its texts and its checked CV
+(applai.apply.by_hand.hand_over, by_hand_check.keep_cv).
 But its own copilot tab once the candidate took it over there stays theirs, and the tab an agent
 filled its form in is taken over (ADR 0023), or left as it is while an agent works on it. Under the
 database's write lock, so of two posts one wins; an application not listed: 409, unknown: 404; 503
@@ -36,8 +39,11 @@ from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
+from starlette.datastructures import State
 
 from applai.agents import AgentRunner, AlreadyRunning, locked_subject
+from applai.apply.by_hand import hand_over, resumed_language
+from applai.apply.by_hand_check import keep_cv
 from applai.apply.copilot import NO_CV, UNFILLED, Refused, cv_languages, start_again
 from applai.apply.copilot_take_over import filled_in, out_of_reach, take_over
 from applai.chrome.extension import BROWSER_PREFIX, record_extension_version
@@ -50,6 +56,7 @@ from applai.orchestrator import ApplicationState
 from applai.profile import ProfileError
 from applai.texts import form_reader
 from applai.texts.capture import LINKEDIN_NO_LINK
+from applai.texts.draft.agent import AGENT as DRAFTING
 
 router = APIRouter(prefix=BROWSER_PREFIX, dependencies=[Depends(record_extension_version)])
 LISTED = timedelta(minutes=10)  # how long after its ask a resumed application is listed
@@ -81,7 +88,8 @@ class TabOpened(BaseModel):
 def ask(session: Session, application: Application, data_dir: Path, now: datetime) -> None:
     """Mark an application « Intéressé » just accepted as asking for a tab, when its offer's
     language has a CV source, in the caller's session."""
-    if _no_cv(application, session.get_one(Offer, application.offer_id), data_dir) is None:
+    offer = session.get_one(Offer, application.offer_id)
+    if _no_cv(session, application, offer, data_dir) is None:
         application.tab_asked_at = now
 
 
@@ -91,7 +99,7 @@ def ask_unfinished(
     """Keep the candidate's ask for the tab of an unfinished application, in the caller's
     transaction. Raises Refused."""
     app, offer = _known(session, user_id, application_id)
-    if why := _refusal(app, offer) or _no_cv(app, offer, data_dir):
+    if why := _refusal(app, offer) or _no_cv(session, app, offer, data_dir):
         raise Refused(409, why)
     app.resume_asked_at = now
 
@@ -121,11 +129,12 @@ def asked(request: Request) -> list[TabAsked]:
 
 
 def open_tab(
-    session: Session, runner: AgentRunner, application_id: int, tab_id: int, now: datetime
+    session: Session, state: State, application_id: int, tab_id: int, now: datetime
 ) -> tuple[Application, Given]:
     """Give the listed application its tab and end its ask. The session holds the database's write
     lock from here, so a second post reads what the first one gave; it is committed, unless copilot
     goes on: the caller has it do so in that same transaction. Raises Refused, nothing written."""
+    runner = state.watch.runner
     app, offer = _known(session, LOCAL_USER_ID, application_id)
     accepted = session.scalar(select(ASKING).where(Application.id == app.id))
     why = _held_back(runner, app, offer)
@@ -134,6 +143,9 @@ def open_tab(
     if why is not None and not accepted:
         raise Refused(409, why)
     app.resume_asked_at = None
+    if app.by_hand_at is not None:
+        hand_over(session, app, now)
+        keep_cv(app, state.data_dir)
     given: Given = "new_tab"
     if app.copilot_tab_id == tab_id:
         if app.copilot_taken_over_at is None or app.state not in UNFILLED:
@@ -187,21 +199,28 @@ def _refusal(app: Application, offer: Offer) -> str | None:
 
 
 def _held_back(runner: AgentRunner | None, app: Application, offer: Offer) -> str | None:
-    """Why a resumed application gets no tab now, if any: it cannot be resumed any more, or the
-    form_reader reads its form in a tab of its own, whose end it waits for."""
-    subject = locked_subject(application_id=app.id)
-    reading = runner is not None and runner.held(form_reader.AGENT, subject) > 0
-    if reading and app.copilot_tab_id is None:
-        return _refusal(app, offer) or f"The form of application {app.id} is being read."
-    return _refusal(app, offer)
+    """Why a resumed application gets no tab now, if any: it cannot be resumed any more, or it waits
+    for the end of the form_reader, which reads its form in a tab of its own, or by hand, of the
+    run that writes a text of it."""
+    why, subject = _refusal(app, offer), locked_subject(application_id=app.id)
+    if why is not None or runner is None:
+        return why
+    if runner.held(form_reader.AGENT, subject) and app.copilot_tab_id is None:
+        return f"The form of application {app.id} is being read."
+    # a text rejected is drafted again with no lock (applai.api.texts.decide_answer)
+    writing = runner.held(DRAFTING, subject) or app.id in runner.running()
+    if writing and app.by_hand_at is not None:
+        return f"A text of application {app.id} is being written."
+    return None
 
 
-def _no_cv(app: Application, offer: Offer, data_dir: Path) -> str | None:
+def _no_cv(session: Session, app: Application, offer: Offer, data_dir: Path) -> str | None:
     """The code of a profile with no CV source in the application's language: the one its texts
     were drafted in, else the offer's."""
     try:
         languages = cv_languages(data_dir)
     except ProfileError:  # Drafting records it on the application, as at copilot's start
         return None
-    language = letter_language(offer, app)
+    by_hand = app.by_hand_at is not None
+    language = resumed_language(session, app) if by_hand else letter_language(offer, app)
     return None if language in languages else NO_CV[language]

@@ -49,6 +49,7 @@ from applai.form.validation import OFFER_CLOSED, drop_closed_offer
 from applai.models import (
     BLOCKED,
     HANDED_OVER,
+    NO_FIELD,
     Application,
     DraftAnswer,
     Offer,
@@ -176,7 +177,7 @@ def _drafted_answers(session: Session, *where: ColumnElement[bool]) -> dict[int,
     query = (
         select(DraftAnswer)
         .join(Application, Application.id == DraftAnswer.application_id)
-        .where(Application.state == _S.DRAFTED, *where)
+        .where(Application.state == _S.DRAFTED, DraftAnswer.field_index != NO_FIELD, *where)
         .order_by(DraftAnswer.field_index, DraftAnswer.id)
     )
     found: dict[int, list[DraftAnswer]] = {}

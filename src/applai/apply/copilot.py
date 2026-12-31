@@ -48,7 +48,6 @@ from applai.models import (
     TAKEN_OVER,
     Application,
     CvChange,
-    DraftAnswer,
     Offer,
     OfferOrigin,
     OfferState,
@@ -66,6 +65,7 @@ from applai.texts.correct import close_gate
 from applai.texts.cv import Lang, offer_language
 from applai.texts.draft.answer import AnswerStatus
 from applai.texts.draft.fields import last_page
+from applai.texts.draft.kept_texts import in_fields
 from applai.watch import mail
 from applai.watch.details import PageError, describe_offer
 from applai.watch.match.offer import same_offer
@@ -326,9 +326,8 @@ def pass_answers_gate(session: Session, application: Application) -> bool:
     by Filling, and the judge's warnings are not read. Whether the gate was passed."""
     if application.copilot_at is None:
         return False
-    answers = select(DraftAnswer).where(DraftAnswer.application_id == application.id)
     changes = select(CvChange).where(CvChange.application_id == application.id)
-    for row in [*session.scalars(answers), *session.scalars(changes)]:
+    for row in [*session.scalars(in_fields(application.id)), *session.scalars(changes)]:
         if row.status == AnswerStatus.PENDING:
             row.status = AnswerStatus.ACCEPTED
     close_gate(session, application, Actor.COPILOT)

@@ -101,9 +101,7 @@ def code_fill_tab(
     watch, now = _watch(request), utc(s.clock())
     with Session(s.engine) as session:
         try:
-            app, given = copilot_tab.open_tab(
-                session, watch.runner, application_id, body.tab_id, now
-            )
+            app, given = copilot_tab.open_tab(session, s, application_id, body.tab_id, now)
         except copilot.Refused as refused:
             raise HTTPException(refused.status, str(refused)) from None
         started = copilot.Started(offer_id=app.offer_id, application_id=app.id)

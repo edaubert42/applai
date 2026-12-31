@@ -24,6 +24,7 @@ from applai.models import Application, DraftAnswer, Label
 from applai.orchestrator import ENDED_STATES, SENT_STATES, Actor, ApplicationState, move
 from applai.texts.correct import ANSWERS_LEVEL, word_diff
 from applai.texts.draft.answer import AnswerStatus
+from applai.texts.draft.kept_texts import in_fields
 
 # What the send's label says when it went out before Review's result, or over a blocking problem.
 REVIEW_RUNNING, REVIEW_BLOCKING = "review_running", "review_blocking"
@@ -146,7 +147,7 @@ def record_sent(
         by_field = {at: (filled, sent) for at, _, filled, sent in compared}
         gated = select(Label.answer_id).where(Label.decision.in_(("accepted", "edited")))
         labeled = set(session.scalars(gated.where(Label.application_id == app.id)))
-        query = select(DraftAnswer).where(DraftAnswer.application_id == app.id)
+        query = in_fields(app.id)
         for answer in session.scalars(query.order_by(DraftAnswer.field_index, DraftAnswer.id)):
             if (at := _answer_field(app, answer)) is not None and at in by_field:
                 filled, sent = by_field[at]

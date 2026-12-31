@@ -145,10 +145,10 @@ def _ended(error: str | None) -> bool:
 
 
 def out_of_reach(app: Application) -> str | None:
-    """Why no tab can make the application copilot's, the first cause that holds, if any."""
+    """Why no tab can make the application copilot's, the first cause that holds, if any. By hand is
+    none: its candidate may resume it (applai.apply.copilot_tab)."""
     state = app.state
     causes = (
-        (app.by_hand_at is not None, BY_HAND),
         (state == ApplicationState.SENT, SENT),
         (state == ApplicationState.REFUSED, REFUSED),
         (state == ApplicationState.DROPPED, DROPPED),
@@ -161,6 +161,8 @@ def _refusal(app: Application, tab_id: int) -> str | None:
     """Why the tab cannot take the application over, the first cause that holds, if any."""
     copilot = app.copilot_at is not None
     unlocked = not copilot and tab_id not in (app.lock_tab, app.read_tab)
+    if app.by_hand_at is not None:
+        return BY_HAND
     causes = (
         (copilot and app.copilot_tab_id is None, TAB_CLOSED),
         (copilot and app.copilot_tab_id != tab_id, ELSEWHERE),
