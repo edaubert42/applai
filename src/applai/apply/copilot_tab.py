@@ -133,7 +133,10 @@ def asked(request: Request) -> list[TabAsked]:
 
 def _its_tab(app: Application) -> int | None:
     """The tab the extension brings back: copilot's, else the last the form_filler worked in.
-    Before the form is read, the agents' tab is the form_reader's: never that one."""
+    Before the form is read, the agents' tab is the form_reader's: never that one. By hand, none:
+    hand_over forgets the tab it had, whose lock the extension would wait for to read the form."""
+    if app.by_hand_at is not None:
+        return None
     if app.copilot_at is not None:
         return app.copilot_tab_id
     return app.lock_tab if app.state != ApplicationState.CREATED else None
