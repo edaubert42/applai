@@ -15,7 +15,8 @@ import pytest
 import yaml
 from auto_merge import main
 
-WORKFLOWS = Path(__file__).parents[1] / ".github/workflows"
+ROOT = Path(__file__).parents[1]
+WORKFLOWS = ROOT / ".github/workflows"
 REPO = "example/applai"
 REVIEWER = "claude[bot]"
 HEAD = "4f1c2b0a9d"
@@ -264,6 +265,38 @@ def test_a_lowered_baseline_beside_another_protected_file_waits_for_the_owner(
         assert _merge(gh := FakeGh(files=files), summary) == 0
         assert gh.written("pr", "merge") == []
         assert summary.read_text().splitlines()[-1] == f"Not merged #12: changes {path}."
+
+
+# Files of tools/ and docs/adr/ that wait for no one (ADR 0029).
+DRAWING = {"tools/screenshot.py", "tools/panel_screen.py", "tools/demo_gif.py"}
+OWNERS_ADRS = {
+    *("0001", "0003", "0011", "0012", "0014", "0004", "0008"),  # data, sending, autonomy, facts
+    *("0009", "0010", "0015", "0017", "0021", "0022", "0029"),  # the agents that build applAI
+}
+TOOLS = {f"tools/{path.name}" for path in (ROOT / "tools").iterdir() if path.is_file()}
+ADRS = {f"docs/adr/{path.name}" for path in (ROOT / "docs/adr").iterdir()}
+OPEN = {a for a in ADRS if a[9:13] not in OWNERS_ADRS} | DRAWING | {"tools/ui_labels.json"}
+NEW_ADR = "docs/adr/0099-copilot-reads-the-page-twice.md"
+
+
+def test_a_ready_pr_that_changes_a_screenshot_tool_or_a_product_adr_merges_itself(summary: Path):
+    for path in {*OPEN, NEW_ADR}:
+        files = [{"filename": path}, {"filename": "src/applai/offers.py"}]
+        assert _merge(gh := FakeGh(files=files), summary) == 0
+        assert len(gh.written("pr", "merge")) == 1, path
+
+
+def test_every_other_tool_and_the_owner_s_adrs_wait_even_beside_a_file_that_merges(summary: Path):
+    new = {"tools/screenshot_rules.py", "tools/new/screenshot.py", "docs/adr/0029-agents.md"}
+    for path in {*TOOLS, *ADRS, *PROTECTED, *new} - OPEN:
+        for files in (
+            [{"filename": path}],
+            [{"filename": "tools/screenshot.py"}, {"filename": NEW_ADR}, {"filename": path}],
+            [{"filename": NEW_ADR, "previous_filename": path}],
+        ):
+            assert _merge(gh := FakeGh(files=files), summary) == 0
+            assert gh.written("pr", "merge") == [], path
+            assert summary.read_text().splitlines()[-1] == f"Not merged #12: changes {path}."
 
 
 @pytest.mark.parametrize("by", TRIGGERS)

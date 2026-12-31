@@ -9,7 +9,8 @@ merge uses MERGE_TOKEN, the owner's token: it passes the ruleset's code owner re
 merge by a person it starts agent-unblock and agent-learner like the owner's own merges.
 Blocked, it says why in the job summary only; a failing merge posts one PR comment.
 A PR merged by another run is `not open`. A PR that changes the gates or the rules waits for the
-owner, unless it only lowers tools/structure_baseline.txt (ADR 0021). While the latest run of CI or
+owner, unless it only lowers tools/structure_baseline.txt (ADR 0021), or changes a screenshot tool
+or an ADR about the product (ADR 0029). While the latest run of CI or
 Frontend on main is red, only the PR that closes the red-main issue merges (ADR 0022); `--branch
 main`, run when one turns green there, tries every open PR, as no check of theirs completes again.
 
@@ -29,6 +30,17 @@ from red_main import LABEL as RED_MAIN
 from structure import BASELINE
 
 PROTECTED = (".github/", "tools/", "docs/adr/")  # the gates, this job, the rules; and CLAUDE.md
+# Under PROTECTED, what merges itself all the same (ADR 0029): the tools that only draw a PR's
+# images, and each ADR but these: private data, sending, autonomy, facts, the agents that build
+# applAI. An ADR that amends one of them edits it (tools/adr_links.py), so it waits too.
+DRAWING = {
+    *("tools/screenshot.py", "tools/panel_screen.py"),
+    *("tools/demo_gif.py", "tools/ui_labels.json"),
+}
+OWNERS_ADRS = {
+    *("0001", "0003", "0004", "0008", "0009", "0010", "0011"),
+    *("0012", "0014", "0015", "0017", "0021", "0022", "0029"),
+}
 VERDICT = "Verdict: "
 READY = "Verdict: ready to merge"
 MAIN_CHECKS = ("ci.yml", "frontend-ci.yml")
@@ -55,9 +67,18 @@ def lowers_baseline(file: dict[str, Any]) -> bool:
     return all(path in old and number < old[path] for path, number in new.items())
 
 
+def waits(path: str) -> bool:
+    """Whether a change to this file is the owner's to merge."""
+    if adr := re.fullmatch(r"docs/adr/(\d{4})-[^/]+\.md", path):
+        return adr[1] in OWNERS_ADRS
+    return path not in DRAWING and (
+        path.startswith(PROTECTED) or path.split("/")[-1] == "CLAUDE.md"
+    )
+
+
 def refusal(run: Run, number: int, pr: dict[str, Any]) -> str | None:
     """Why the PR must not merge itself, or None: an open PR of this repository that changes no
-    file under PROTECTED nor a CLAUDE.md (renamed from one included), but to lower BASELINE."""
+    file that waits for the owner (renamed from one included), but to lower BASELINE."""
     if pr["state"] != "OPEN":
         return "not open"
     if pr["isCrossRepository"]:
@@ -68,7 +89,7 @@ def refusal(run: Run, number: int, pr: dict[str, Any]) -> str | None:
         if lowers_baseline(file):
             continue
         for path in (file["filename"], file.get("previous_filename")):
-            if path and (path.startswith(PROTECTED) or path.split("/")[-1] == "CLAUDE.md"):
+            if path and waits(path):
                 return f"changes {path}"
     return None
 
