@@ -1,4 +1,4 @@
-"""The routes of the watch: scans, company logos, and the refusals read in a mail."""
+"""The routes of the watch: scans, company logos, and the replies read in a mail."""
 
 # The helpers the modules share keep their underscore, as in app.py before the split.
 # pyright: reportPrivateUsage=false
@@ -12,7 +12,7 @@ from applai.api.deps import _company_logos, _Scanner, _Session
 from applai.models import LOCAL_USER_ID, Scan
 from applai.models.base import utc
 from applai.pipeline.scanner import ScanRefused, ScanStatus
-from applai.watch import refusal_notice
+from applai.watch import kept_replies
 from applai.watch.account import linkedin_stop
 from applai.watch.page.logos import IMAGE_TYPES, LOGOS_DIR
 from applai.watch.scan import SCAN_ERRORS_LOCK
@@ -22,21 +22,43 @@ router = APIRouter(prefix="/api")
 
 @router.post("/applications/{application_id}/refusal/seen", status_code=204)
 def refusal_seen(
-    application_id: int, session: _Session, request: Request, body: refusal_notice.SeenRequest
+    application_id: int, session: _Session, request: Request, body: kept_replies.SeenRequest
 ) -> None:
     """« Vu »: take a refusal read in a mail off the header's notice; the application keeps its
     state. 409 when it is not the refusal now stored."""
-    refusal_notice.mark_seen(
+    kept_replies.mark_seen(
         session, LOCAL_USER_ID, application_id, body, utc(request.app.state.clock())
     )
 
 
 @router.get("/refusals/unseen")
-def unseen_refusals(session: _Session, request: Request) -> list[refusal_notice.Unseen]:
+def unseen_refusals(session: _Session, request: Request) -> list[kept_replies.Unseen]:
     """The refusals read in a mail that the candidate has not marked seen, newest first."""
-    refusals = refusal_notice.unseen(session, LOCAL_USER_ID)
+    refusals = kept_replies.unseen(session, LOCAL_USER_ID)
     _company_logos(request, refusals)
     return refusals
+
+
+@router.get("/replies")
+def replies(session: _Session, request: Request) -> list[kept_replies.Kept]:
+    """The replies of companies read in a mail that the candidate has not cleared, newest first."""
+    found = kept_replies.kept(session, LOCAL_USER_ID)
+    _company_logos(request, found)
+    return found
+
+
+@router.post("/replies/seen", status_code=204)
+def replies_seen(session: _Session, request: Request, body: kept_replies.Marked) -> None:
+    """Mark these replies seen; no application moves."""
+    now = utc(request.app.state.clock())
+    kept_replies.mark(session, LOCAL_USER_ID, body.ids, "seen_at", now)
+
+
+@router.post("/replies/clear", status_code=204)
+def clear_replies(session: _Session, request: Request, body: kept_replies.Marked) -> None:
+    """Take these replies off the list; no application moves."""
+    now = utc(request.app.state.clock())
+    kept_replies.mark(session, LOCAL_USER_ID, body.ids, "cleared_at", now)
 
 
 @router.post("/linkedin/stops/{stop_id}/resume", status_code=204)

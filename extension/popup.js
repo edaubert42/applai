@@ -202,8 +202,10 @@ function form(tab, card, preview, key) {
     if (status.ok) progress(tab, card, status.data);
     else answered(status.status);
   });
+  const earlier = preview.earlier_application;
   show(
     offerCard(card),
+    earlier && h("p", { class: "earlier" }, t(earlier.count > 1 ? "window.earlier" : "window.earlier.one", { n: earlier.count, company: earlier.company, title: earlier.title })),
     h("div", { class: "label" }, t("window.language")),
     segmented("language", LANGUAGES.map((id) => [id, languageName(id)]), language, (id) => (language = id), missing),
     missing.map((id) => h("p", { class: "hint" }, lookup(`window.no_cv.${id}`))),

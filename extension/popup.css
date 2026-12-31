@@ -80,6 +80,7 @@ i.dot.off { background: var(--status-red); box-shadow: 0 0 0 3px #ff6b6133; }
   text-transform: uppercase;
 }
 .hint { margin: -6px 0 0; color: var(--muted); font-size: 12px; }
+.earlier { margin: 0; color: var(--unknown); overflow-wrap: anywhere; }
 
 .seg {
   display: flex;

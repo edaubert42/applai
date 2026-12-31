@@ -1,15 +1,15 @@
 """Applications: the company contact found in the candidate's mails, and when the last check for one
 ended (#1551).
 
-Revision ID: 0090
-Revises: 0089
+Revision ID: 0091
+Revises: 0090
 """
 
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0090"
-down_revision: str | None = "0089"
+revision = "0091"
+down_revision: str | None = "0090"
 branch_labels: str | None = None
 depends_on: str | None = None
 

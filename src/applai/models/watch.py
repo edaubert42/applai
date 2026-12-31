@@ -32,6 +32,28 @@ class MailRead(Base):
     agent_read: Mapped[bool | None]
 
 
+class CompanyReply(Base):
+    """A reply of a company read in a mail (applai.watch.kept_replies), on one application, listed
+    until the candidate clears it. A second mail adds its own row. No id is given twice, so a page
+    still showing one taken away never marks a later one."""
+
+    __tablename__ = "company_replies"
+    __table_args__ = ({"sqlite_autoincrement": True},)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int]
+    application_id: Mapped[int] = mapped_column(ForeignKey("applications.id"))
+    kind: Mapped[str]  # applai.watch.kept_replies.Kind
+    quote: Mapped[str]  # the mail's sentence that says it
+    received_at: Mapped[datetime]  # the mail's date
+    # The round an interview's mail is about; none when unknown, or once deleted.
+    round_id: Mapped[int | None] = mapped_column(
+        ForeignKey("interview_rounds.id", ondelete="SET NULL")
+    )
+    seen_at: Mapped[datetime | None]
+    cleared_at: Mapped[datetime | None]
+
+
 class CompanyRating(Base):
     """A company's Glassdoor rating, kept once per company (applai.watch.glassdoor).
 
