@@ -3,7 +3,6 @@ apprenticeship): its title's when that names one traineeship, then the offer's o
 title's, then its description's."""
 
 import re
-import unicodedata
 from collections.abc import Iterator, Mapping
 
 from applai.text import fold, reads_english
@@ -67,17 +66,9 @@ _PARTS = re.compile(r"\s-|-\s|[\N{EN DASH}\N{EM DASH}()\[\]|:/,]")
 _STG_TITLE = re.compile(r"^\s*STG\s*[-\N{EN DASH}]\s", re.IGNORECASE)
 
 
-_BOUNDARY = "\x00"
-_NON_WORD_OR_BOUNDARY = re.compile(r"[^a-z0-9\x00]+")
-_BOUNDARY_SEP = re.compile(r"\s*\x00\s*")
-
-
 def _named_in(text: str, words: Mapping[str, str]) -> list[str]:
     """The contracts a text names, each once, in the order of words."""
-    marked = _PARTS.sub(f" {_BOUNDARY} ", text).replace("\N{RIGHT SINGLE QUOTATION MARK}", " ")
-    ascii_only = unicodedata.normalize("NFKD", marked).encode("ascii", "ignore").decode("ascii")
-    cleaned = _NON_WORD_OR_BOUNDARY.sub(" ", ascii_only.lower()).strip()
-    folded = f" {_BOUNDARY_SEP.sub(' | ', cleaned)} "
+    folded = f" {' | '.join(map(fold, _PARTS.split(text)))} "
     folded = _NO_CONTRACT.sub(" ", folded)
     return list(dict.fromkeys(named for word, named in words.items() if f" {word} " in folded))
 

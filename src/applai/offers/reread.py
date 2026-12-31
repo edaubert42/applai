@@ -15,7 +15,7 @@ from datetime import datetime, timedelta
 
 import httpx2
 from sqlalchemy import Engine, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, defer
 
 from applai.agents import AgentError
 from applai.models import Offer, OfferState, Triage
@@ -63,7 +63,11 @@ def request(offer: Offer, triage: Triage | None, min_score: int, now: datetime) 
 
 def asked(session: Session) -> list[Offer]:
     """The offers whose page the extension is waiting to send, oldest ask first."""
-    pending = select(Offer).where(Offer.reread_requested_at.is_not(None))
+    pending = (
+        select(Offer)
+        .options(defer(Offer.description))
+        .where(Offer.reread_requested_at.is_not(None))
+    )
     return list(session.scalars(pending.order_by(Offer.reread_requested_at, Offer.id)))
 
 

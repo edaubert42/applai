@@ -8,7 +8,7 @@ Revises: 0092
 import sqlalchemy as sa
 from alembic import op
 
-from applai.offers.contract import offer_contract_type
+from applai.models.contract import offer_contract_type
 
 revision = "0093"
 down_revision: str | None = "0092"

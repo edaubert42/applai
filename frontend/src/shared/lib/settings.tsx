@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import en from "../../locales/en.json";
 import fr from "../../locales/fr.json";
 import { applyTheme, type ThemeName } from "./theme";
@@ -8,17 +8,6 @@ export type MessageKey = keyof typeof fr;
 
 // Typed against the French file: a key missing from English fails the typecheck.
 const messages: Record<Language, Record<MessageKey, string>> = { fr, en };
-
-const timeFormatter = (lang: Language) =>
-  new Intl.DateTimeFormat(lang, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
-const dateFormatter = (lang: Language) =>
-  new Intl.DateTimeFormat(lang, { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
-const dayFormatter = (lang: Language) =>
-  new Intl.DateTimeFormat(lang, { day: "numeric", month: "short" });
-
-const TIME_FORMATS: Record<Language, Intl.DateTimeFormat> = { fr: timeFormatter("fr"), en: timeFormatter("en") };
-const DATE_FORMATS: Record<Language, Intl.DateTimeFormat> = { fr: dateFormatter("fr"), en: dateFormatter("en") };
-const DAY_FORMATS: Record<Language, Intl.DateTimeFormat> = { fr: dayFormatter("fr"), en: dayFormatter("en") };
 
 interface Settings {
   language: Language;
@@ -55,10 +44,10 @@ export function useStored<T extends string>(key: string, allowed: readonly T[] |
 export function SettingsProvider({ children }: { children: ReactNode }) {
   const [language, storeLanguage] = useStored<Language>("applai.language", ["fr", "en"], "fr");
   const chosen = useRef(false);
-  const setLanguage = useCallback((next: Language) => {
+  const setLanguage = (next: Language) => {
     chosen.current = true;
     storeLanguage(next);
-  }, [storeLanguage]);
+  };
   const [theme, setTheme] = useStored<ThemeName>("applai.theme", ["dark", "light"], "dark");
 
   useEffect(() => {
@@ -71,31 +60,41 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     if (chosen.current) window.postMessage({ type: "applai-language" }, window.location.origin);
   }, [language]);
 
-  const value = useMemo<Settings>(() => {
-    const t: Settings["t"] = (key, values = {}) =>
-      messages[language][key].replace(/\{(\w+)\}/g, (_, name: string) => String(values[name] ?? ""));
-    const lookup: Settings["lookup"] = (key) =>
-      Object.hasOwn(messages[language], key) ? messages[language][key as MessageKey] : undefined;
-    const formatTime = (iso: string) => TIME_FORMATS[language].format(new Date(iso));
-    const formatDate = (date: string) => DATE_FORMATS[language].format(new Date(`${date}T00:00:00Z`));
-    const formatDay = (iso: string) => DAY_FORMATS[language].format(new Date(iso));
-    const formatAgo = (iso: string): string => {
-      const minutes = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 60_000));
-      if (minutes < 1) return t("time.ago.now");
-      if (minutes < 60) return t("time.ago.minutes", { n: minutes });
-      const hours = Math.floor(minutes / 60);
-      if (hours < 24) return t("time.ago.hours", { n: hours });
-      const days = Math.floor(hours / 24);
-      if (days < 30) return t("time.ago.days", { n: days });
-      const months = Math.floor(days / 30);
-      if (days < 365) return t("time.ago.months", { n: months });
-      const years = Math.floor(days / 365);
-      return years === 1 ? t("time.ago.year") : t("time.ago.years", { n: years });
-    };
-    return { language, setLanguage, theme, setTheme, t, lookup, formatTime, formatDate, formatDay, formatAgo };
-  }, [language, setLanguage, theme, setTheme]);
-
-  return <SettingsContext.Provider value={value}>{children}</SettingsContext.Provider>;
+  const t: Settings["t"] = (key, values = {}) =>
+    messages[language][key].replace(/\{(\w+)\}/g, (_, name: string) => String(values[name] ?? ""));
+  const lookup: Settings["lookup"] = (key) =>
+    Object.hasOwn(messages[language], key) ? messages[language][key as MessageKey] : undefined;
+  const formats = useMemo(
+    () => ({
+      time: new Intl.DateTimeFormat(language, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }),
+      date: new Intl.DateTimeFormat(language, { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }),
+      day: new Intl.DateTimeFormat(language, { day: "numeric", month: "short" }),
+    }),
+    [language],
+  );
+  const formatTime = (iso: string) => formats.time.format(new Date(iso));
+  const formatDate = (date: string) => formats.date.format(new Date(`${date}T00:00:00Z`));
+  const formatDay = (iso: string) => formats.day.format(new Date(iso));
+  const formatAgo = (iso: string): string => {
+    const minutes = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 60_000));
+    if (minutes < 1) return t("time.ago.now");
+    if (minutes < 60) return t("time.ago.minutes", { n: minutes });
+    const hours = Math.floor(minutes / 60);
+    if (hours < 24) return t("time.ago.hours", { n: hours });
+    const days = Math.floor(hours / 24);
+    if (days < 30) return t("time.ago.days", { n: days });
+    const months = Math.floor(days / 30);
+    if (days < 365) return t("time.ago.months", { n: months });
+    const years = Math.floor(days / 365);
+    return years === 1 ? t("time.ago.year") : t("time.ago.years", { n: years });
+  };
+  return (
+    <SettingsContext.Provider
+      value={{ language, setLanguage, theme, setTheme, t, lookup, formatTime, formatDate, formatDay, formatAgo }}
+    >
+      {children}
+    </SettingsContext.Provider>
+  );
 }
 
 export function useSettings(): Settings {

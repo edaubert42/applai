@@ -241,10 +241,9 @@ export default function ReviewScreen({
   }
 
   // A layout effect: a passive one runs after the paint, and a key sent in between would reach the listener of the
-  // render before, and decide the card that has just left. The listener itself attaches once and delegates to the ref.
-  const onKeyRef = useRef<(event: KeyboardEvent) => void>(() => {});
+  // render before, and decide the card that has just left.
   useLayoutEffect(() => {
-    onKeyRef.current = (event: KeyboardEvent) => {
+    function onKey(event: KeyboardEvent) {
       const target = event.target instanceof HTMLElement ? event.target : null;
       if (declining !== null || view === "screened_out" || event.ctrlKey || event.metaKey || event.altKey) return;
       if (target && ["TEXTAREA", "INPUT", "SELECT"].includes(target.tagName)) return;
@@ -258,13 +257,10 @@ export default function ReviewScreen({
         else return;
       }
       event.preventDefault();
-    };
+    }
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
   });
-  useEffect(() => {
-    const listener = (event: KeyboardEvent) => onKeyRef.current(event);
-    document.addEventListener("keydown", listener);
-    return () => document.removeEventListener("keydown", listener);
-  }, []);
 
   /**
    * An offer's card. In Later the cards follow one another; in To review the card is the panel at the right of the

@@ -264,10 +264,7 @@ def _parse_profile(path: Path, raw: bytes) -> Profile:
     except ValidationError as error:
         problems = [_describe(detail, content) for detail in error.errors()]
     else:
-        if "base_letters" in profile.model_fields_set:
-            problems = [f"base_letters: read from {BASE_LETTER_FILE}, not from the profile"]
-        else:
-            return profile
+        return profile
     # Raised outside the except clause, so the ValidationError, whose text holds the
     # refused values, is not even chained to the ProfileError.
     raise _refused(path, problems)
@@ -288,6 +285,8 @@ def load_profile(data_dir: Path | str | None = None) -> Profile:
         for key, cv_path in _cv_paths(profile)
         if _inside(data_dir, cv_path) is None
     ]
+    if "base_letters" in profile.model_fields_set:
+        problems.append(f"base_letters: read from {BASE_LETTER_FILE}, not from the profile")
     if problems:
         raise _refused(path, problems)
     return profile.model_copy(update={"base_letters": _base_letters(data_dir)})

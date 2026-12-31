@@ -237,22 +237,16 @@ def waits(session: Session, data_dir: Path, running: Mapping[int, str]) -> dict[
             Application.fill_error.is_(None),
         )
     ).all()
-    if not queue:
-        return {}
-    try:
-        at_once, to_validate = filling_agents_max(data_dir), final_validation_max(data_dir)
-    except SettingsError:
-        return {}
     stood: dict[int, FillWait] = {}
-    filled = _to_validate(session, None)
+    filled = _to_validate(session, None) if queue else 0
     for application in queue:
         if not waiting(application) or running.get(application.id) == FORM_FILLER:
             continue
         own = application.state in TO_VALIDATE  # a fill again's own application counts once
-        if held + 1 > at_once:
-            stood[application.id] = FillWait(cap="filling_agents_max", count=held, max=at_once)
-        elif held + 1 + (filled - own) > to_validate:
-            stood[application.id] = FillWait(
-                cap="final_validation_max", count=held + (filled - own), max=to_validate
-            )
+        try:
+            reached = _cap_reached(held, filled - own, data_dir)
+        except SettingsError:
+            continue
+        if reached is not None:
+            stood[application.id] = reached
     return stood

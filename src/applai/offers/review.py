@@ -30,6 +30,7 @@ from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session, defer
 
 from applai.models import Label, Offer, OfferState, Triage
+from applai.notion.config import SENT_STATUS
 from applai.offers.earlier import EarlierApplication, earlier_finder
 from applai.offers.quota import Quota
 from applai.offers.reread import rereadable
@@ -37,7 +38,6 @@ from applai.orchestrator import Actor, move
 from applai.watch.aside import CLOSED, UNREADABLE
 from applai.watch.details import ALERT_ONLY, MAX_PAGE_FAILURES
 from applai.watch.glassdoor import Rating
-from applai.watch.notion import SENT_STATUS
 
 OFFER_LEVEL = "offer"
 

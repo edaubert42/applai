@@ -14,7 +14,7 @@ from typing import Any, Literal, cast
 
 from jinja2 import Environment, PackageLoader
 
-from applai.offers.contract import contracts_named
+from applai.models.contract import contracts_named
 from applai.profile import Identity
 from applai.text import reads_english
 from applai.texts.pdf.cv_source import Change, CvError, CvSource, contract_intro, cv_source

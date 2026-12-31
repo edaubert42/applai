@@ -213,31 +213,7 @@ def _sites(
             Offer.closed_checked_at,
         ).where(Offer.user_id == uid, Offer.origin != OfferOrigin.OLD_WORKFLOW)
     )
-    offers = [
-        _OfferInfo(
-            id,
-            url,
-            source,
-            state,
-            board,
-            detail_error,
-            detail_failed_at,
-            page_failed_at,
-            closed_checked_at,
-            read_by_extension(url),
-        )
-        for (
-            id,
-            url,
-            source,
-            state,
-            board,
-            detail_error,
-            detail_failed_at,
-            page_failed_at,
-            closed_checked_at,
-        ) in raw_offers
-    ]
+    offers = [_OfferInfo(*row, by_extension=read_by_extension(row[1])) for row in raw_offers]
     sc = StateChange
     q_r = select(sc.offer_id, func.max(sc.changed_at)).where(
         sc.user_id == uid, sc.from_state == OfferState.NEW, sc.to_state == OfferState.DESCRIBED

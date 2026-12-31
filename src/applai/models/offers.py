@@ -8,7 +8,7 @@ from sqlalchemy import JSON, ForeignKey, Index, UniqueConstraint, event, inspect
 from sqlalchemy.orm import Mapped, mapped_column
 
 from applai.models.base import Base, utc_now
-from applai.offers.contract import offer_contract_type
+from applai.models.contract import offer_contract_type
 
 
 class OfferState(StrEnum):
@@ -50,7 +50,7 @@ class Offer(Base):
     company: Mapped[str]
     location: Mapped[str | None]  # this and contract as the source gives them
     contract: Mapped[str | None]
-    # Normalized contract from title, contract and description (offers.contract.offer_contract_type)
+    # Normalized contract from title, contract and description (models.contract.offer_contract_type)
     contract_type: Mapped[str | None]
     address: Mapped[str | None]  # the page's street, postal code and city, for a letter's recipient
     work_mode: Mapped[str | None]  # remote, hybrid or onsite; none when unknown

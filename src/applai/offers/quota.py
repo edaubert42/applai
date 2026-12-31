@@ -115,24 +115,24 @@ def quotas(
         return found
     dates = _application_dates(session, user_id, applied_statuses)
     limits_list = list(limits)
-    by_name: dict[str, int] = {}
+    by_name: dict[str, list[int]] = {}  # every limit of a name, in the file's order
     for idx, lim in enumerate(limits_list):
         for name in company_names(lim.company):
-            by_name.setdefault(name, idx)
+            by_name.setdefault(name, []).append(idx)
     counted_by_limit: list[list[datetime]] = [[] for _ in limits_list]
     for offer_company, when in dates:
-        matched = {by_name[n] for n in company_names(offer_company) if n in by_name}
+        matched = {idx for name in company_names(offer_company) for idx in by_name.get(name, ())}
         for idx in matched:
             if when > now - timedelta(days=limits_list[idx].days):
                 counted_by_limit[idx].append(when)
     for bucket in counted_by_limit:
         bucket.sort()
     for company in dict.fromkeys(companies):
-        idx = next((by_name[n] for n in company_names(company) if n in by_name), None)
-        if idx is None:
+        named = [by_name[name][0] for name in company_names(company) if name in by_name]
+        if not named:
             continue
-        limit = limits_list[idx]
-        counted = counted_by_limit[idx]
+        idx = min(named)  # the first limit of the file
+        limit, counted = limits_list[idx], counted_by_limit[idx]
         full = len(counted) >= limit.max
         found[company] = Quota(
             company=limit.company,
