@@ -55,7 +55,7 @@ const GOOGLE = { answer: "google", actions: [] }, SIGN_IN = { answer: "sign_in",
 // (0: unreachable); Chrome opens tabs 100, 101... and has the « ApplAI » group.
 // links: the page's links, as applyHref reads them; tabs.update moves tab 7 to its URL.
 function env({ answers, locks = [LOCK], outcomes = {}, known = { tabs: null }, asked = [], url = FORM, pages = null, signIn = NO_SIGN_IN, links = [] } = {}) {
-  const calls = [], typed = [], values = {}, tab = { id: 7, url, status: "complete", open: true };
+  const calls = [], typed = [], values = {}, tab = { id: 7, url, windowId: 4, status: "complete", open: true };
   const state = { down: false, google: 204, onWait: () => {}, onFill: () => {}, onLock: () => {}, tabStatus: 202, at: 0 };
   state.onClick = () => { state.at += 1; }; // Workday turns the page
   const shown = () => pages?.[state.at] ?? { fields: FIELDS, controls: [["Soumettre"]] };
@@ -83,7 +83,7 @@ function env({ answers, locks = [LOCK], outcomes = {}, known = { tabs: null }, a
     if (path === "/api/applications/42/files/cover_letter") return new Response(null, { status: 404 }); // applAI cannot serve it
     return new Response(null, { status: 204 });
   };
-  const stored = {};
+  const stored = {}, session = {};
   const chrome = {
     runtime: { getManifest: () => manifest },
     tabs: {
@@ -92,15 +92,24 @@ function env({ answers, locks = [LOCK], outcomes = {}, known = { tabs: null }, a
         return found?.open ? { ...found } : Promise.reject(new Error(`No tab with id: ${id}.`));
       },
       create: async ({ url, active }) => {
-        const made = { id: 100 + opened.size, url, active, status: "complete", groupId: -1, open: true };
+        const made = { id: 100 + opened.size, url, active, windowId: 4, status: "complete", groupId: -1, open: true };
         return (opened.set(made.id, made), { ...made });
       },
       remove: async (id) => { calls.push(["remove", id]); opened.get(id).open = false; },
-      update: async (id, properties) => { calls.push(["update", id, properties]); [tab.url, tab.status] = [properties.url, "loading"]; },
+      update: async (id, properties) => {
+        if (properties.active) return calls.push(["active", id]);
+        calls.push(["update", id, properties]);
+        [tab.url, tab.status] = [properties.url, "loading"];
+      },
       group: async ({ groupId, tabIds }) => { for (const id of tabIds) opened.get(id).groupId = groupId; return groupId; },
     },
     tabGroups: { query: async ({ title }) => groups.filter((g) => g.title === title), update: async () => {} },
-    storage: { local: { get: async (key) => (key in stored ? { [key]: stored[key] } : {}), set: async (items) => { Object.assign(stored, items); }, remove: async () => {} } },
+    windows: { update: async (id) => { calls.push(["focused", id]); } },
+    notifications: { clear: async () => {} },
+    storage: {
+      local: { get: async (key) => (key in stored ? { [key]: stored[key] } : {}), set: async (items) => { Object.assign(stored, items); }, remove: async () => {} },
+      session: { get: async () => ({ ...session }), set: async (items) => { Object.assign(session, items); }, remove: async (key) => { delete session[key]; } },
+    },
     scripting: {
       executeScript: async ({ target, func, files, args }) => {
         if (files) return (calls.push([files[0], target]), state.onLock(), [{}]);
@@ -128,6 +137,8 @@ function env({ answers, locks = [LOCK], outcomes = {}, known = { tabs: null }, a
     run: () => codeFill(42, 7, fetch, chrome, wait, known),
     filled: () => of("/api/browser/code-fills/42/filled").map(([, body]) => body),
     open: () => openAskedTabs(fetch, chrome, wait, known),
+    load: (id) => resumeCodeFills(id, fetch, chrome, wait, known),
+    shown: () => calls.filter(([kind]) => ["active", "focused"].includes(kind)), // the tabs and windows brought to the front
     // [path, tab_id] of each tab posted, then of each read a loop posted
     tabsPosted: () => calls.filter(([path]) => /\/code-fills\/\d+\/tab$/.test(path)).map(([path, { tab_id }]) => [path, tab_id]),
     readsPosted: () => calls.filter(([path]) => /\/code-fills\/\d+$/.test(path)).map(([path, { tab_id }]) => [path, tab_id]).sort(),
@@ -557,6 +568,42 @@ test("applAI unreachable: no tab opens", async () => {
   fake.state.down = true;
   await fake.open();
   assert.equal(fake.opened.size, 0);
+});
+
+const RESUMED = (tab_id) => [{ application_id: 42, url: FORM, front: true, tab_id }];
+
+test("resumed on a sign-in page, in its own tab or a new one: it comes to the front, Google is clicked once, and once signed in the fill goes on there", async () => {
+  for (const [tab, own] of [[7, 7], [100, null]]) {
+    const locks = [{ ...LOCK, tab_id: tab }], known = { tabs: own ? { 7: ENTRY } : {} };
+    const fake = env({ answers: [GOOGLE, FILL(FIRST), DONE], locks, known, asked: RESUMED(own), signIn: signInPage() });
+    await fake.open();
+    await settle();
+    assert.deepEqual([fake.tabsPosted(), fake.opened.size], [[["/api/browser/code-fills/42/tab", tab]], own ? 0 : 1]);
+    assert.deepEqual([fake.shown(), fake.signIn.google.clicks, fake.typed], [[["active", tab], ["focused", 4]], 1, []]);
+
+    await fake.load(tab); // signed in: the tab loads the form
+    assert.deepEqual([fake.signIn.google.clicks, fake.typed, fake.filled().map(({ tab_id }) => tab_id)], [1, [0], [tab]]);
+  }
+});
+
+test("resumed on a sign-in page with no Google: nothing is clicked, and once the candidate signed in the fill goes on there", async () => {
+  const fake = env({ answers: [SIGN_IN, FILL(FIRST), DONE], known: { tabs: { 7: ENTRY } }, asked: RESUMED(7) });
+  await fake.open();
+  await settle();
+  assert.deepEqual([fake.shown(), fake.typed, fake.of("click")], [[["active", 7], ["focused", 4]], [], []]);
+  await fake.load(7);
+  assert.deepEqual([fake.typed, fake.opened.size], [[0], 0]);
+});
+
+test("resumed, its form filled in its tab, an agent at work there, or gone to another site: shown, nothing read, typed nor posted but the tab", async () => {
+  const cases = [[{ send: "candidate" }, FORM], [{ working: true }, FORM], [{ copilot: undefined }, FORM], [{}, "https://www.example.org/"]];
+  for (const [lock, url] of cases) {
+    const fake = env({ answers: [], locks: [{ ...LOCK, ...lock }], known: { tabs: { 7: ENTRY } }, asked: RESUMED(7), url });
+    await fake.open();
+    await settle();
+    assert.deepEqual([fake.shown(), fake.tabsPosted().length], [[["active", 7], ["focused", 4]], 1]);
+    assert.deepEqual([fake.readsPosted(), fake.typed, fake.of("read"), fake.opened.size, fake.tab.url], [[], [], [], 0, url]);
+  }
 });
 
 test("the minute's alarm and a wake from applAI's page at once: one tab per application; a wake from another page opens none", async () => {

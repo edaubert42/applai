@@ -17,10 +17,10 @@
 // loading and at the minute's alarm: a worker Chrome stopped loses nothing. It never sends (ADR 0003).
 // The side panel's « Joindre ici » (attachFile) attaches one file to the page's slot picked, apart from the loop.
 // It also starts on the tab it opens for an application that asks for one (openAskedTabs), at the
-// minute's alarm and at once on a wake of applAI's page (« Intéressé », as final validation's ask).
+// minute's alarm and at once on a wake of applAI's page (« Intéressé », « Reprendre », as final validation's ask).
 import { APPLAI, applaiFetch, send } from "./background/connection.js";
 import { READ, WAKE } from "./background.js";
-import { frontsAsked, inTurn, offerTab, opened, openIn, showFronts, showTab } from "./background/fronts.js";
+import { frontOf, frontsAsked, inTurn, itsTab, offerTab, opened, openIn, showFronts, showTab } from "./background/fronts.js";
 import { groupTab, loaded, sleep } from "./background/tabs.js";
 import { lastLocks, lockedTabs, lockEntry, onLockHosts, syncLocks } from "./background/send_lock.js";
 import { fillFields } from "./fill.js";
@@ -262,33 +262,47 @@ function onWeb(url) {
 // Each tab applAI asks for (« Intéressé », #1045) opens in the background, in the « ApplAI » group;
 // once loaded, it is posted as its application's copilot tab and its loop starts. A tab not loaded,
 // or applAI refused or did not take, is closed: applAI lists its application again. Those asked for in
-// front (fronts.js) go first, and come to the front once posted: in the tab that still shows their offer's
-// page, else in a new one of their window. Gives the ids listed.
-async function openTabs(fetch, browser, wait, known) {
+// front (fronts.js; or resumed in applAI, which lists them so) go first, and come to the front once posted: in
+// their own tab when it is open, which stays on its page, else in the one that still shows their offer's page,
+// else in a new one of their window. closed: those resumed whose new tab the candidate closed in this round.
+// Gives the ids listed, each with whether it is in front, or null when applAI did not say.
+async function openTabs(closed, fetch, browser, wait, known) {
   let asked;
   try {
     const answer = await applaiFetch(fetch, browser, "/api/browser/code-fills");
-    asked = answer.ok ? await answer.json() : [];
+    asked = answer.ok ? await answer.json() : null;
   } catch {
-    return new Set(); // applAI unreachable: no tab opens
+    return null; // applAI unreachable: no tab opens
   }
-  if (!Array.isArray(asked)) return new Set();
-  const fronts = await frontsAsked(browser);
-  asked.sort((a, b) => fronts.has(b.application_id) - fronts.has(a.application_id));
-  for (const { application_id: applicationId, url } of asked) {
-    if (Number.isInteger(applicationId) && onWeb(url)) await inTurn(applicationId, () => openTab(applicationId, url, fetch, browser, wait, known));
+  if (!Array.isArray(asked)) return null;
+  const fronts = await frontsAsked(browser), first = (one) => one.front === true || fronts.has(one.application_id);
+  asked.sort((a, b) => first(b) - first(a));
+  for (const one of asked) {
+    const id = one.application_id;
+    if (Number.isInteger(id) && !closed.has(id)) await inTurn(id, () => openTab(one, closed, fetch, browser, wait, known));
   }
-  return new Set(asked.map((one) => one.application_id));
+  return new Map(asked.map((one) => [one.application_id, one.front === true]));
 }
 
 // The offer's tab is posted once its form loaded, where the form's draw wait starts; not posted, it goes
-// back to the offer for the next round.
-async function openTab(applicationId, url, fetch, browser, wait, known) {
+// back to the offer for the next round. The application's own tab is posted as it is, and stays if refused;
+// its loop starts once its lock is listed again, where code may fill: a filled form is left alone.
+async function openTab({ application_id: applicationId, url, front: inFront, tab_id: tabId }, closed, fetch, browser, wait, known) {
+  const resumed = inFront === true;
   let tab = null, offer = null;
   try {
-    const front = (await frontsAsked(browser)).get(applicationId); // read now: « Postuler » may come during the round
+    const front = await frontOf(applicationId, resumed, browser); // read now: « Postuler » may come during the round
+    const own = resumed ? await itsTab(applicationId, tabId, browser, known) : null;
+    if (own) {
+      if (!(await send(fetch, browser, `/api/browser/code-fills/${applicationId}/tab`, { tab_id: tabId }))?.ok) return;
+      opened.set(applicationId, tabId);
+      await showTab(applicationId, browser, known, tabId);
+      syncLocks(fetch, browser, known).then(() => resumeCodeFills(tabId, fetch, browser, wait, known)).catch(() => {});
+      return;
+    }
+    if (!onWeb(url)) return;
     tab = offer = await offerTab(applicationId, fetch, browser);
-    tab ??= await openIn(front?.windowId, { url, active: false }, browser, Boolean(front));
+    tab ??= await openIn(front?.windowId, { url, active: Boolean(front?.first) }, browser, Boolean(front));
     await groupTab(tab, browser);
     if (offer) await toForm(offer, url, browser);
     await loaded(tab, browser, wait); // a read of a page still loading would find no form
@@ -297,10 +311,11 @@ async function openTab(applicationId, url, fetch, browser, wait, known) {
     if (posted?.ok) {
       opened.set(applicationId, tab.id);
       startCodeFill(applicationId, tab.id, fetch, browser, wait, known);
-      if (front) await showTab(applicationId, browser, known);
+      if (front) await showTab(applicationId, browser, known, resumed ? tab.id : undefined);
       return;
     }
   } catch { /* not opened, closed or left meanwhile, or not loaded */ }
+  if (resumed && tab && !(await browser.tabs.get(tab.id).catch(() => null))) closed.add(applicationId);
   if (offer) await backToOffer(applicationId, offer, url, fetch, browser).catch(() => {});
   else if (tab) await browser.tabs.remove(tab.id).catch(() => {}); // the candidate closed it already
 }
@@ -362,9 +377,10 @@ export function openAskedTabs(fetch = globalThis.fetch, browser = globalThis.chr
     return opening;
   }
   opening = (async () => {
+    const closed = new Set();
     do {
       again = false;
-      const listed = await openTabs(fetch, browser, wait, known);
+      const listed = await openTabs(closed, fetch, browser, wait, known);
       await showFronts(listed, fetch, browser, known).catch(() => {}); // Chrome's storage: the next round tries again
     } while (again);
   })().finally(() => { opening = null; });
