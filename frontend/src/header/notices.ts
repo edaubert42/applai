@@ -15,6 +15,8 @@ export interface Item {
   keys: [string, ...string[]];
   /** Keys whose marks last while this item does, though they say nothing of it. */
   holds?: string[];
+  /** The key of the page's error its card also says: seen or cleared with it. */
+  tells?: string;
   error: string;
   at: string | null;
   /** The service's row, for an item no scan error gave. */
@@ -116,8 +118,10 @@ export function itemsOf({ services, errors, scannedAt }: Told): Item[] {
       const item: Item = { id: row.id, keys: [key], error, at: row.last_error_at, row: told, from: row.id };
       if (own) {
         const hint = keyOf(row.id, row.hint!);
-        if (!told.last_error) item.keys.push(hint); // the card says what to do alone, whatever the page's error
-        item.holds = [keyOf(row.id, error), hint];
+        const page = keyOf(row.id, error);
+        if (told.last_error) item.tells = page;
+        else item.keys.push(hint); // the card says what to do alone, whatever the page's error
+        item.holds = [page, hint];
       }
       items.set(key, item);
     }
@@ -159,7 +163,7 @@ export function synced(marks: Marks, items: Item[], { services, partial }: Told)
     ([key, mark]) => (partial && !green.has(mark.row ?? "")) || (key.includes("|linkedin_search_") && Date.parse(now) - Date.parse(mark.met) < DAY_MS),
   );
   const next: Marks = Object.fromEntries(kept);
-  for (const key of items.flatMap((item) => item.holds ?? [])) if (marks[key]) next[key] = { ...marks[key], met: now };
+  for (const { holds = [], from } of items) for (const key of holds) if (marks[key]) next[key] = { ...marks[key], met: now, row: from };
   for (const { keys, from } of items) {
     const mark = Object.assign({ since: now }, ...keys.map((key) => marks[key]), { met: now }) as Marks[string];
     if (from) mark.row = from;
@@ -171,6 +175,6 @@ export function synced(marks: Marks, items: Item[], { services, partial }: Told)
 export function marked(marks: Marks, items: Item[], mark: "seen" | "cleared"): Marks {
   const now = new Date().toISOString();
   const next = { ...marks };
-  for (const key of items.flatMap((item) => item.keys)) next[key] = { since: now, met: now, ...next[key], [mark]: true };
+  for (const key of items.flatMap(({ keys, tells }) => (tells ? [...keys, tells] : keys))) next[key] = { since: now, met: now, ...next[key], [mark]: true };
   return next;
 }

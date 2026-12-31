@@ -258,6 +258,26 @@ describe("the notices behind the header's bell", () => {
     expect(names()).toEqual([EXTENSION]); // it ended, then came back
   });
 
+  it("keep a page's error cleared on the card that asked for a reload, until it ends, even during a scan", async () => {
+    const EXTENSION = fr["settings.service.extension"];
+    const open = aService({ id: "extension", state: "red", last_error: "HTTP 500", hint: "open_site" });
+    const told = applai({ services: { sites: [{ ...open, hint: "reload_extension" }] } });
+    await openPage();
+    toggle();
+    expect(sentences(EXTENSION)).toEqual(["HTTP 500"]);
+    clearAll();
+
+    told.services = { sites: [open] };
+    await refresh();
+    expect(names()).toEqual([]);
+
+    Object.assign(told, { running: true, services: { sites: [{ ...open, state: "green", last_error: null, hint: null }] } });
+    await refresh();
+    told.services = { sites: [open] };
+    await refresh();
+    expect(names()).toEqual([EXTENSION]);
+  });
+
   it("keep the extension's reload cleared when only the page's error told on the site's card changes", async () => {
     const EXTENSION = fr["settings.service.extension"];
     const tell = (cause: string | null) => {
