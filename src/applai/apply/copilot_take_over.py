@@ -83,7 +83,7 @@ def copilot_take_over(application_id: int, body: LockedTab, request: Request) ->
             hold_write_lock(session)
             app = _to_take(session, application_id, body.tab_id)
             if not _taken(app):  # by the same post, sent twice at once
-                _take_over(session, app, body.tab_id, utc(s.clock()))
+                take_over(session, app, body.tab_id, utc(s.clock()))
     except StillRunning:
         raise HTTPException(409, STILL_WORKING) from None
     s.copilot_group_tabs.pop(application_id, None)
@@ -106,10 +106,11 @@ def _taken(app: Application) -> bool:
     return app.copilot_taken_over_at is not None and app.fill_again_at is None
 
 
-def _take_over(session: Session, app: Application, tab_id: int, now: datetime) -> None:
+def take_over(session: Session, app: Application, tab_id: int, now: datetime) -> None:
     """Take the application over in the caller's transaction, no agent left on it."""
     stop(app, TAKEN_OVER)
-    if app.state in TO_VALIDATE and not _filled_in(app, tab_id):
+    app.resume_asked_at = None
+    if app.state in TO_VALIDATE and not filled_in(app, tab_id):
         move(session, app, ApplicationState.DRAFTED, Actor.CANDIDATE)
         forget_fill(app)
     elif app.state in TO_VALIDATE and app.state != ApplicationState.FILLED:
@@ -129,7 +130,7 @@ def _take_over(session: Session, app: Application, tab_id: int, now: datetime) -
     assign_tab(app, tab_id)
 
 
-def _filled_in(app: Application, tab_id: int) -> bool:
+def filled_in(app: Application, tab_id: int) -> bool:
     """Whether the form filled last is in the tab: in copilot's, unless a fill again was asked,
     which may have begun there; else in the one locked before that ask, its own opens after."""
     asked, locked = app.fill_again_at, app.lock_set_at
@@ -143,19 +144,27 @@ def _ended(error: str | None) -> bool:
     return error is None or error.endswith(f": {FailureKind.STOPPED}")
 
 
-def _refusal(app: Application, tab_id: int) -> str | None:
-    """Why the tab cannot take the application over, the first cause that holds, if any."""
-    copilot, state = app.copilot_at is not None, app.state
-    unlocked = not copilot and tab_id not in (app.lock_tab, app.read_tab)
+def out_of_reach(app: Application) -> str | None:
+    """Why no tab can make the application copilot's, the first cause that holds, if any."""
+    state = app.state
     causes = (
         (app.by_hand_at is not None, BY_HAND),
         (state == ApplicationState.SENT, SENT),
         (state == ApplicationState.REFUSED, REFUSED),
         (state == ApplicationState.DROPPED, DROPPED),
         (state == ApplicationState.VALIDATED, VALIDATED),
+    )
+    return next((why for holds, why in causes if holds), None)
+
+
+def _refusal(app: Application, tab_id: int) -> str | None:
+    """Why the tab cannot take the application over, the first cause that holds, if any."""
+    copilot = app.copilot_at is not None
+    unlocked = not copilot and tab_id not in (app.lock_tab, app.read_tab)
+    causes = (
         (copilot and app.copilot_tab_id is None, TAB_CLOSED),
         (copilot and app.copilot_tab_id != tab_id, ELSEWHERE),
         (unlocked and app.lock_tab is not None, OTHER_TAB),
-        (unlocked, TAB_LOST if state in TO_VALIDATE else TAB_GONE),
+        (unlocked, TAB_LOST if app.state in TO_VALIDATE else TAB_GONE),
     )
-    return next((why for holds, why in causes if holds), None)
+    return out_of_reach(app) or next((why for holds, why in causes if holds), None)

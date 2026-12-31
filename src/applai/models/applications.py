@@ -110,6 +110,9 @@ class Application(Base):
     # When « Intéressé » asked the extension for a tab to fill it as copilot in
     # (applai.apply.copilot_tab); none for any other accept, and before #1045.
     tab_asked_at: Mapped[datetime | None]
+    # When the candidate asked for its tab, at any step (applai.apply.copilot_tab), until a tab is
+    # given to it, or it is validated, sent or dropped.
+    resume_asked_at: Mapped[datetime | None]
     # Sign-in (ADR 0020): when the extension clicked the page's Google control, once per tab given;
     # since when the tab's last read is a sign-in page the candidate passes, none once one is not.
     copilot_google_at: Mapped[datetime | None]
