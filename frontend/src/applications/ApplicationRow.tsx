@@ -186,7 +186,7 @@ export default function ApplicationRow({
   }
 
   return (
-    <li className="flex flex-wrap items-center gap-4 rounded-block bg-surface p-4">
+    <li id={id === null ? undefined : `application-${id}`} className="flex flex-wrap items-center gap-4 rounded-block bg-surface p-4">
       <Logo card={row} className="size-10 shrink-0 rounded-xl" />
       <div className="min-w-0 flex-1 basis-60">
         <RowCompany company={row.company} glassdoor={row.glassdoor} />

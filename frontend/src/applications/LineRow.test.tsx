@@ -67,6 +67,22 @@ describe("a line of Sent, In process or Ended", () => {
   });
 
   it.each([
+    ["an interview with no round", "in_process", { interviews: [app({ interview_at: AT })] }, "applications.interview"],
+    ["an exchange", "in_process", { exchanges: [app({ exchange_at: AT })] }, "applications.exchange"],
+    ["a refused one", "ended", { refused: [app({ state: "refused", interview_at: AT })] }, "applications.refuse"],
+    ["a sent one", "sent", { sent: [app()] }, null],
+    ["one with a round", "in_process", { interviews: [app({ interview_at: AT, rounds: [aRound({})], round_position: 1, round_count: 1 })] }, null],
+    ["a dropped one", "ended", { dropped: [app({ state: "dropped", exchange_at: AT })] }, null],
+    ["an archived one", "ended", { archived: [app({ id: null, state: null })] }, null],
+  ] as const)("has the kind's mark on %s only where a reply ended there", async (_, toggle, groups, key) => {
+    await open(toggle, groups as unknown as Partial<Applications>);
+
+    const mark = li().querySelector("[data-mark]");
+    expect(mark?.textContent ?? null).toBe(key && fr[key]);
+    expect(mark ? mark.querySelector("svg") : null).toEqual(key ? expect.anything() : null);
+  });
+
+  it.each([
     ["a sent one", "sent", { sent: [app({ form_url: "https://example.org/f" })] },
       ["applications.interview", "applications.exchange", "applications.refuse", "applications.offer", "applications.form", "trace.open"]],
     ["one with an interview and an exchange", "in_process", { interviews: [app({ interview_at: AT, exchange_at: AT })] },

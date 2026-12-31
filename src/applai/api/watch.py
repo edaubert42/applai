@@ -20,25 +20,6 @@ from applai.watch.scan import SCAN_ERRORS_LOCK
 router = APIRouter(prefix="/api")
 
 
-@router.post("/applications/{application_id}/refusal/seen", status_code=204)
-def refusal_seen(
-    application_id: int, session: _Session, request: Request, body: kept_replies.SeenRequest
-) -> None:
-    """« Vu »: take a refusal read in a mail off the header's notice; the application keeps its
-    state. 409 when it is not the refusal now stored."""
-    kept_replies.mark_seen(
-        session, LOCAL_USER_ID, application_id, body, utc(request.app.state.clock())
-    )
-
-
-@router.get("/refusals/unseen")
-def unseen_refusals(session: _Session, request: Request) -> list[kept_replies.Unseen]:
-    """The refusals read in a mail that the candidate has not marked seen, newest first."""
-    refusals = kept_replies.unseen(session, LOCAL_USER_ID)
-    _company_logos(request, refusals)
-    return refusals
-
-
 @router.get("/replies")
 def replies(session: _Session, request: Request) -> list[kept_replies.Kept]:
     """The replies of companies read in a mail that the candidate has not cleared, newest first."""
