@@ -31,16 +31,19 @@ from structure import BASELINE
 
 PROTECTED = (".github/", "tools/", "docs/adr/")  # the gates, this job, the rules; and CLAUDE.md
 # Under PROTECTED, what merges itself all the same (ADR 0029): the tools that only draw a PR's
-# images, and each ADR but these: private data, sending, autonomy, facts, the agents that build
-# applAI. An ADR that amends one of them edits it (tools/adr_links.py), so it waits too.
+# images, and each ADR but these (private data, sending, autonomy, facts, the agents that build
+# applAI), as long as no line it changes speaks of what they decide.
 DRAWING = {
     *("tools/screenshot.py", "tools/panel_screen.py"),
     *("tools/demo_gif.py", "tools/ui_labels.json"),
 }
 OWNERS_ADRS = {
-    *("0001", "0003", "0004", "0008", "0009", "0010", "0011"),
-    *("0012", "0014", "0015", "0017", "0021", "0022", "0029"),
+    *("0001", "0003", "0004", "0008", "0009", "0010", "0011", "0012", "0013", "0014", "0015"),
+    *("0016", "0017", "0021", "0022", "0023", "0024", "0025", "0026", "0029"),
 }
+OWNERS_WORDS = re.compile(
+    r"\b(send(s|ing)?|sent|submi\w+|lock\w*|gates?|autonomy|facts?|private|merg\w+)\b", re.I
+)
 VERDICT = "Verdict: "
 READY = "Verdict: ready to merge"
 MAIN_CHECKS = ("ci.yml", "frontend-ci.yml")
@@ -67,10 +70,12 @@ def lowers_baseline(file: dict[str, Any]) -> bool:
     return all(path in old and number < old[path] for path, number in new.items())
 
 
-def waits(path: str) -> bool:
-    """Whether a change to this file is the owner's to merge."""
+def waits(path: str, patch: str) -> bool:
+    """Whether a change to this file is the owner's to merge. An ADR whose patch GitHub does not
+    give (too long, or only renamed) is."""
     if adr := re.fullmatch(r"docs/adr/(\d{4})-[^/]+\.md", path):
-        return adr[1] in OWNERS_ADRS
+        changed = [line for line in patch.split("\n") if line.startswith(("-", "+"))]
+        return adr[1] in OWNERS_ADRS or not changed or any(map(OWNERS_WORDS.search, changed))
     return path not in DRAWING and (
         path.startswith(PROTECTED) or path.split("/")[-1] == "CLAUDE.md"
     )
@@ -89,7 +94,7 @@ def refusal(run: Run, number: int, pr: dict[str, Any]) -> str | None:
         if lowers_baseline(file):
             continue
         for path in (file["filename"], file.get("previous_filename")):
-            if path and waits(path):
+            if path and waits(path, file.get("patch") or ""):
                 return f"changes {path}"
     return None
 

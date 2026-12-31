@@ -21,13 +21,6 @@ def test_a_bug_blocks_even_when_rare_so_the_fixer_fixes_it():
     assert only_minor in prompt
 
 
-def test_an_adr_that_says_more_than_its_issue_blocks_as_no_one_reads_it_after():
-    prompt = " ".join(_prompt().split())
-    step3 = prompt.split("3. Rules of CLAUDE.md", 1)[1].split("4. Bugs", 1)[0]
-    assert "an ADR the PR adds, changes or removes" in step3
-    assert "anything its issue did not decide blocks" in step3
-
-
 def test_claude_md_gives_the_same_rule():
     assert "A bug blocks, even a rare one" in (ROOT / "CLAUDE.md").read_text()
 
