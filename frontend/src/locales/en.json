@@ -91,6 +91,7 @@
   "scan.unavailable": "The offer search is switched off.",
   "scan.never": "No scan yet.",
   "notices.title": "Notifications",
+  "notices.new": "{n} new notifications",
   "notices.none": "No notification",
   "notices.clear": "Clear",
   "notices.clear_all": "Clear all",

@@ -91,6 +91,7 @@
   "scan.unavailable": "La recherche d’offres est désactivée.",
   "scan.never": "Aucune recherche pour l’instant.",
   "notices.title": "Notifications",
+  "notices.new": "{n} nouvelles notifications",
   "notices.none": "Aucune notification",
   "notices.clear": "Effacer",
   "notices.clear_all": "Tout effacer",
