@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { api } from "../api";
 import ReloadExtension from "../shared/ReloadExtension";
 import { ServiceLogo } from "../shared/ServiceLogo";
@@ -8,6 +8,7 @@ import { useSettings, useStored } from "../shared/lib/settings";
 import { isMarked, itemsOf, marked, noticesOf, synced, type Item, type Marks, type Notice, type Told } from "./notices";
 
 const NOTICES_MS = 60_000;
+const PASSING_MS = 6_000;
 const STORE = "applai.notices";
 const link = "cursor-pointer text-sm font-semibold text-link focus-visible:outline-2 focus-visible:outline-link";
 
@@ -17,6 +18,7 @@ const stored = () => JSON.parse(localStorage.getItem(STORE) ?? "{}") as Marks;
  * The bell of the header: the services red or orange and the last scan's errors wait in its panel, a card
  * per service, until cleared. The bell counts those not seen. It asks again each time scanEnds changes,
  * each return of the window's focus and each minute; an ask applAI does not answer changes nothing.
+ * With the panel closed, a notice arriving while the page is open also shows on a passing card.
  */
 export default function NoticeBell({ scanEnds, onOpenSettings }: { scanEnds: number; onOpenSettings: () => void }) {
   const { t } = useSettings();
@@ -25,6 +27,11 @@ export default function NoticeBell({ scanEnds, onOpenSettings }: { scanEnds: num
   const [open, setOpen] = useState(false);
   const [dotted, setDotted] = useState<string[]>([]);
   const [asks, setAsks] = useState(0);
+  const [passing, setPassing] = useState<string[]>([]); // the keys of the problems on the passing card
+  const [reloading, setReloading] = useState(false);
+  // What this page has met, kept like the store: a problem not in it is new. Null until applAI first answers.
+  const known = useRef<Marks | null>(null);
+  const gone = useCallback(() => setPassing([]), []);
   const ask = useCallback(() => setAsks((count) => count + 1), []);
   const box = useRef<HTMLDivElement>(null);
   const bell = useRef<HTMLButtonElement>(null);
@@ -73,7 +80,17 @@ export default function NoticeBell({ scanEnds, onOpenSettings }: { scanEnds: num
     };
   }, [ask]);
   useEffect(() => {
-    if (told) change((marks) => synced(marks, itemsOf(told), told));
+    if (!told) return;
+    const items = itemsOf(told);
+    const before = known.current;
+    // The store's marks first: a scan running as the page opens has not met all the problems known before.
+    known.current = synced(before ?? stored(), items, told);
+    if (before) {
+      const present = new Set(items.flatMap((item) => item.keys));
+      const fresh = items.filter((item) => !item.keys.some((key) => before[key])).flatMap((item) => item.keys);
+      setPassing((keys) => [...keys.filter((key) => present.has(key)), ...fresh]);
+    }
+    change((marks) => synced(marks, items, told));
   }, [told, change]);
   useEffect(() => {
     if (!open) return;
@@ -107,6 +124,10 @@ export default function NoticeBell({ scanEnds, onOpenSettings }: { scanEnds: num
   const count = open ? 0 : unseen.length;
   const label = count ? `${t("notices.title")} (${count})` : t("notices.title");
   const clear = (items: Item[]) => change((kept) => marked(kept, items, "cleared"));
+  const setServices = (services: Told["services"]) => setTold((last) => last && { ...last, services });
+  const passed = open
+    ? []
+    : notices.filter((notice) => notice.items.some((item) => !isMarked(marks, item, "seen") && item.keys.some((key) => passing.includes(key))));
   return (
     <div ref={box} className="relative">
       <button
@@ -145,7 +166,7 @@ export default function NoticeBell({ scanEnds, onOpenSettings }: { scanEnds: num
                   notice={notice}
                   fresh={notice.items.some((item) => item.keys.some((key) => dotted.includes(key)))}
                   onClear={() => clear(notice.items)}
-                  onServices={(services) => setTold((last) => last && { ...last, services })}
+                  onServices={setServices}
                 />
               ))}
             </ul>
@@ -165,6 +186,53 @@ export default function NoticeBell({ scanEnds, onOpenSettings }: { scanEnds: num
           </a>
         </div>
       )}
+      {/* Always there: a screen reader only reads what comes into a live region it already knows. */}
+      <div aria-live="polite" data-passing className="fixed top-20 right-6 z-30 w-108 max-w-[90vw] text-sm [overflow-wrap:anywhere]">
+        {passed.length > 0 && (
+          <PassingCard key={passed.length > 1 ? "several" : passed[0]!.id} since={passing.join()} waiting={reloading} onGone={gone}>
+            {passed.length > 1 ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setOpen(true);
+                  bell.current?.focus({ preventScroll: true });
+                }}
+                className="w-full cursor-pointer rounded-block border border-border bg-raised p-3 text-left font-semibold focus-visible:outline-2 focus-visible:outline-link"
+              >
+                {t("notices.new", { n: passed.length })}
+              </button>
+            ) : (
+              <ul>
+                <NoticeCard notice={passed[0]!} fresh={false} onClear={() => clear(passed[0]!.items)} onServices={setServices} onWaiting={setReloading} />
+              </ul>
+            )}
+          </PassingCard>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** Calls onGone 6 seconds after `since` last changed, later while the pointer or the focus is on it, or while waiting. */
+function PassingCard({ since, waiting, onGone, children }: { since: string; waiting: boolean; onGone: () => void; children: ReactNode }) {
+  const [hovered, setHovered] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const held = hovered || focused || waiting;
+  useEffect(() => {
+    if (held) return;
+    const timer = setTimeout(onGone, PASSING_MS);
+    return () => clearTimeout(timer);
+  }, [held, since, onGone]);
+  return (
+    <div
+      role="status"
+      onPointerEnter={() => setHovered(true)}
+      onPointerLeave={() => setHovered(false)}
+      onFocus={() => setFocused(true)}
+      onBlur={(event) => setFocused(event.currentTarget.contains(event.relatedTarget))}
+      className="rounded-block shadow-lg"
+    >
+      {children}
     </div>
   );
 }
@@ -174,11 +242,13 @@ function NoticeCard({
   fresh,
   onClear,
   onServices,
+  onWaiting,
 }: {
   notice: Notice;
   fresh: boolean;
   onClear: () => void;
   onServices: (services: Told["services"]) => void;
+  onWaiting?: (waiting: boolean) => void;
 }) {
   const { t, lookup, formatTime } = useSettings();
   const [unfolded, setUnfolded] = useState(false);
@@ -217,7 +287,7 @@ function NoticeCard({
       </div>
       {notice.service && (
         <div className="max-w-32 shrink-0 self-center empty:hidden">
-          <ReloadExtension service={notice.service} onServices={onServices} />
+          <ReloadExtension service={notice.service} onServices={onServices} onWaiting={onWaiting} />
         </div>
       )}
       <button

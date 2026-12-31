@@ -483,3 +483,184 @@ describe("the notices behind the header's bell", () => {
     expect(screen.getByRole("heading", { name: MAILBOX })).toBeTruthy();
   });
 });
+
+describe("the card of a new notice", () => {
+  const passing = () => document.querySelector<HTMLElement>("[data-passing]")!;
+  const passed = () => [...passing().querySelectorAll("li[aria-label]")].map((li) => li.getAttribute("aria-label"));
+  const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+  const open = async (first: Partial<Told> = {}) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const told = applai(first);
+    await openPage();
+    return told;
+  };
+  const arrive = async (told: Told, next: Partial<Told>) => {
+    Object.assign(told, next);
+    await refresh();
+  };
+  const inCard = (name: string) => within(passing()).getByRole("button", { name });
+  const many = (n: number) => fr["notices.new"].replace("{n}", String(n));
+  const onlyMailbox = { services: { mailbox: [mailbox] } };
+
+  it("shows for 6 seconds, then leaves the notice in the panel, not seen", async () => {
+    const told = await open();
+    await arrive(told, onlyMailbox);
+    expect(passed()).toEqual([MAILBOX]);
+
+    await wait(5_000);
+    await refresh(); // the same answer again does not restart the 6 seconds
+    await wait(1_100);
+    expect(passed()).toEqual([]);
+    expect(bell().textContent).toBe("1");
+    await refresh();
+    expect(passed()).toEqual([]);
+    toggle();
+    expect(card(MAILBOX).querySelector("[data-new]")).not.toBeNull();
+  });
+
+  it.each(["pointer", "focus"])("stays longer while the %s is on it", async (on) => {
+    const told = await open();
+    await arrive(told, onlyMailbox);
+    const button = inCard(fr["notices.clear"]);
+
+    act(() => (on === "pointer" ? void fireEvent.pointerEnter(button) : button.focus()));
+    await wait(20_000);
+    expect(passed()).toEqual([MAILBOX]);
+    act(() => (on === "pointer" ? void fireEvent.pointerLeave(button) : button.blur()));
+    await wait(6_100);
+    expect(passed()).toEqual([]);
+  });
+
+  it("has Reload, stays until applAI answers, says when it did not, and goes once the extension is back", async () => {
+    const extension = aService({ id: "extension", state: "red", hint: "reload_extension", connected: false });
+    const told = await open();
+    const post = vi.spyOn(window, "postMessage");
+    await arrive(told, { services: { sites: [extension] } });
+
+    fireEvent.click(inCard(fr["services.reload"]));
+    expect(post.mock.calls).toEqual([[{ type: "applai-reload" }, window.location.origin]]);
+    told.down = "services";
+    await wait(10_000);
+    expect(within(passing()).getByRole("alert").textContent).toBe(fr["settings.error"]);
+    expect(bell().textContent).toBe("1");
+
+    Object.assign(told, { down: "", services: { sites: [{ ...extension, state: "green" }] } });
+    fireEvent.click(inCard(fr["services.reload"]));
+    await wait(10_000);
+    expect(passed()).toEqual([]);
+    expect(bell().textContent).toBe("");
+  });
+
+  it("is one card with their number for several at once, and it opens the panel", async () => {
+    const told = await open();
+    await arrive(told, onlyMailbox);
+    await wait(4_000);
+    await arrive(told, { services: both }); // a second one while the first card shows
+    expect(passed()).toEqual([]);
+    await wait(4_000);
+
+    fireEvent.click(inCard(many(2)));
+    expect(names().sort()).toEqual([MAILBOX, TRIAGE]);
+    expect(passing().textContent).toBe("");
+    expect(document.activeElement).toBe(bell());
+  });
+
+  it.each(["", "services"] as const)("shows none of the notices there when the page opens (first ask failed: %s)", async (down) => {
+    const told = await open({ services: both, down });
+    await arrive(told, { down: "" });
+
+    expect(passing().textContent).toBe("");
+    expect(bell().textContent).toBe("2");
+  });
+
+  it("shows none of those known before, that a scan running as the page opens had not met yet", async () => {
+    const errors = ["Offer 12: HTTP 500"];
+    await open({ errors });
+    cleanup();
+    const told = await open({ running: true });
+    await arrive(told, { running: false, errors });
+
+    expect(passing().textContent).toBe("");
+    expect(bell().textContent).toBe("1");
+  });
+
+  it("removes the notice on Clear, as in the panel", async () => {
+    const told = await open();
+    await arrive(told, onlyMailbox);
+    fireEvent.click(inCard(fr["notices.clear"]));
+
+    expect(passed()).toEqual([]);
+    expect(bell().textContent).toBe("");
+    toggle();
+    expect(names()).toEqual([]);
+  });
+
+  it("does not show with the panel open, where the notice joins, nor once it closes", async () => {
+    const told = await open();
+    toggle();
+    await arrive(told, onlyMailbox);
+    expect(names()).toEqual([MAILBOX]);
+    expect(passing().textContent).toBe("");
+
+    toggle();
+    expect(passing().textContent).toBe("");
+  });
+
+  it("goes when its problem ends, and counts only those left", async () => {
+    const told = await open();
+    await arrive(told, { services: both });
+    await arrive(told, onlyMailbox);
+    expect(passed()).toEqual([MAILBOX]);
+    await arrive(told, { services: {} });
+    expect(passing().textContent).toBe("");
+
+    await arrive(told, onlyMailbox); // ended, then came back: new again
+    expect(passed()).toEqual([MAILBOX]);
+  });
+
+  it("is heard by a screen reader, never takes the focus, and does not move", async () => {
+    const told = await open();
+    const region = passing();
+    expect(region.getAttribute("aria-live")).toBe("polite"); // there before the card, so that the card is read
+    expect(screen.queryByRole("status")).toBeNull();
+    bell().focus();
+    await arrive(told, onlyMailbox);
+
+    expect(passing()).toBe(region);
+    expect(within(region).getByRole("status").textContent).toContain(MAILBOX);
+    expect(document.activeElement).toBe(bell());
+    expect(region.outerHTML).not.toMatch(/(?<!motion-safe:)\b(animate|transition)/);
+  });
+
+  it.each(["seen", "cleared"])("never shows again for a notice %s, after a reload or met again", async (mark) => {
+    const told = await open();
+    await arrive(told, { errors: ["linkedin_search_refused:429:14:20"] });
+    if (mark === "cleared") fireEvent.click(inCard(fr["notices.clear"]));
+    else {
+      toggle();
+      toggle();
+    }
+    await arrive(told, { errors: ["linkedin_search_refused:429:15:40"] });
+    expect(passing().textContent).toBe("");
+
+    cleanup();
+    await openPage();
+    await refresh();
+    expect(passing().textContent).toBe("");
+  });
+
+  it("shows on each open page, but not for what another page cleared", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const told = applai();
+    const [first, second] = [await openPage(), await openPage()];
+    const shown = (page: typeof first) => page.container.querySelector("[data-passing]")!.textContent;
+    await arrive(told, onlyMailbox);
+    expect([shown(first), shown(second)].every((text) => text?.includes(MAILBOX))).toBe(true);
+
+    await wait(6_100);
+    fireEvent.click(within(first.container).getByRole("button", { name: /^Notifications/ }));
+    fireEvent.click(within(first.container).getByRole("button", { name: fr["notices.clear_all"] }));
+    await refresh();
+    expect(shown(second)).toBe("");
+  });
+});
