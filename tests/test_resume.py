@@ -228,6 +228,29 @@ def test_an_ask_is_listed_in_front_for_ten_minutes_and_a_just_accepted_offer_as_
     assert (late, again) == (behind, [(read, FORM, True), *behind])
 
 
+@pytest.mark.parametrize(
+    ("state", "columns", "tab"),
+    [
+        ("filled", {}, TAB),  # the form_filler's
+        ("answers_checked", {"fill_error": "timeout"}, TAB),
+        ("created", {"form_agent_error": "form_agent_sign_in"}, None),  # the form_reader's
+        ("filled", {"read_tab": OTHER_TAB}, TAB),  # read again since: not that reader's
+        ("drafted", {"lock_tab": None, "lock_set_at": None, "read_tab": TAB}, None),
+        ("created", OWN, TAB),  # copilot's, the form_reader working in it or not
+        ("filled", {**OWN, "copilot_tab_id": OTHER_TAB}, OTHER_TAB),
+        ("filled", {**OWN, "copilot_tab_id": None, "lock_tab": None}, None),  # closed
+    ],
+)
+def test_an_ask_is_listed_with_its_tab_and_never_the_form_readers(
+    tmp_path: Path, engine: Engine, state: str, columns: dict[str, Any], tab: int | None
+):
+    with code_fill_client(tmp_path, Chrome()) as client:
+        aid = _application(engine, state, **columns)
+        _asked(client, aid)
+        [listed] = client.get("/api/browser/code-fills", headers=EXTENSION).json()
+    assert listed == {"application_id": aid, "url": FORM, "front": True, "tab_id": tab}
+
+
 @pytest.mark.parametrize("result", [form_read(error="no_form"), form_read(NAME, CV)])
 def test_while_the_form_reader_reads_in_its_own_tab_the_ask_waits_for_its_end(
     tmp_path: Path, engine: Engine, result: AgentResult

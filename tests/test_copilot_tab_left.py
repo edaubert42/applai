@@ -149,6 +149,43 @@ def test_copilot_tab_leaving_the_site_during_capture_stops_it_and_retry_reads_th
     assert (got().fill_error, got().form_agent_error) == (None, None)
 
 
+def test_resuming_an_application_whose_tab_left_during_capture_reads_it_again(
+    tmp_path: Path, engine: Engine
+) -> None:
+    seen: dict[str, Any] = {}
+
+    def post_tab(url: str, aid: int) -> int:
+        tab = f"{url}/api/browser/code-fills/{aid}/tab"
+        return httpx2.post(tab, json={"tab_id": TAB}, headers=EXTENSION).status_code
+
+    def during(settings: Path) -> None:
+        run = len(backend.hooks)
+        ct.run_hook_flow(settings, url, TAB, ch.BLANK_TAB if run == 1 else 111)
+        if run == 1:
+            _leaves_in_run(seen, url, settings)
+            aid = int(json.loads((settings.parent / STATE).read_text())["application_id"])
+            seen["resumed"] = ct.post_to_app(url, f"/api/applications/{aid}/resume").status_code
+            seen["early"] = post_tab(url, aid), get_application(engine, aid).fill_error
+
+    backend = Chrome(form_read(NAME, CV), form_read(NAME, CV), during=during)
+    app = chrome_app(tmp_path, backend, clock=lambda: NOON)
+    with served_app(app) as url:
+        aid = ct.post_to_app(url, "/api/browser/copilot", ct.tab_body(), True).json()[
+            "application_id"
+        ]
+        got = lambda: get_application(engine, aid)  # noqa: E731
+        wait_until(
+            lambda: got().fill_error is not None and ct.agent_idle(app, form_reader.AGENT, aid)
+        )
+        posted = post_tab(url, aid)
+        wait_until(lambda: got().form_fields is not None)
+
+    assert (seen["resumed"], seen["early"]) == (202, (409, "fill_tab_left"))  # still running
+    assert posted == 202
+    assert [json.loads(spec.input)["tab_id"] for spec in backend.specs] == [TAB, TAB]
+    assert (got().fill_error, got().form_agent_error, got().resume_asked_at) == (None, None, None)
+
+
 def test_a_left_site_report_counts_only_while_an_agent_works_in_a_copilot_tab(
     tmp_path: Path, engine: Engine
 ) -> None:

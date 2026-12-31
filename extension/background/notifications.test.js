@@ -1,5 +1,5 @@
-// The notifications of the good offers just found and their « Postuler » (#1421), through the worker's
-// real listeners, with applAI's answers and Chrome faked; run by Node's test runner (tests/test_extension.py).
+// The notifications of the good offers just found and their « Postuler » (#1421), and the tabs of resumed
+// applications (#1539), through the worker's real listeners, with applAI's answers and Chrome faked; run by Node's test runner (tests/test_extension.py).
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 
@@ -592,6 +592,224 @@ test("applAI stopped, or an error it does not name: nothing opens, « Postuler �
   }
 });
 
+// The candidate resumes application 42 in applAI (#1539): applAI lists it in front, with its tab if it knows one.
+const RESUMED = (more = {}, id = 42) => ({ ...ASKED(id), front: true, tab_id: null, ...more });
+const RESUMED_AT = "Data engineer, Pivoine Analytics";
+// Tab 7 shows its form in window 4, behind, under this lock of the extension's.
+async function withTab(lock, state = {}) {
+  const fake = await env({ asked: [RESUMED({ tab_id: 7 })], windows: [3, 4], ...state });
+  fake.tabs.set(7, { id: 7, url: FORM(42), windowId: 4, active: false, status: "complete", groupId: -1 });
+  lastLocks.tabs = lock && { 7: lock };
+  return fake;
+}
+
+test("resumed, its tab open, copilot's, left by it or the form_filler's: that tab comes to the front with its window and is posted, no other opens nor moves", async () => {
+  for (const lock of [{ copilot: true }, { copilot: true, reads: true }, { wasCopilot: true }, { copilot: true, working: true }, {}]) {
+    const fake = await withTab({ applicationId: 42, reads: false, ...lock });
+    fake.state.moved = () => assert.fail("the tab went to another page");
+    await fake.minute();
+    assert.deepEqual([fake.urls(), fake.focused, fake.tabsPosted()], [[[FORM(42), true, 4]], [[4, true]], [["42", 7]]]);
+    await fake.minute(); // once: the candidate may be elsewhere since
+    assert.deepEqual([fake.focused.length, fake.session, fake.shown.size], [1, {}, 0]);
+  }
+});
+
+test("resumed, its tab closed, none known, or its number now another page's: a new one opens in front at once, in the window last used, and is posted once loaded", async () => {
+  const other = { applicationId: 41, reads: false, copilot: true }, reader = { applicationId: 42, reads: false };
+  for (const [lock, tab_id] of [["closed", 7], [null, 7], [other, 7], [reader, null]]) { // reader: applAI never names its tab
+    let load;
+    const fake = await withTab(lock === "closed" ? { applicationId: 42, copilot: true } : lock, { asked: [RESUMED({ tab_id })] });
+    if (lock === "closed") fake.tabs.delete(7);
+    const left = lock === "closed" ? [] : [["https://mail.example.org/", false, 4]];
+    if (left.length) fake.tabs.get(7).url = "https://mail.example.org/";
+    fake.state.loading = new Promise((resolve) => { load = resolve; });
+    await fake.minute();
+    assert.deepEqual([fake.urls(), fake.tabsPosted()], [[...left, [FORM(42), true, 3]], []]);
+    load();
+    await fake.settle();
+    assert.deepEqual([fake.urls(), fake.focused, fake.session], [[...left, [FORM(42), true, 3]], [[3, true]], {}]);
+    assert.deepEqual(fake.tabsPosted(), [["42", [...fake.tabs.keys()].at(-1)]]);
+  }
+});
+
+test("listed with front: false, or by an older applAI that says nothing: opens behind; one resumed goes first", async () => {
+  const fake = await env({ asked: [ASKED(40), { ...ASKED(41), front: false, tab_id: null }, RESUMED()] });
+  await fake.minute();
+  assert.deepEqual(fake.urls(), [[FORM(42), true, 3], [FORM(40), false, 3], [FORM(41), false, 3]]);
+  assert.deepEqual([fake.focused, fake.session], [[[3, true]], {}]);
+});
+
+test("resumed, a LinkedIn offer with no link to a form: its page on LinkedIn opens in front; an address that sends to a login page is posted there", async () => {
+  const LOGIN = "https://login.example.org/?next=form";
+  for (const [url, landed] of [[PAGE(42), PAGE(42)], [FORM(42), LOGIN]]) {
+    const fake = await env({ asked: [RESUMED({ url })] }), create = chrome.tabs.create;
+    chrome.tabs.create = async (options) => { const tab = await create(options); return (Object.assign(fake.tabs.get(tab.id), { url: landed }), tab); };
+    await fake.minute();
+    assert.deepEqual([fake.urls(), fake.tabsPosted().length, fake.focused], [[[landed, true, 3]], 1, [[3, true]]]);
+  }
+});
+
+test("resumed twice, or a wake and the minute's alarm together: one tab, one post, brought back by a later click", async () => {
+  const fake = await env({ asked: [RESUMED()] });
+  await Promise.all([openAskedTabs(), openAskedTabs(), fake.minute()]);
+  assert.deepEqual([fake.urls(), fake.tabsPosted().length], [[[FORM(42), true, 3]], 1]);
+
+  const [[id, tab]] = fake.tabs;
+  tab.active = false;
+  fake.state.asked = [RESUMED({ tab_id: id })]; // clicked again, its lock not listed yet
+  await fake.minute();
+  assert.deepEqual([fake.urls(), fake.tabsPosted()], [[[FORM(42), true, 3]], [["42", id], ["42", id]]]);
+});
+
+test("resumed, applAI refuses the post or does not answer: a tab opened for it is closed, the candidate's own stays, behind; the next round tries again, a new tab behind until it is posted", async () => {
+  for (const [broken, mended] of [[{ tabStatus: 409 }, { tabStatus: 202 }], [{ tabStatus: 503 }, { tabStatus: 202 }], [{ fails: /\/tab$/ }, { fails: null }]]) {
+    const own = await withTab({ applicationId: 42, reads: false, copilot: true }, broken);
+    for (let round = 0; round < 2; round++) await own.minute();
+    assert.deepEqual([own.urls(), own.focused], [[[FORM(42), false, 4]], []]);
+    Object.assign(own.state, mended);
+    await own.minute();
+    assert.deepEqual([own.urls(), own.focused, own.fronts()], [[[FORM(42), true, 4]], [[4, true]], []]);
+
+    const fake = await env({ asked: [RESUMED()], ...broken }), create = chrome.tabs.create, opened = [];
+    chrome.tabs.create = (options) => (opened.push(options.active), create(options));
+    for (let round = 0; round < 2; round++) await fake.minute();
+    assert.deepEqual([fake.urls(), fake.focused, opened], [[], [], [true, false]]); // the candidate went on elsewhere
+    Object.assign(fake.state, mended);
+    await fake.minute();
+    assert.deepEqual([fake.urls(), fake.fronts()], [[[FORM(42), true, 3]], []]);
+  }
+});
+
+test("resumed, its new tab closed while it loads: nothing is posted nor opened again in the round, even after a wake; the next round opens one", async () => {
+  let load;
+  const fake = await env({ asked: [RESUMED()], loading: new Promise((resolve) => { load = resolve; }) });
+  await fake.minute();
+  openAskedTabs(); // a wake: this round lists the applications again
+  fake.tabs.clear();
+  load();
+  await fake.settle();
+  assert.deepEqual([fake.urls(), fake.tabsPosted()], [[], []]);
+  await fake.minute();
+  assert.deepEqual([fake.urls(), fake.tabsPosted().length], [[[FORM(42), true, 3]], 1]);
+});
+
+test("resumed after « Postuler » left on the offer's page: that tab goes to the form, no second one opens", async () => {
+  const fake = await postuler(), [[id]] = fake.tabs;
+  fake.state.asked = [RESUMED()];
+  await fake.minute();
+  assert.deepEqual([fake.urls(), fake.tabsPosted(), fake.fronts()], [[[FORM(42), true, 3]], [["42", id]], []]);
+});
+
+test("resumed, Chrome's session storage fails: the tab still comes to the front", async () => {
+  for (const tab of [null, 7]) {
+    const fake = await withTab({ applicationId: 42, reads: false }, { asked: [RESUMED({ tab_id: tab })] });
+    const broken = async () => { throw new Error("storage"); };
+    Object.assign(chrome.storage.session, { get: broken, set: broken });
+    await fake.minute();
+    assert.deepEqual([fake.urls().at(-1), fake.tabsPosted().length], [[FORM(42), true, tab ? 4 : 3], 1]);
+  }
+});
+
+// What a notification says of a resumed application, and once: applAI's state, then its text in French and in English.
+const NOT_RESUMED = [
+  [{ asked: [RESUMED()], tabStatus: 503 },
+    `Candidature non reprise | ${RESUMED_AT} : l'extension réessaie chaque minute, jusqu'à 10 minutes après ton clic sur « Reprendre ».`,
+    `Application not resumed | ${RESUMED_AT}: the extension tries again every minute, up to 10 minutes after your click on “Resume”.`],
+  [{ asked: [RESUMED()], tabStatus: 503, review: 500 },
+    "applAI a répondu 500 | Une candidature n'est pas reprise : ouvre applAI, puis clique de nouveau sur « Reprendre ».",
+    "applAI answered 500 | An application is not resumed: open applAI, then click “Resume” again."],
+  [{ asked: [RESUMED({ url: "javascript:alert(1)" })] }, "Candidature non reprise", "Application not resumed"], // no tab opens on it
+];
+const NOT_LISTED = [ // no longer listed since: held back, the ask too old, or validated
+  [{ fails: /code-fills|review/ },
+    "applAI ne répond pas | Une candidature n'est pas reprise : relance applAI, puis clique de nouveau sur « Reprendre ».",
+    "applAI is not answering | An application is not resumed: restart applAI, then click “Resume” again."],
+  [{ asked: [] }, `Candidature non reprise | ${RESUMED_AT} : ouvre applAI pour suivre la candidature.`, `Application not resumed | ${RESUMED_AT}: open applAI to follow the application.`],
+  [{ asked: [], review: { ...REVIEW, state: "validated" } }, `Candidature non reprise | ${RESUMED_AT} : ouvre applAI pour suivre la candidature.`, `Application not resumed | ${RESUMED_AT}: open applAI to follow the application.`],
+];
+
+async function noTab(language) {
+  mock.timers.enable({ apis: ["Date"] });
+  try {
+    for (const [state, ...texts] of [...NOT_RESUMED, ...NOT_LISTED]) {
+      const text = texts[language === "en" ? 1 : 0];
+      const fake = await env({ asked: [RESUMED()], tabStatus: 503, language });
+      if (state.asked?.length) Object.assign(fake.state, state);
+      await fake.minute();
+      await fake.start(); // Chrome stopped the worker meanwhile: the 2 minutes go on
+      Object.assign(fake.state, state);
+      mock.timers.tick(119_999);
+      await fake.minute();
+      assert.deepEqual(fake.texts(), [], text);
+      mock.timers.tick(1);
+      for (let round = 0; round < 3; round++) await fake.minute();
+      assert.equal(fake.state.toasts.length, 1, text);
+      assert.ok(fake.texts()[0].startsWith(text), fake.texts()[0]);
+
+      Object.assign(fake.state, { asked: [RESUMED()], tabStatus: 202, fails: null });
+      await fake.minute(); // it still comes to the front later, and is no longer said missing
+      assert.deepEqual([fake.urls(), fake.texts(), fake.fronts()], [[[FORM(42), true, 3]], [], []]);
+    }
+  } finally { mock.timers.reset(); }
+}
+test("resumed, no tab after 2 minutes: a notification says why, once; the tab still comes to the front later", () => noTab("fr"));
+
+test("resumed, then ended or its offer closed: said at once, and once; the next ask that fails is said again", async () => {
+  mock.timers.enable({ apis: ["Date"] });
+  try {
+    const cases = [
+      [{ state: "sent" }, "Candidature déjà envoyée"], [{ state: "refused" }, "Candidature déjà refusée par l'entreprise"],
+      [{ state: "dropped" }, "Candidature déjà abandonnée"], [{ state: "form_checked", form_url: FORM(42), offer_closed: true }, "Offre fermée par le site"],
+    ];
+    for (const [review, title] of cases) {
+      const fake = await env({ asked: [RESUMED()], tabStatus: 409 });
+      await fake.minute();
+      Object.assign(fake.state, { asked: [], review: { ...REVIEW, ...review } });
+      for (let round = 0; round < 2; round++) await fake.minute();
+      assert.deepEqual([fake.texts(), fake.state.toasts.length, fake.session], [[`${title} | ${RESUMED_AT} : aucun formulaire ne s'ouvre.`], 1, {}]);
+
+      Object.assign(fake.state, { asked: [RESUMED()], review: REVIEW }); // rescued, then resumed
+      await fake.minute();
+      mock.timers.tick(120_000);
+      await fake.minute();
+      assert.deepEqual([fake.state.toasts.length, fake.texts()[0].split(" | ")[0]], [2, "Candidature non reprise"]);
+    }
+  } finally { mock.timers.reset(); }
+});
+
+test("resumed after « Postuler » was said to have no form: its own 2 minutes start, then its own sentence", async () => {
+  mock.timers.enable({ apis: ["Date"] });
+  try {
+    const fake = await postuler();
+    mock.timers.tick(120_000);
+    await fake.minute();
+    Object.assign(fake.state, { asked: [RESUMED()], tabStatus: 503 });
+    await fake.minute();
+    assert.equal(fake.state.toasts.length, 2);
+    mock.timers.tick(120_000);
+    await fake.minute();
+    assert.deepEqual([fake.state.toasts.length, fake.texts()[0].split(" | ")[0]], [3, "Candidature non reprise"]);
+  } finally { mock.timers.reset(); }
+});
+
+test("resumed, then filled in another tab from the extension's window, or taken over: that tab is the application's, shown once, and nothing is said", async () => {
+  const fake = await env({ asked: [RESUMED()], tabStatus: 409 });
+  await fake.minute();
+  fake.state.asked = [];
+  fake.tabs.set(9, { id: 9, url: FORM(42), windowId: 3, active: false });
+  lastLocks.tabs = { 9: { applicationId: 42, reads: true, copilot: true } };
+  for (let round = 0; round < 2; round++) await fake.minute();
+  assert.deepEqual([fake.urls(), fake.focused.length, fake.session, fake.shown.size], [[[FORM(42), true, 3]], 1, {}, 0]);
+});
+
+test("resumed too long ago and still listed as « Intéressé »'s: its tab opens behind", async () => {
+  const fake = await env({ asked: [RESUMED()], tabStatus: 503 });
+  await fake.minute();
+  Object.assign(fake.state, { asked: [{ ...ASKED(42), front: false, tab_id: null }], tabStatus: 202 });
+  await fake.minute();
+  assert.deepEqual([fake.urls(), fake.focused, fake.session], [[[FORM(42), false, 3]], [], {}]);
+});
+
 // Before the tests in English: this worker has read no other language yet.
 test("Chrome's storage fails when the language is read: the notification shows in French, its offers marked shown", async () => {
   const fake = await env({ offers: [OFFER(12)], language: "en", unreadable: true });
@@ -661,3 +879,5 @@ test("in English: each reason why no form opened", async () => {
     }
   } finally { mock.timers.reset(); }
 });
+
+test("in English: each reason why no tab came for a resumed application", () => noTab("en"));
