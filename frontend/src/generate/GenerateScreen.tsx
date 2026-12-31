@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { ApiError, api, type Checked, type CvParams, type Row } from "../api";
+import { ApiError, api, type Applications, type Checked, type CvParams, type Row } from "../api";
 import CheckProblems from "./CheckProblems";
 import CvGenerate from "./CvGenerate";
 import GenerateTexts from "./GenerateTexts";
@@ -20,30 +20,47 @@ function open(rows: Row[]): Row[] {
  * texts, the candidate applies themselves) with the field that adds one by its URL, and the page of
  * the one opened.
  */
-export default function GenerateScreen() {
+export default function GenerateScreen({
+  groups = null,
+  onLoaded,
+}: {
+  groups?: Applications | null;
+  onLoaded?: (groups: Applications) => void;
+} = {}) {
   const [opened, setOpened] = useState<Row | null>(null);
   if (opened) return <OfferPage row={opened} onBack={() => setOpened(null)} />;
   return (
     <div className="mx-auto max-w-215 space-y-7">
       <CvGenerate />
-      <ByHandList onOpen={setOpened} />
+      <ByHandList groups={groups} onLoaded={onLoaded} onOpen={setOpened} />
     </div>
   );
 }
 
-function ByHandList({ onOpen }: { onOpen: (row: Row) => void }) {
+function ByHandList({
+  groups,
+  onLoaded,
+  onOpen,
+}: {
+  groups: Applications | null;
+  onLoaded?: (groups: Applications) => void;
+  onOpen: (row: Row) => void;
+}) {
   const { t } = useSettings();
-  const [rows, setRows] = useState<Row[] | null>(null);
+  const [rows, setRows] = useState<Row[] | null>(() =>
+    groups ? open([...groups.in_progress, ...groups.waiting]) : null,
+  );
   const [failed, setFailed] = useState(false);
   const load = useCallback(() => {
     api.applications().then(
       (board) => {
+        onLoaded?.(board);
         setRows(open([...board.in_progress, ...board.waiting]));
         setFailed(false);
       },
       () => setFailed(true),
     );
-  }, []);
+  }, [onLoaded]);
   useEffect(load, [load]);
 
   return (

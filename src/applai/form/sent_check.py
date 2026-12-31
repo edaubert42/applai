@@ -23,7 +23,7 @@ from applai.form.review import agent
 from applai.form.review.problems import ReviewProblem
 from applai.headline import CONTRACT_WORD
 from applai.models import Offer
-from applai.offers.contract import offer_contract_type
+from applai.models.contract import offer_contract_type
 from applai.offers.triage import prompt_facts
 from applai.profile import Identity, Profile
 from applai.text import GENDER_MARKER, fold

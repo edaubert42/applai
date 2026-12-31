@@ -32,6 +32,8 @@ export function Logo({ card, className }: { card: Pick<Card, "company" | "logo">
       <img
         src={`/api/logos/${encodeURIComponent(card.logo)}`}
         alt={card.company}
+        loading="lazy"
+        decoding="async"
         onError={() => setBroken(true)}
         // logos are drawn for white, in either theme; the theme has no white token
         className={`${className} bg-[#fff] object-contain`}

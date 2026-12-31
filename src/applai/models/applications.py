@@ -3,7 +3,7 @@
 from datetime import date, datetime
 from typing import Any
 
-from sqlalchemy import JSON, ForeignKey, UniqueConstraint
+from sqlalchemy import JSON, ForeignKey, Index, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from applai.models.base import Base, utc_now
@@ -11,6 +11,7 @@ from applai.models.base import Base, utc_now
 
 class Application(Base):
     __tablename__ = "applications"
+    __table_args__ = (Index("ix_applications_user_state", "user_id", "state"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int]

@@ -86,7 +86,7 @@ function Shell() {
         ) : page === "applications" ? (
           <ApplicationsScreen groups={board} onLoaded={setBoard} sought={sought} onFound={foundSought} />
         ) : page === "generate" ? (
-          <GenerateScreen />
+          <GenerateScreen groups={board} onLoaded={setBoard} />
         ) : page === "settings" ? (
           <SettingsScreen />
         ) : (

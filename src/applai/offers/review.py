@@ -27,10 +27,10 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, field_serializer, model_validator
 from sqlalchemy import and_, func, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, defer
 
 from applai.models import Label, Offer, OfferState, Triage
-from applai.offers.contract import offer_contract_type
+from applai.notion.config import SENT_STATUS
 from applai.offers.earlier import EarlierApplication, earlier_finder
 from applai.offers.quota import Quota
 from applai.offers.reread import rereadable
@@ -38,7 +38,6 @@ from applai.orchestrator import Actor, move
 from applai.watch.aside import CLOSED, UNREADABLE
 from applai.watch.details import ALERT_ONLY, MAX_PAGE_FAILURES
 from applai.watch.glassdoor import Rating
-from applai.watch.notion import SENT_STATUS
 
 OFFER_LEVEL = "offer"
 
@@ -233,16 +232,20 @@ def cards(
 
 def _cards(session: Session, user_id: int, view: View, min_score: int) -> list[Card]:
     mine = (Offer.user_id == user_id,)
+    from_alert = func.coalesce(Offer.description, "").startswith(ALERT_ONLY)
+    no_desc = defer(Offer.description)
     match view:
         case View.TO_REVIEW:
             query = (
-                select(Offer, Triage)
+                select(Offer, Triage, from_alert)
+                .options(no_desc)
                 .join(Triage, Triage.offer_id == Offer.id)
                 .where(*mine, Offer.state == OfferState.TRIAGED, Triage.score >= min_score)
                 .order_by(Triage.score.desc(), Offer.id)
             )
             return [
-                _card(offer, triage, rereadable(offer)) for offer, triage in session.execute(query)
+                _card(offer, triage, rereadable(offer, from_alert=alert), from_alert=alert)
+                for offer, triage, alert in session.execute(query)
             ]
         case View.LATER:
             kept_at = (
@@ -252,28 +255,34 @@ def _cards(session: Session, user_id: int, view: View, min_score: int) -> list[C
                 .subquery()
             )
             query = (
-                select(Offer, Triage)
+                select(Offer, Triage, from_alert)
+                .options(no_desc)
                 .outerjoin(Triage, Triage.offer_id == Offer.id)
                 .outerjoin(kept_at, kept_at.c.offer_id == Offer.id)
                 .where(*mine, Offer.state == OfferState.LATER)
                 .order_by(kept_at.c.label_id.desc(), Offer.id.desc())
             )
-            return [_card(offer, triage) for offer, triage in session.execute(query)]
+            return [
+                _card(offer, triage, from_alert=alert)
+                for offer, triage, alert in session.execute(query)
+            ]
         case View.SCREENED_OUT:
             by_rule = session.execute(
-                select(Offer, Triage)
+                select(Offer, Triage, from_alert)
+                .options(no_desc)
                 .outerjoin(Triage, Triage.offer_id == Offer.id)
                 .where(*mine, Offer.state == OfferState.SCREENED_OUT)
                 .order_by(Offer.created_at.desc(), Offer.id.desc())
             )
             below = session.execute(
-                select(Offer, Triage)
+                select(Offer, Triage, from_alert)
+                .options(no_desc)
                 .join(Triage, Triage.offer_id == Offer.id)
                 .where(*mine, Offer.state == OfferState.TRIAGED, Triage.score < min_score)
                 .order_by(Triage.score.desc(), Offer.id)
             )
-            return [_card(offer, triage) for offer, triage in by_rule] + [
-                _card(offer, triage) for offer, triage in below
+            return [_card(offer, triage, from_alert=alert) for offer, triage, alert in by_rule] + [
+                _card(offer, triage, from_alert=alert) for offer, triage, alert in below
             ]
 
 
@@ -285,14 +294,18 @@ def _mark_earlier(
         card.earlier_application = find(card.company, card.id)
 
 
-def _card(offer: Offer, triage: Triage | None, can_reread: bool = False) -> Card:
+def _card(
+    offer: Offer, triage: Triage | None, can_reread: bool = False, *, from_alert: bool | None = None
+) -> Card:
     card = Card.model_validate(offer)
     card.can_reread = can_reread
     card.rereading = offer.reread_requested_at is not None
-    card.contract_type = offer_contract_type(offer.title, offer.contract, offer.description)
+    card.contract_type = offer.contract_type
     card.seen_at = offer.received_at or offer.created_at
-    from_alert = (offer.description or "").startswith(ALERT_ONLY)
-    card.full_text_read = offer.page_failures < MAX_PAGE_FAILURES and not from_alert
+    alert_only = (
+        (offer.description or "").startswith(ALERT_ONLY) if from_alert is None else from_alert
+    )
+    card.full_text_read = offer.page_failures < MAX_PAGE_FAILURES and not alert_only
     if offer.state == OfferState.SCREENED_OUT:
         card.rule = offer.screened_rule
         card.rule_error = offer.detail_error if card.rule == UNREADABLE else None

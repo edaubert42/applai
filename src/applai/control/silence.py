@@ -31,21 +31,34 @@ def silent_sources(session: Session, user_id: int) -> dict[str, datetime]:
         ),
         None,
     )
+    if not read_until:
+        return {}
+    stats = {
+        sender: (count, last)
+        for sender, count, last in session.execute(
+            select(MailRead.sender, func.count(), func.max(MailRead.received_at))
+            .where(
+                MailRead.user_id == user_id,
+                MailRead.kind == ALERT,
+                MailRead.sender.in_(SOURCES),
+            )
+            .group_by(MailRead.sender)
+        )
+    }
+    stopped_by_source = dict(
+        session.execute(
+            select(AlertStop.source, func.max(AlertStop.last_alert_at))
+            .where(AlertStop.user_id == user_id)
+            .group_by(AlertStop.source)
+        ).all()
+    )
     silent: dict[str, datetime] = {}
     for sender, source in SOURCES.items():
-        count, last = session.execute(
-            select(func.count(), func.max(MailRead.received_at)).where(
-                MailRead.user_id == user_id, MailRead.kind == ALERT, MailRead.sender == sender
-            )
-        ).one()
+        count, last = stats.get(sender, (0, None))
         limit = timedelta(days=4 if source in _DAILY else 14)
-        if not read_until or count < REGULAR or read_until - last <= limit:
+        if count < REGULAR or last is None or read_until - last <= limit:
             continue
-        stopped = session.scalar(
-            select(func.max(AlertStop.last_alert_at)).where(
-                AlertStop.user_id == user_id, AlertStop.source == source
-            )
-        )
+        stopped = stopped_by_source.get(source)
         # The page was given the date to the second.
         if not stopped or last.replace(microsecond=0) > stopped:
             silent[source] = last

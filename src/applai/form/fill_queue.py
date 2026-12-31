@@ -228,9 +228,17 @@ def waits(session: Session, data_dir: Path, running: Mapping[int, str]) -> dict[
     """The cap each application waiting for its fill in Chrome stands behind, by id; none for
     one with room, one running, or when a setting is invalid (its fill_error says so)."""
     held = sum(1 for agent in running.values() if agent == FORM_FILLER)
-    queue = session.scalars(select(Application).where(Application.user_id == LOCAL_USER_ID))
+    candidate_states = (ApplicationState.ANSWERS_CHECKED, *FILL_AGAIN_STATES)
+    queue = session.scalars(
+        select(Application).where(
+            Application.user_id == LOCAL_USER_ID,
+            Application.state.in_(candidate_states),
+            Application.fill_plan.is_not(None),
+            Application.fill_error.is_(None),
+        )
+    ).all()
     stood: dict[int, FillWait] = {}
-    filled = _to_validate(session, None)
+    filled = _to_validate(session, None) if queue else 0
     for application in queue:
         if not waiting(application) or running.get(application.id) == FORM_FILLER:
             continue

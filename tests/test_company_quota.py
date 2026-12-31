@@ -11,6 +11,7 @@ from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 
 from applai.models import AgentRun, Application, Label, Offer, StateChange, Triage
+from applai.offers.quota import load_limits, quotas
 from applai.watch.scan import Clock
 
 NOW = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
@@ -295,3 +296,32 @@ def test_a_slot_frees_when_the_count_drops_below_the_maximum(
 
     assert quota["used"] == 2
     assert quota["next_free"] == (_ago(20) + timedelta(days=90)).date().isoformat()
+
+
+def test_an_application_counts_on_every_limit_that_shares_its_company_s_name(
+    engine: Engine, client: TestClient, tmp_path: Path
+):
+    (tmp_path / "company_limits.yaml").write_text(
+        f"{LIMIT}- company: Brightlake (Norvane)\n  max: 1\n  days: 90\n"
+    )
+    _earlier(engine, "sent", "sent", 10)
+    _to_review(engine, "Brightlake")
+
+    quota = _card(client)["quota"]
+
+    assert (quota["company"], quota["used"]) == ("Brightlake (Norvane)", 1)
+    assert quota["next_free"] is not None  # full: Accept is refused
+
+
+def test_a_company_two_limits_name_follows_the_first_of_the_file(engine: Engine, tmp_path: Path):
+    # Several pairs: which name of a set comes first changes from one process to the next.
+    pairs = [(f"Norvane {n}", f"Brightlake {n}") for n in "abcdefgh"]
+    (tmp_path / "company_limits.yaml").write_text(
+        "".join(f"- {{company: {name}, max: 3, days: 90}}\n" for pair in pairs for name in pair)
+    )
+    companies = [f"{second} ({first})" for first, second in pairs]
+
+    with Session(engine) as session:
+        found = quotas(session, 1, load_limits(tmp_path), (), _ago(0), companies)
+
+    assert [found[company].company for company in companies] == [first for first, _ in pairs]

@@ -97,8 +97,27 @@ def test_a_logo_of_the_data_directory_is_served_with_its_image_type(
     ico = client.get("/api/logos/brindille-logistique.ico")
 
     assert (png.status_code, png.headers["content-type"]) == (200, "image/png")
+    assert png.headers["cache-control"] == "public, max-age=86400"
     assert png.content == b"\x89PNG\r\n\x1a\nfictional"
     assert (ico.status_code, ico.headers["content-type"]) == (200, "image/x-icon")
+
+
+def test_large_responses_are_gzip_compressed(tmp_path: Path, client: TestClient):
+    engine = open_database(tmp_path)
+    with Session(engine) as session:
+        session.add_all(
+            [_offer(f"data-engineer-{i}", datetime(2026, 11, 2, 8, 30)) for i in range(30)]
+        )
+        session.commit()
+    engine.dispose()
+
+    response = client.get(
+        "/api/offers", params={"state": "new"}, headers={"Accept-Encoding": "gzip"}
+    )
+
+    assert response.status_code == 200
+    assert response.headers.get("content-encoding") == "gzip"
+    assert len(response.json()) == 30
 
 
 @pytest.mark.parametrize(

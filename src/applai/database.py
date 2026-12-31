@@ -29,7 +29,13 @@ from applai.profile import DATA_DIR_VARIABLE
 
 DATABASE_FILE = "applai.db"
 BUSY_TIMEOUT_MS = 10_000  # how long a connection waits for another one to finish writing
-_PRAGMAS = (f"busy_timeout = {BUSY_TIMEOUT_MS}", "foreign_keys = ON", "journal_mode = WAL")
+_PRAGMAS = (
+    f"busy_timeout = {BUSY_TIMEOUT_MS}",
+    "foreign_keys = ON",
+    "journal_mode = WAL",
+    "synchronous = NORMAL",
+    "temp_store = MEMORY",
+)
 
 
 class DatabaseError(Exception):
