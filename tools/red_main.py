@@ -44,9 +44,10 @@ def _gh(run: Run, *args: str, **options: str) -> str:
     return done.stdout.strip()
 
 
-def _started(run: Run, number: str) -> bool:
-    """Whether a run of the coder, named after its issue, started from here or from the label."""
-    fields = ("--limit", "200", "--json", "displayTitle,conclusion")
+def _started(run: Run, number: str, opened: str) -> bool:
+    """Whether a run of the coder, named after its issue, started from here or from the label.
+    Each label put on any issue makes a run: only those since this one opened are read."""
+    fields = ("--created", f">={opened}", "--limit", "1000", "--json", "displayTitle,conclusion")
     return any(
         r["displayTitle"].startswith(f"Coder on issue {number}:") and r["conclusion"] != "skipped"
         for event in ("workflow_dispatch", "issues")
@@ -56,7 +57,7 @@ def _started(run: Run, number: str) -> bool:
 
 def main(run: Run = subprocess.run, env: Mapping[str, str] = os.environ) -> int:
     name, url, sha = env["RUN_NAME"], env["RUN_URL"], env["RUN_SHA"]
-    opened = ("--label", LABEL, "--state", "open", "--json", "number")
+    opened = ("--label", LABEL, "--state", "open", "--json", "number,createdAt")
     create = ("--title", f"CI: {name} is red on main", "--label", LABEL, "--label", READY)
     failed = "No issue opened"
     try:
@@ -64,7 +65,7 @@ def main(run: Run = subprocess.run, env: Mapping[str, str] = os.environ) -> int:
             number = str(issues[0]["number"])
             print(f"No issue opened: #{number} is open.")
             failed = f"Coder not started on #{number}"
-            if _started(run, number):
+            if _started(run, number, issues[0]["createdAt"]):
                 print(f"{failed}: it started already")
                 return 0
             reason = check(run, int(number), env["GITHUB_REPOSITORY_OWNER"])

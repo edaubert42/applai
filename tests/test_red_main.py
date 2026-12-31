@@ -17,6 +17,7 @@ WORKFLOWS = Path(__file__).parents[1] / ".github/workflows"
 SHA = "4f1c2b0a9d"
 BOT = "github-actions[bot]"
 OWNER = "owner-example"
+OPENED = "2026-11-02T10:00:00Z"  # when the issue was opened
 RUN = {
     "GITHUB_REPOSITORY_OWNER": OWNER,
     "RUN_NAME": "CI",
@@ -45,7 +46,9 @@ class FakeGh:
             return subprocess.CompletedProcess(args, 1, "", "HTTP 502")
         match args:
             case ["gh", "issue", "list", "--label", "red-main", "--state", "open", "--json", _]:
-                found = [{"number": i["number"]} for i in self.issues if i["open"]]
+                found = [
+                    {"number": i["number"], "createdAt": OPENED} for i in self.issues if i["open"]
+                ]
                 return subprocess.CompletedProcess(args, 0, json.dumps(found), "")
             case ["gh", "issue", "create", "--title", title, *labels, "--body-file", "-"]:
                 assert labels == ["--label", "red-main", "--label", "ready-for-agent"]
@@ -58,11 +61,14 @@ class FakeGh:
             case ["gh", "workflow", "run", "agent-coder.yml", "-f", which]:
                 self.started.append(int(which.removeprefix("issue=")))
                 return subprocess.CompletedProcess(args, 0, "", "")
-            case ["gh", "run", "list", "--workflow", "agent-coder.yml", "--event", event, *_]:
+            case ["gh", "run", "list", "--workflow", "agent-coder.yml", "--event", event, *rest]:
+                asked = dict(zip(rest[::2], rest[1::2], strict=True))
                 names = [f"Coder on issue {number}:" for number in self.started]
-                runs = [{"displayTitle": name, "conclusion": ""} for name in names]
+                runs = [_coder(name) for name in names]
                 listed = {"workflow_dispatch": runs, "issues": self.labeled}[event]
-                return subprocess.CompletedProcess(args, 0, json.dumps(listed), "")
+                since = asked.get("--created", ">=").removeprefix(">=")
+                kept = [r for r in listed if r["createdAt"] >= since][: int(asked["--limit"])]
+                return subprocess.CompletedProcess(args, 0, json.dumps(kept), "")
             case ["gh", "api", *_, path] if path.endswith("/events?per_page=100"):
                 events = self.issues[int(path.split("/")[4]) - 1]["events"]
                 return subprocess.CompletedProcess(args, 0, "\n".join(map(json.dumps, events)), "")
@@ -79,6 +85,10 @@ class FakeGh:
                 return subprocess.CompletedProcess(args, 0, json.dumps(shown), "")
             case _:
                 raise AssertionError(f"unexpected gh call: {args}")
+
+
+def _coder(title: str, conclusion: str = "", created: str = "2026-11-02T10:01:00Z"):
+    return {"displayTitle": title, "conclusion": conclusion, "createdAt": created}
 
 
 def test_a_red_run_on_main_opens_one_issue_naming_the_run_and_the_commit():
@@ -128,8 +138,10 @@ def test_a_coder_the_owner_s_label_started_is_not_started_again_by_the_next_red_
     assert main(run=gh, env=RUN) == 1
     gh.fail = None
     # Another label than `ready-for-agent` makes a run too: its job is skipped.
-    title = f"Coder on issue {number}: CI: CI is red on main"
-    gh.labeled = [{"displayTitle": title, "conclusion": conclusion}]
+    label_run = _coder(f"Coder on issue {number}: CI: CI is red on main", conclusion)
+    # Newest first: each label put since on any issue made a run.
+    later = _coder("Coder on issue 12: A label", "skipped", "2026-11-02T11:00:00Z")
+    gh.labeled = [later] * 900 + [label_run]
     assert main(run=gh, env=RUN) == 0
     assert gh.started == started
 
