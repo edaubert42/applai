@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type Category, type ScanStatus } from "../api";
 import AddOffer from "./AddOffer";
 import { ServiceLogo } from "../shared/ServiceLogo";
-import { serverMessage } from "../shared/lib/server-message";
 import { serviceName } from "../shared/lib/service-state";
 import { useSettings } from "../shared/lib/settings";
 
@@ -135,13 +134,6 @@ export default function ScanBar({ onScanned, onAdded }: { onScanned: () => void;
         )}
       </div>
       {status && !unavailable && <Last24h status={status} lookup={lookup} />}
-      {last && last.errors.length > 0 && (
-        <ul className="list-disc pl-5 text-sm text-minus [overflow-wrap:anywhere]">
-          {last.errors.map((error) => (
-            <li key={error}>{serverMessage(error, lookup)}</li>
-          ))}
-        </ul>
-      )}
     </section>
   );
 }

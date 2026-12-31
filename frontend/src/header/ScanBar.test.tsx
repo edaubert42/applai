@@ -17,187 +17,18 @@ const fill = (template: string, values: Record<string, string>) =>
 
 const scanBar = () => within(screen.getByRole("region", { name: fr["scan.label"] }));
 const header = () => within(screen.getByRole("banner"));
-/** Every state of the chip says "voir les Réglages" in its label; the navigation buttons do not. */
-const CHIP = /voir les Réglages/;
-
 const red = aService({ id: "mailbox", state: "red", hint: "Run applai mail login." });
-const orange = aService({ id: "triage", state: "orange", hint: "Check Claude login, API key, or quota." });
+/** The bell's accessible name when it counts one notice not seen. */
+const ONE = `${fr["notices.title"]} (1)`;
 
-function openReview(services: Parameters<typeof servicesRoutes>[0]) {
-  fakeApi({ ...reviewRoutes(), ...servicesRoutes(services) });
-  render(<App />);
+/** The sentences of the LinkedIn card of the bell's panel, its stack unfolded. */
+async function linkedinSentences() {
+  fireEvent.click(await header().findByRole("button", { name: ONE }));
+  const card = screen.getByRole("listitem", { name: "LinkedIn" });
+  const stack = within(card).queryByRole("button", { expanded: false });
+  if (stack) fireEvent.click(stack);
+  return [...card.querySelectorAll("[data-sentence]")].map((item) => item.textContent);
 }
-
-describe("the header's services chip", () => {
-  it("is red with one red service and one orange, counts and names the red one and opens its error", async () => {
-    openReview({ sites: [aService()], agents: [orange], mailbox: [red] });
-
-    const name = fill(fr["services.red"], { names: fr["settings.service.mailbox"] });
-    const chip = await header().findByRole("button", { name });
-    expect(chip.textContent).toBe(fill(fr["services.chip.red"], { n: "1" }));
-    expect(chip.getAttribute("title")).toBe(name);
-    expect(chip.getAttribute("aria-expanded")).toBe("false");
-    expect(chip.querySelector(".bg-minus")).not.toBeNull();
-    expect(scanBar().queryByRole("button", { name })).toBeNull();
-    expect(scanBar().queryByText(/en panne/i)).toBeNull();
-  });
-
-  it("opens the recent errors on a click: each with its time, its service and its French message", async () => {
-    const at = "2026-11-22T09:30:00Z";
-    openReview({
-      sites: [aService({ id: "alert_wttj", state: "orange", last_error: "send_captcha", last_error_at: at })],
-      agents: [orange, aService({ id: "triage", state: "green" })],
-    });
-
-    const chip = await header().findByRole("button", { name: CHIP });
-    expect(screen.queryByRole("list", { name: fr["services.errors"] })).toBeNull();
-    fireEvent.click(chip);
-
-    expect(chip.getAttribute("aria-expanded")).toBe("true");
-    const items = within(screen.getByRole("list", { name: fr["services.errors"] }))
-      .getAllByRole("listitem")
-      .map((item) => item.textContent);
-    const time = new Date(at).toLocaleString("fr", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
-    expect(items).toHaveLength(2);
-    expect(items[0]).toContain(time);
-    expect(items[0]).toContain(fr["settings.service.alert_wttj"]);
-    expect(items[0]).toContain(fr["message.send_captcha"]);
-    expect(items[1]).toContain(fr["settings.service.triage"]);
-    expect(items[1]).toContain("Check Claude login, API key, or quota."); // no error recorded: its hint
-  });
-
-  it("names Claude in Chrome when it is broken and tells in French to reopen Chrome and reconnect it", async () => {
-    const chrome = aService({ id: "claude_in_chrome", state: "red", hint: "reconnect_chrome" });
-    openReview({ agents: [chrome] });
-
-    const name = fill(fr["services.red"], { names: "Claude in Chrome" });
-    fireEvent.click(await header().findByRole("button", { name }));
-
-    const [item] = within(screen.getByRole("list", { name: fr["services.errors"] })).getAllByRole("listitem");
-    expect(item?.textContent).toContain("Claude in Chrome");
-    expect(item?.textContent).toContain("Ouvrez Chrome et reconnectez Claude in Chrome");
-  });
-
-  it("leads to Réglages from the open list, and closes it on a second click", async () => {
-    openReview({ mailbox: [red] });
-
-    const chip = await header().findByRole("button", { name: CHIP });
-    fireEvent.click(chip);
-    fireEvent.click(screen.getByRole("link", { name: fr["nav.settings"] }));
-
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(fr["nav.settings"]);
-    expect(screen.getByRole("button", { name: fr["nav.settings"] }).getAttribute("aria-current")).toBe("page");
-    const sidebar = within(screen.getByRole("navigation", { name: fr["settings.sections"] }));
-    expect(sidebar.getByRole("button", { name: fr["settings.section.general"] }).getAttribute("aria-current")).toBe("true");
-    expect(screen.queryByRole("list", { name: fr["services.errors"] })).toBeNull();
-
-    fireEvent.click(chip);
-    expect(screen.getByRole("list", { name: fr["services.errors"] })).toBeTruthy();
-    fireEvent.click(chip);
-    expect(screen.queryByRole("list", { name: fr["services.errors"] })).toBeNull();
-  });
-
-  it("shows Relancer under the extension in the open list, not under another service, and turns green once it answers", async () => {
-    const post = vi.spyOn(window, "postMessage");
-    let extension = aService({ id: "extension", state: "red", hint: "reload_extension", connected: false });
-    const mailbox = aService({ id: "mailbox", state: "red", hint: "mail_login" });
-    const calls = fakeApi({ ...reviewRoutes(), "GET /api/services": () => ({ ...servicesRoutes()["GET /api/services"], sites: [extension], mailbox: [mailbox] }) });
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    render(<App />);
-
-    fireEvent.click(await header().findByRole("button", { name: CHIP }));
-    const [extensionItem, mailboxItem] = within(screen.getByRole("list", { name: fr["services.errors"] }))
-      .getAllByRole("listitem") as [HTMLElement, HTMLElement];
-    expect(within(mailboxItem).queryByRole("button", { name: fr["services.reload"] })).toBeNull();
-    fireEvent.click(within(extensionItem).getByRole("button", { name: fr["services.reload"] }));
-    expect(post.mock.calls).toEqual([[{ type: "applai-reload" }, window.location.origin]]);
-
-    extension = aService({ id: "extension", state: "green", connected: true });
-    await act(() => vi.advanceTimersByTimeAsync(10_000));
-
-    const items = within(screen.getByRole("list", { name: fr["services.errors"] })).getAllByRole("listitem");
-    expect(items.map((item) => item.textContent)).toEqual([expect.stringContaining(fr["settings.service.mailbox"])]);
-    expect(calls.filter((call) => call.method !== "GET")).toEqual([]);
-  });
-
-  it("says in the open list to set APPLAI_EXTENSION_DIR for an outdated extension, with no Relancer button", async () => {
-    const extension = aService({ id: "extension", state: "orange", hint: "set_extension_dir", connected: true });
-    fakeApi({ ...reviewRoutes(), "GET /api/services": () => ({ ...servicesRoutes()["GET /api/services"], sites: [extension] }) });
-    render(<App />);
-
-    fireEvent.click(await header().findByRole("button", { name: CHIP }));
-
-    const item = within(screen.getByRole("list", { name: fr["services.errors"] })).getByRole("listitem");
-    expect(within(item).getByText(fr["settings.hint.set_extension_dir"])).toBeTruthy();
-    expect(within(item).queryByRole("button", { name: fr["services.reload"] })).toBeNull();
-  });
-
-  it("closes the open list on a click outside it, not on a click inside", async () => {
-    openReview({ mailbox: [red] });
-
-    const chip = await header().findByRole("button", { name: CHIP });
-    fireEvent.click(chip);
-    const list = screen.getByRole("list", { name: fr["services.errors"] });
-    fireEvent.pointerDown(list);
-    expect(screen.getByRole("list", { name: fr["services.errors"] })).toBeTruthy();
-
-    fireEvent.pointerDown(document.body);
-    expect(screen.queryByRole("list", { name: fr["services.errors"] })).toBeNull();
-    expect(chip.getAttribute("aria-expanded")).toBe("false");
-  });
-
-  it("counts and names every red service", async () => {
-    const extension = aService({ id: "extension", state: "red", hint: "Install the extension." });
-    openReview({ sites: [extension], mailbox: [red] });
-
-    const names = `${fr["settings.service.extension"]}, ${fr["settings.service.mailbox"]}`;
-    const chip = await header().findByRole("button", { name: fill(fr["services.red"], { names }) });
-    expect(chip.textContent).toBe(fill(fr["services.chip.red"], { n: "2" }));
-  });
-
-  it("is orange with only an orange service, and counts it", async () => {
-    openReview({ sites: [aService()], agents: [orange] });
-
-    const name = fill(fr["services.orange"], { names: fr["settings.service.triage"] });
-    const chip = await header().findByRole("button", { name });
-    expect(chip.textContent).toBe(fill(fr["services.chip.orange"], { n: "1" }));
-    expect(chip.querySelector(".bg-unknown")).not.toBeNull();
-  });
-
-  it("counts several orange services", async () => {
-    openReview({ sites: [aService({ state: "orange" })], agents: [orange] });
-
-    const chip = await header().findByRole("button", { name: CHIP });
-    expect(chip.textContent).toBe(fill(fr["services.chip.orange"], { n: "2" }));
-  });
-
-  it("is a green dot alone, not a button, when no service is red or orange", async () => {
-    openReview({ sites: [aService()], agents: [aService({ id: "triage" })] });
-
-    const dot = await header().findByRole("img", { name: fr["services.green"] });
-    expect(dot.className).toContain("bg-plus");
-    expect(dot.textContent).toBe("");
-    expect(header().queryByRole("button", { name: CHIP })).toBeNull();
-  });
-
-  it("shows no count when every service is green, whatever error it once had", async () => {
-    const over = aService({ id: "triage", state: "green", last_error: "exit", last_error_at: "2026-11-20T09:00:00Z" });
-    openReview({ sites: [aService()], agents: [over] });
-
-    await header().findByRole("img", { name: fr["services.green"] });
-    expect(header().queryByRole("button", { name: CHIP })).toBeNull();
-    expect(header().queryByText(/\d/)).toBeNull();
-  });
-
-  it("shows no dot when the services' state is unknown", async () => {
-    fakeApi({ ...reviewRoutes(), "GET /api/services": new Response("boom", { status: 500 }) });
-    render(<App />);
-
-    await scanBar().findByText(/Dernière recherche/);
-    expect(header().queryByRole("img", { name: fr["services.green"] })).toBeNull();
-    expect(header().queryByRole("button", { name: CHIP })).toBeNull();
-  });
-});
 
 describe("the scan bar", () => {
   it("shows the last and the next scan on the action row, and no LinkedIn reads of the day", async () => {
@@ -346,12 +177,12 @@ describe("LinkedIn errors, in French", () => {
     "linkedin_not_set",
     "linkedin_reads_stopped:TimeoutError",  ];
 
-  it("words each LinkedIn error of the last scan in the scan bar", async () => {
+  it("words each LinkedIn error of the last scan on the LinkedIn card", async () => {
     const scan = aScan({ last_scan: { ...aScan().last_scan!, errors } });
     fakeApi({ ...reviewRoutes({}, scan), ...servicesRoutes() });
     render(<App />);
 
-    const items = (await scanBar().findAllByRole("listitem")).map((item) => item.textContent);
+    const items = await linkedinSentences();
     expect(items).toEqual([
       "LinkedIn, offre 562 : Le service LinkedIn MCP s’est arrêté.",
       "LinkedIn, offre 563 : Le service LinkedIn MCP a échoué (ValueError).",
@@ -364,7 +195,7 @@ describe("LinkedIn errors, in French", () => {
   });
 
   it.each(["linkedin_rate_limited", "linkedin_account_restricted", "linkedin_auth_required"] as const)(
-    "words the stop %s in the scan bar and in the recent errors, with where to resume",
+    "words the stop %s once on the LinkedIn card, with where to resume",
     async (code) => {
       const scan = aScan({ last_scan: { ...aScan().last_scan!, errors: [code] } });
       const linkedin = aService({ id: "alert_linkedin", state: "red", hint: code, last_error: code, stop_id: 1 });
@@ -373,25 +204,9 @@ describe("LinkedIn errors, in French", () => {
 
       const sentence = fr[`message.${code}`];
       expect(sentence).toContain("« Reprendre » (Réglages, Sources, LinkedIn)");
-      expect(await scanBar().findByText(sentence)).toBeTruthy();
-      fireEvent.click(await header().findByRole("button", { name: CHIP }));
-      expect(within(screen.getByRole("list", { name: fr["services.errors"] })).getByText(sentence)).toBeTruthy();
+      expect(await linkedinSentences()).toEqual([sentence]);
     },
   );
-
-  it("words the LinkedIn errors the scan service joins in the recent errors", async () => {
-    const scan = aService({ id: "scan", state: "red", last_error: errors.slice(0, 4).join("; "), last_error_at: "2026-11-22T09:30:00Z" });
-    openReview({ applai: [scan] });
-
-    fireEvent.click(await header().findByRole("button", { name: CHIP }));
-
-    const [item] = within(screen.getByRole("list", { name: fr["services.errors"] })).getAllByRole("listitem");
-    expect(item?.textContent).toContain(
-      "LinkedIn, offre 562 : Le service LinkedIn MCP s’est arrêté. LinkedIn, offre 563 : Le service LinkedIn MCP a échoué (ValueError).",
-    );
-    expect(item?.textContent).toContain(fill(fr["message.linkedin_scan_stopped"], { detail: "3" }));
-    expect(ENGLISH.test(item?.textContent ?? "")).toBe(false);
-  });
 });
 
 describe("the scan bar while a scan runs", () => {
@@ -487,7 +302,7 @@ describe("the scan bar while a scan runs", () => {
   });
 });
 
-describe("the header's chip stays fresh", () => {
+describe("the header's bell stays fresh", () => {
   const servicesCalls = (calls: { method: string; path: string }[]) =>
     calls.filter((call) => call.method === "GET" && call.path === "/api/services").length;
 
@@ -501,7 +316,7 @@ describe("the header's chip stays fresh", () => {
         servicesRoutes(asked++ === 0 ? { sites: [aService()] } : { mailbox: [red] })["GET /api/services"],
     });
     render(<App />);
-    await header().findByRole("img", { name: fr["services.green"] });
+    await act(() => new Promise((resolve) => setTimeout(resolve)));
     return calls;
   }
 
@@ -511,8 +326,7 @@ describe("the header's chip stays fresh", () => {
 
     fireEvent.focus(window);
 
-    const name = fill(fr["services.red"], { names: fr["settings.service.mailbox"] });
-    expect(await header().findByRole("button", { name })).toBeTruthy();
+    expect(await header().findByRole("button", { name: ONE })).toBeTruthy();
     expect(servicesCalls(calls)).toBe(2);
   });
 
@@ -537,8 +351,7 @@ describe("the header's chip stays fresh", () => {
     running = false;
     await act(() => vi.advanceTimersByTimeAsync(3_000));
 
-    const name = fill(fr["services.red"], { names: fr["settings.service.mailbox"] });
-    expect(await header().findByRole("button", { name })).toBeTruthy();
+    expect(await header().findByRole("button", { name: ONE })).toBeTruthy();
     expect(servicesCalls(calls)).toBe(2);
   });
 });
