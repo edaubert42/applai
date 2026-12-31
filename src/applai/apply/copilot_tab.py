@@ -15,16 +15,18 @@
 GET /api/browser/code-fills lists both, once each, none in the demo. An accepted offer is listed
 once its form's URL step ended: the form's URL, else the offer's page for a LinkedIn offer with no
 link (its Easy Apply); one whose form's URL was not found waits for the candidate's paste. A
-resumed application is listed in front, whatever that step gave, for LISTED after its ask: no tab
-opens by surprise when Chrome comes back later. It waits while the form_reader reads its form in a
-tab of its own, and one by hand while a text of it is written, which would be lost.
+resumed application is listed in front, whatever that step gave, with its tab when it has one
+(_its_tab), for LISTED after its ask: no tab opens by surprise when Chrome comes back later. It
+waits while the form_reader reads its form in a tab of its own, and one by hand while a text of it
+is written, which would be lost.
 
 POST /api/browser/code-fills/{id}/tab gives a listed application its tab (open_tab; the route is
 applai.api.apply.code_fill_tab, above the pipeline), one opened just before LISTED ended too. It
 goes on from its step there as at the click on « Remplir avec applAI » (applai.apply.copilot.go_on)
-with code_fill: no form_reader starts before the extension's first read (applai.apply.code_fill).
-One by hand becomes copilot's first, for good, with its texts and its checked CV
-(applai.apply.by_hand.hand_over, by_hand_check.keep_cv).
+with code_fill: no form_reader starts before the extension's first read (applai.apply.code_fill),
+but in its own tab left with no lock, where a failed reading runs again. One by hand becomes
+copilot's first, for good, with its texts and its checked CV (applai.apply.by_hand.hand_over,
+by_hand_check.keep_cv).
 But its own copilot tab once the candidate took it over there stays theirs, and the tab an agent
 filled its form in is taken over (ADR 0023), or left as it is while an agent works on it. Under the
 database's write lock, so of two posts one wins; an application not listed: 409, unknown: 404; 503
@@ -78,6 +80,7 @@ class TabAsked(BaseModel):
     application_id: int
     url: str  # where the tab opens
     front: bool  # the candidate asked for it: it comes to the front
+    tab_id: int | None  # its tab, if any: copilot's, else the form_filler's
 
 
 class TabOpened(BaseModel):
@@ -123,9 +126,17 @@ def asked(request: Request) -> list[TabAsked]:
         for app, offer, recent, accepted in session.execute(query):
             front = bool(recent) and _held_back(runner, app, offer) is None
             if front or accepted:
-                url = app.form_url or offer.url
-                listed.append(TabAsked(application_id=app.id, url=url, front=front))
+                url, tab = app.form_url or offer.url, _its_tab(app)
+                listed.append(TabAsked(application_id=app.id, url=url, front=front, tab_id=tab))
     return listed
+
+
+def _its_tab(app: Application) -> int | None:
+    """The tab the extension brings back: copilot's, else the last the form_filler worked in.
+    Before the form is read, the agents' tab is the form_reader's: never that one."""
+    if app.copilot_at is not None:
+        return app.copilot_tab_id
+    return app.lock_tab if app.state != ApplicationState.CREATED else None
 
 
 def open_tab(

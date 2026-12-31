@@ -175,7 +175,8 @@ def test_the_ask_keeps_it_by_hand_with_its_texts_and_its_screen(tmp_path: Path, 
     app = get_application(engine, aid)
     assert (after, pdf.status_code) == (before, 200)
     assert (app.by_hand_at, app.copilot_at, app.resume_asked_at) == (AT, None, AT)
-    assert listed == {"application_id": aid, "url": URL, "front": True}  # the offer's page
+    # the offer's page, in a new tab
+    assert listed == {"application_id": aid, "url": URL, "front": True, "tab_id": None}
     assert (clicked.status_code, clicked.json()["detail"]) == (409, "refused_by_hand")
     assert agent_names(backend) == ["drafting", "drafting_judge"]
 

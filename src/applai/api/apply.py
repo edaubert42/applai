@@ -106,7 +106,9 @@ def code_fill_tab(
             raise HTTPException(refused.status, str(refused)) from None
         started = copilot.Started(offer_id=app.offer_id, application_id=app.id)
         if given in ("new_tab", "own_tab"):
-            _go_on(session, app, body.tab_id, request, later, code_fill=True)
+            # Its own tab with no lock gets no fill loop: a failed reading runs again, as a retry.
+            unlocked = given == "own_tab" and app.lock_tab != body.tab_id
+            _go_on(session, app, body.tab_id, request, later, code_fill=not unlocked)
     if given in ("new_tab", "taken_over"):  # it became copilot's
         company_contact.start(s.engine, s.data_dir, watch, application_id, s.clock)
     return started
