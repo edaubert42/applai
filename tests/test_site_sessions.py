@@ -198,9 +198,18 @@ def test_a_sign_out_is_shown_before_an_offer_not_read_on_the_site_and_the_extens
 ):
     client.get("/api/browser/pages", headers=EXTENSION)  # connected
     failed_at = NOON.astimezone(UTC).replace(tzinfo=None)
-    _add(client, Offer(user_id=1, url="https://ecole.jobteaser.com/fr/job-offers/9", title="Data",
-                       company="Givre", source="alert_jobteaser", detail_error="HTTP 500",
-                       page_failed_at=failed_at))  # fmt: skip
+    _add(
+        client,
+        Offer(
+            user_id=1,
+            url="https://ecole.jobteaser.com/fr/job-offers/9",
+            title="Data",
+            company="Givre",
+            source="alert_jobteaser",
+            detail_error="HTTP 500",
+            page_failed_at=failed_at,
+        ),
+    )
     red = _sites(client)
     assert [red[id]["last_error"] for id in ("alert_jobteaser", "extension")] == ["HTTP 500"] * 2
 
