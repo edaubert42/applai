@@ -130,6 +130,11 @@ class Targets(_Section):
     # The places of the Google site: searches on ATS hosts (applai.watch.ats_search); none: none.
     # Watch settings, not targets an agent weighs: never in a dump sent to one.
     search_places: tuple[str, ...] = Field(default=(), exclude=True)
+    # Groups of titles those searches read on their own, so that a common title of roles does not
+    # take their places on the one page read. As above.
+    search_groups: tuple[Annotated[tuple[_Phrase, ...], Field(min_length=1)], ...] = Field(
+        default=(), exclude=True
+    )
     # The searches of LinkedIn's public offers page (applai.watch.page.linkedin_search), each a
     # list of phrases, any of which an offer may hold, and the place they are around; without
     # both: none. As above.

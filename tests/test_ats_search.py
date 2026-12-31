@@ -23,7 +23,7 @@ from applai.app import create_app
 from applai.database import open_database
 from applai.models import AtsSearch, Offer
 from applai.offers.triage import TRIAGE_MODEL
-from applai.profile import load_profile
+from applai.profile import ProfileError, load_profile
 from applai.watch.ats import is_ats_host
 from applai.watch.ats_search import HOSTS, queries
 from applai.watch.scan import Watch
@@ -106,6 +106,18 @@ def _write_profile(directory: Path, places: list[str] | None) -> None:
 def _words(query: str) -> int:
     """At most as many words as Google counts: hyphenated parts apart, OR and site: included."""
     return len(re.sub(r'[-"()]', " ", query).split())
+
+
+def _set_targets(directory: Path, **targets: object) -> None:
+    profile = yaml.safe_load((directory / "profile.yaml").read_text())
+    profile["targets"].update(targets)
+    (directory / "profile.yaml").write_text(yaml.safe_dump(profile, allow_unicode=True))
+
+
+def _titles(built: list[str], host: str) -> list[list[str]]:
+    """The titles of each search of host, in the order built."""
+    mine = (q.removeprefix(f"site:{host} (") for q in built if q.startswith(f"site:{host} ("))
+    return [re.findall(r'"([^"]+)"', q.split(") (")[0]) for q in mine]
 
 
 class Network:
@@ -277,6 +289,89 @@ def test_queries_stay_within_googles_limits_cover_every_role_once_per_host(data_
 
     _write_profile(data_dir, None)
     assert queries(load_profile(data_dir)) == []
+
+
+PRODUCT = ["Product Engineer", "Product Builder"]
+
+
+def test_search_groups_is_an_optional_list_of_titles_lists_never_sent_to_an_agent(data_dir: Path):
+    assert load_profile(data_dir).targets.search_groups == ()
+
+    _set_targets(data_dir, search_groups=[PRODUCT])
+    targets = load_profile(data_dir).targets
+    assert targets.search_groups == (tuple(PRODUCT),)
+    assert "search_groups" not in targets.model_dump()
+
+    for refused in ("[[]]", "[[' ']]", "['Product Engineer']"):
+        _set_targets(data_dir, search_groups=yaml.safe_load(refused))
+        with pytest.raises(ProfileError, match=r"targets\.search_groups"):
+            load_profile(data_dir)
+
+
+def test_each_host_gets_one_search_holding_a_groups_titles_and_no_other(data_dir: Path):
+    _set_targets(data_dir, search_groups=[PRODUCT])
+
+    built = queries(load_profile(data_dir))
+
+    for host in HOSTS:
+        [group] = [titles for titles in _titles(built, host) if set(titles) & set(PRODUCT)]
+        assert group == PRODUCT
+    where = '(Lyon OR Villeurbanne OR "Saint-Étienne")'
+    assert f'site:jobs.lever.co ("Product Engineer" OR "Product Builder") {where}' in built
+
+
+def test_a_grouped_title_is_not_searched_again_and_the_others_are_as_before(data_dir: Path):
+    others = ["C# developer", "Data engineer", "Analytics engineer"]
+    groups = [["Ingenieur PRODUIT", "C++ developer"], ["ingénieur produit", "data ENGINEER"]]
+    _set_targets(data_dir, roles=["Ingénieur produit", *others], search_groups=groups)
+
+    built = queries(load_profile(data_dir))
+
+    for host in HOSTS:
+        assert _titles(built, host) == [
+            ["Ingenieur PRODUIT", "C++ developer"],
+            ["data ENGINEER"],
+            ["C# developer", "Analytics engineer"],
+        ]
+
+
+def test_a_group_too_long_for_one_search_is_split_and_keeps_every_title(data_dir: Path):
+    long = [f"Senior product engineer number {n}" for n in range(12)]
+    _set_targets(data_dir, roles=["Data engineer"], search_groups=[long])
+
+    built = queries(load_profile(data_dir))
+
+    assert all(_words(query) <= 32 and len(query) <= 2048 for query in built)
+    for host in HOSTS:
+        *split, others = _titles(built, host)
+        assert len(split) > 1
+        assert [title for titles in split for title in titles] == long
+        assert others == ["Data engineer"]
+
+
+def test_without_search_groups_the_searches_are_unchanged(data_dir: Path):
+    before = queries(load_profile(data_dir))
+
+    _set_targets(data_dir, search_groups=[])
+
+    assert queries(load_profile(data_dir)) == before
+
+
+def test_a_scan_gives_a_new_groups_searches_before_those_read_and_still_15_at_most(
+    app: FastAPI, running: TestClient, network: Network, now: list[datetime], data_dir: Path
+):
+    _read_all(running)
+    _next_scan(app, running, network, now, hours=1)
+    _read_all(running)  # every search of the roles was read once
+    before = queries(load_profile(data_dir))
+    _set_targets(data_dir, search_groups=[PRODUCT])
+    new = [q for q in queries(load_profile(data_dir)) if q not in before]
+    assert len(new) == len(HOSTS)
+
+    _next_scan(app, running, network, now, hours=24)
+
+    assert _read_all(running) == [*new, *before[: 15 - len(new)]]
+    assert _ask(running) is None
 
 
 def test_a_scan_reads_15_searches_then_none_and_the_next_within_a_day_only_the_others(

@@ -8,7 +8,6 @@ Acme)") is a name of the company too.
 """
 
 import re
-import unicodedata
 from urllib.parse import parse_qsl, unquote, urlsplit
 
 from sqlalchemy import select
@@ -16,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from applai.headline import CONTRACT_WORD
 from applai.models import Offer
+from applai.text import plain
 from applai.watch.ats import ats_offer, workday_offer
 from applai.watch.details import on_jobteaser, on_linkedin
 
@@ -86,14 +86,8 @@ def offer_at(
     return session.get(Offer, found) if found is not None else None
 
 
-def _plain(text: str) -> str:
-    return "".join(
-        ch for ch in unicodedata.normalize("NFKD", text) if not unicodedata.combining(ch)
-    ).lower()
-
-
 def _norm_company(text: str) -> str:
-    words = re.findall(r"[a-z0-9]+", _DOT_ABBREV.sub(r"\1", _plain(text)))
+    words = re.findall(r"[a-z0-9]+", _DOT_ABBREV.sub(r"\1", plain(text)))
     while words and words[-1] in _LEGAL_SUFFIXES:
         words.pop()
     return " ".join(words)
@@ -113,7 +107,7 @@ def company_names(company: str) -> set[str]:
 
 
 def _role_words(role: str) -> set[str]:
-    return set(re.findall(r"[a-z0-9]+", _GENDER_MARKER.sub(" ", _plain(role))))
+    return set(re.findall(r"[a-z0-9]+", _GENDER_MARKER.sub(" ", plain(role))))
 
 
 def same_company_and_role(
@@ -148,7 +142,7 @@ _COMPANY_PART = re.compile(  # what follows names the company, whatever number i
 
 
 def _words(*texts: str | None) -> set[str]:
-    return {word for text in texts for word in re.findall(r"[a-z0-9]+", _plain(text or ""))}
+    return {word for text in texts for word in re.findall(r"[a-z0-9]+", plain(text or ""))}
 
 
 _COMMON_WORDS = _words(
@@ -185,11 +179,11 @@ def _names_a_job(url: str, offers: tuple[Offer, Offer]) -> bool:
     if ats_offer(url.replace("/apply/applyManually", "/apply")):
         return True
     parts = urlsplit(url)
-    path = _COMPANY_PART.sub("", _plain(unquote(parts.path)))
+    path = _COMPANY_PART.sub("", plain(unquote(parts.path)))
     others = _COMMON_WORDS | _words(*(t for o in offers for t in (o.company, o.location)))
     if _JOB_UUID.search(path) or any(map(_JOB_NUMBER.fullmatch, _words(path) - others)):
         return True
-    a, b = (_words(CONTRACT_WORD.sub(" ", _plain(offer.title))) - others for offer in offers)
+    a, b = (_words(CONTRACT_WORD.sub(" ", plain(offer.title))) - others for offer in offers)
     title = {word for word in a & b if len(word) > 2}  # not de, en, h, f
     if any(len(title & _words(part)) > 1 for part in path.split("/")):
         return True
