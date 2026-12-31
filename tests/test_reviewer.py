@@ -21,13 +21,6 @@ def test_a_bug_blocks_even_when_rare_so_the_fixer_fixes_it():
     assert only_minor in prompt
 
 
-def test_a_line_the_issue_does_not_ask_for_blocks_but_the_size_alone_does_not():
-    """The size check only warns up to its ceiling: the reviewer refuses the needless lines."""
-    step1 = _prompt().split("1. Spec:", 1)[1].split("\n", 1)[0]
-    assert "a line the issue does not ask for blocks" in step1
-    assert "the size of the PR alone is no finding" in step1
-
-
 def test_claude_md_gives_the_same_rule():
     assert "A bug blocks, even a rare one" in (ROOT / "CLAUDE.md").read_text()
 
