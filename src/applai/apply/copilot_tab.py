@@ -21,7 +21,8 @@ waits while the form_reader reads its form in a tab of its own.
 POST /api/browser/code-fills/{id}/tab gives a listed application its tab (open_tab; the route is
 applai.api.apply.code_fill_tab, above the pipeline), one opened just before LISTED ended too. It
 goes on from its step there as at the click on « Remplir avec applAI » (applai.apply.copilot.go_on)
-with code_fill: no form_reader starts before the extension's first read (applai.apply.code_fill).
+with code_fill: no form_reader starts before the extension's first read (applai.apply.code_fill),
+but in its own tab left with no lock, where a failed reading runs again.
 But its own copilot tab once the candidate took it over there stays theirs, and the tab an agent
 filled its form in is taken over (ADR 0023), or left as it is while an agent works on it. Under the
 database's write lock, so of two posts one wins; an application not listed: 409, unknown: 404; 503
