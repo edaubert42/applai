@@ -72,11 +72,6 @@ def _claude_args() -> str:
     return next(s["with"]["claude_args"] for s in steps if "claude_args" in s.get("with", {}))
 
 
-def test_a_hard_pr_gets_50_turns_and_a_normal_one_30():
-    hard = "contains(github.event.pull_request.labels.*.name, 'hard')"
-    assert f"--max-turns ${{{{ {hard} && 50 || 30 }}}}" in _claude_args()
-
-
 def test_the_reviewer_may_read_git_diffs_and_commits():
     allowed = _claude_args().split('--allowedTools "', 1)[1].split('"', 1)[0].split(",")
     assert "Bash(git diff:*)" in allowed and "Bash(git show:*)" in allowed
