@@ -35,6 +35,7 @@ from applai.training.agent import FEEDBACK_REFUSED
 from applai.watch.account.linkedin_stop import WARNINGS, current_stop
 from applai.watch.alerts import SOURCES
 from applai.watch.details import api_failed, offer_removed, on_linkedin, read_by_extension
+from applai.watch.google import UNTRUSTED_ONLY
 from applai.watch.linkedin import COMMAND_VARIABLE as LINKEDIN_VAR
 from applai.watch.linkedin import LIMIT
 from applai.watch.mail import CLIENT_ID_VARIABLE as MAIL_VAR
@@ -154,12 +155,14 @@ def _site_health(
     # A closed check that read the page (no error left) is a read too.
     checks = [o.closed_checked_at for o in offers if o.closed_checked_at and not o.detail_error]
     read_at = max([*(reads[o.id] for o in offers if o.id in reads), *checks], default=None)
-    # A removed page is the site's doing, the reading limit applAI's own: neither is a failure.
-    offers = [o for o in offers if not offer_removed(o.detail_error) and o.detail_error != LIMIT]
+    # A removed page is the site's doing, the reading limit and the board rule applAI's own: none
+    # is a failure.
+    own = (LIMIT, UNTRUSTED_ONLY)
+    offers = [o for o in offers if not offer_removed(o.detail_error) and o.detail_error not in own]
     # A warning on the account is the LinkedIn row's alone: _sites shows its stop there.
     offers = [o for o in offers if o.detail_error not in WARNINGS.values() and o.source not in out]
     fail_at = max((w for o in offers if (w := fail_of(o))), default=None)
-    active = [(w or datetime.min, o.detail_error) for o in offers if o.detail_error]
+    active = [(fail_of(o) or datetime.min, o.detail_error) for o in offers if o.detail_error]
     msg = max(active, key=lambda x: x[0])[1] if active else None
     lost = any(o.detail_error and not fail_of(o) for o in offers)
     return _state(read_at, fail_at, conn=conn, lost=lost), read_at, fail_at, msg
