@@ -15,7 +15,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, field_serializer
 from sqlalchemy import func, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, defer
 
 from applai.apply.by_hand import defaults
 from applai.chrome.send_lock import TAB_LEFT
@@ -32,7 +32,6 @@ from applai.models import (
     OfferOrigin,
     StateChange,
 )
-from applai.offers.contract import offer_contract_type
 from applai.offers.quota import became_sent
 from applai.orchestrator import ENDED_STATES, ApplicationState
 from applai.rounds import Listed, Process
@@ -314,8 +313,22 @@ def board(
         .subquery()
     )
     sent = became_sent()
+    deferred = (
+        defer(Offer.description),
+        defer(Application.filled_fields),
+        defer(Application.unread_fields),
+        defer(Application.copilot_fields),
+        defer(Application.copilot_saved),
+        defer(Application.company_facts),
+        defer(Application.review_problems),
+        defer(Application.answer_variants),
+        defer(Application.rewrite_state),
+        defer(Application.checked_files),
+        defer(Application.company_contact),
+    )
     applications = session.execute(
         select(Application, Offer, last_change.c.at, sent.c.at)
+        .options(*deferred)
         .join(Offer, Offer.id == Application.offer_id)
         .outerjoin(last_change, last_change.c.application_id == Application.id)
         .outerjoin(sent, sent.c.application_id == Application.id)
@@ -385,7 +398,7 @@ def board(
                 ),
                 **_dropped(application, drop_reasons.get(application.id, []), offers),
                 tab_open=_tab_open(application, open_tabs),
-                contract_type=offer_contract_type(offer.title, offer.contract, offer.description),
+                contract_type=offer.contract_type,
                 logo=offer.logo,
                 fast_apply_at=application.fast_apply_at,
                 fast_apply_stopped=application.fast_apply_stopped,
@@ -405,7 +418,9 @@ def board(
         for application, offer, changed_at, sent_at in applications
     ]
     old_workflow = session.scalars(
-        select(Offer).where(
+        select(Offer)
+        .options(defer(Offer.description))
+        .where(
             Offer.user_id == user_id,
             Offer.origin == OfferOrigin.OLD_WORKFLOW,
             # a to-do status is read and triaged: it shows on review (watch.details.to_read)
@@ -425,7 +440,7 @@ def board(
                 state=offer.notion_status,
                 origin=OfferOrigin.OLD_WORKFLOW,
                 changed_at=offer.updated_at,
-                contract_type=offer_contract_type(offer.title, offer.contract, offer.description),
+                contract_type=offer.contract_type,
                 logo=offer.logo,
             ),
         )

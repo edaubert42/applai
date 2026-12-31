@@ -222,9 +222,9 @@ applAI runs locally, for one candidate.
 │   ├── agents.py             # run_agent(spec): every agent goes through it
 │   ├── run_lock.py           # one agent marked running on one offer or application
 │   ├── backends/             # what runs an agent: claude_cli (`claude -p`), replay (the demo's recordings)
-│   ├── notion/               # Notion's HTTP API: client (its URLs, version, timeout, token header and errors)
+│   ├── notion/               # Notion's HTTP API: client (its URLs, version, timeout, token header and errors); config: notion.yaml
 │   ├── trace.py, costs.py    # each agent run kept with its model, tokens, duration and cost
-│   ├── models/, database.py, backup.py, migrations/      # the tables, their Alembic migrations, the backup
+│   ├── models/, database.py, backup.py, migrations/      # the tables (models/contract.py: the contract an offer names, stored with it), their Alembic migrations, the backup
 │   ├── profile.py, settings.py                # the candidate's profile and settings, read from the data directory
 │   ├── applications.py       # the Applications dashboard
 │   ├── watch/                # finding offers: scan.py: Watch and the mail and LinkedIn readers, alerts, wttj, google, glassdoor, notion, details, match/ (offer); page/ (`content`: what an offer's page says; `logos`: a company's logo, found and kept once; `linkedin_search` and `linkedin_offer`: LinkedIn's public offers page, and an offer's); account/ (the candidate's LinkedIn account: `linkedin_stop`, its warnings; `linkedin_search`, a search run with it)

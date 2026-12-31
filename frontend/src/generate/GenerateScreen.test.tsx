@@ -68,6 +68,26 @@ const post = (calls: Call[]) => calls.filter((call) => call.method === "POST").m
 const fill = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
 
 describe("the Générer tab", () => {
+  it("shows at once the list Applications already read, then what a new read says", async () => {
+    let answer: (board: Applications) => void = () => {};
+    const pending = new Promise<Applications>((resolve) => (answer = resolve));
+    const board = (title: string) => applicationsRoutes({ in_progress: [byHand({ title })] })["GET /api/applications"];
+    let asked = 0;
+    fakeApi({
+      ...reviewRoutes(), ...servicesRoutes(), ...applicationsRoutes(),
+      "GET /api/applications": () => (asked++ ? pending : board("Cariste")),
+    });
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: fr["nav.applications"] }));
+    await screen.findByRole("heading", { level: 3, name: "Cariste" });
+
+    fireEvent.click(screen.getByRole("button", { name: fr["nav.generate"] }));
+
+    expect(screen.getByRole("button", { name: /Cariste/ })).toBeTruthy();
+    answer(board("Magasinier"));
+    expect(await screen.findByRole("button", { name: /Magasinier/ })).toBeTruthy();
+  });
+
   it("lists the by-hand applications not sent nor dropped, newest first, with title and company", async () => {
     await openTab(() => ({
       in_progress: [

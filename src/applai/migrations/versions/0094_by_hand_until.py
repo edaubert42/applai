@@ -1,15 +1,15 @@
 """Applications: until when one was by hand, once the candidate resumed it
 (applai.apply.by_hand.hand_over, #1538), and the contract of the CV they checked then.
 
-Revision ID: 0093
-Revises: 0092
+Revision ID: 0094
+Revises: 0093
 """
 
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0093"
-down_revision: str | None = "0092"
+revision = "0094"
+down_revision: str | None = "0093"
 branch_labels: str | None = None
 depends_on: str | None = None
 

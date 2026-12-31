@@ -219,15 +219,26 @@ def _marked(acts: list[Supervision], failure: _Failure) -> bool:
 def blocked(session: Session, user_id: int) -> dict[int, Blocked]:
     """The applications marked blocked whose error is still there, by id: the first stage."""
     acts = _acts(session, user_id)
+    if not acts:
+        return {}
     answers = _drafted_answers(session, Application.user_id == user_id)
-    applications = session.execute(_WITH_CLOSED.where(Application.user_id == user_id))
+    applications = session.execute(
+        _WITH_CLOSED.where(
+            Application.user_id == user_id,
+            Application.state.not_in(ENDED_STATES),
+            Application.by_hand_at.is_(None),
+            Application.copilot_taken_over_at.is_(None),
+        )
+    )
     found: dict[int, Blocked] = {}
     for application, closed_at in applications:
         drafted = answers.get(application.id, [])
         for failure in _failures(application, closed_at is not None, drafted):
             if _marked(acts.get((application.id, failure.stage), []), failure):
-                found.setdefault(application.id, Blocked(stage=failure.stage,
-                                 error=failure.error, step=_step(failure)))  # fmt: skip
+                found.setdefault(
+                    application.id,
+                    Blocked(stage=failure.stage, error=failure.error, step=_step(failure)),
+                )
     return found
 
 

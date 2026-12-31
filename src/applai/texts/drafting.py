@@ -37,7 +37,7 @@ from sqlalchemy.orm import Session
 
 from applai.agents import AgentError, AgentRunner, locked_subject
 from applai.models import Application, DraftAnswer, Label, Offer, StateChange
-from applai.offers.contract import TRAINEESHIPS, offer_contract_type
+from applai.models.contract import TRAINEESHIPS, offer_contract_type
 from applai.orchestrator import (
     ANSWERS_REOPEN_STATES,
     ENDED_STATES,

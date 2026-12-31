@@ -12,23 +12,6 @@ exchange and their undo write only over sent_status, interview_status or exchang
 candidate moved elsewhere is left alone. A send's write keeps the last two, as refused_status,
 except that an interview moves a row on from exchange_status.
 
-notion.yaml, in the data directory:
-
-    database_id: <the Notion database's id>
-    properties:          # the names of the database's properties
-      url: <a url, title or rich text property>
-      title: <...>
-      company: <...>
-      status: <a status or select property>
-      sent_date: <a date property>  # optional
-      cover_letter: <a checkbox property>  # optional: checked when a letter went with the form
-    sent_status: Candidature envoyée  # optional
-    refused_status: Refus  # optional: a refused application's, never overwritten by sent_status
-    interview_status: Entretien  # optional, no default: without it an interview writes nothing
-    exchange_status: Échange avec la société  # optional, no default: the same for an exchange
-    keep_statuses: [Refusée, Entretien]  # optional: statuses never overwritten by sent_status
-    archived_statuses: [Abandonnée]  # optional: the scan reads no offer with one of these
-
 Errors name the file, the variable, the row's position or Notion's HTTP status, never a
 value: rows and properties are the candidate's data (ADR 0001), and the token is a secret.
 """
@@ -38,17 +21,23 @@ import threading
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from pathlib import Path
-from typing import Annotated, Any, Literal, cast
+from typing import Any, Literal, cast
 
-import yaml
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import Engine, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, defer
 
 from applai.database import hold_write_lock
 from applai.models import LOCAL_USER_ID, Application, Offer, OfferOrigin
 from applai.notion import client
 from applai.notion.client import NotionError
+from applai.notion.config import (
+    CONFIG_FILE,
+    REFUSED_STATUS,
+    SENT_STATUS,
+    NotionConfig,
+    Properties,
+    load_config,
+)
 from applai.orchestrator import SENT_STATES, ApplicationState
 from applai.profile import DATA_DIR_VARIABLE
 from applai.text import without_gender_marker
@@ -57,9 +46,6 @@ from applai.watch.match.offer import same_company_and_role, same_offer
 from applai.watch.page.logos import IMAGE_TYPES, LOGOS_DIR, cached_logo
 
 TOKEN_VARIABLE = "APPLAI_NOTION_TOKEN"
-CONFIG_FILE = "notion.yaml"
-SENT_STATUS = "Candidature envoyée"
-REFUSED_STATUS = "Refus"
 _FOUND_BY_APPLAI = "an offer applAI found itself; only its title and company follow Notion"
 _LOGO_TYPES = {suffix: kind for kind, suffix in reversed(IMAGE_TYPES.items())} | {
     ".ico": "image/vnd.microsoft.icon"  # Notion refuses image/x-icon
@@ -68,40 +54,6 @@ _SYNC_FAILED = "Notion n'a pas pu être lu. Nouvel essai au prochain scan."
 LOGOS_NOT_WRITTEN = "notion_logos_not_written"  # recorded on the scan (applai.pipeline.row_logos)
 _AMBIGUOUS_MATCH = "several Notion rows match this offer"
 Fact = Literal["interview", "exchange"]  # dated on a sent application, its state unmoved
-
-
-class _Config(BaseModel):
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-
-class Properties(_Config):
-    url: str
-    title: str
-    company: str
-    status: str
-    sent_date: Annotated[str, Field(min_length=1)] | None = None
-    cover_letter: Annotated[str, Field(min_length=1)] | None = None
-
-
-class NotionConfig(_Config):
-    # Hex digits and dashes only: the id goes into the query's URL path.
-    database_id: Annotated[str, Field(pattern=r"^[0-9a-fA-F-]{32,36}$")]
-    properties: Properties
-    sent_status: Annotated[str, Field(min_length=1)] = SENT_STATUS
-    refused_status: Annotated[str, Field(min_length=1)] = REFUSED_STATUS
-    interview_status: Annotated[str, Field(min_length=1)] | None = None
-    exchange_status: Annotated[str, Field(min_length=1)] | None = None
-    keep_statuses: tuple[Annotated[str, Field(min_length=1)], ...] = ()
-    archived_statuses: tuple[Annotated[str, Field(min_length=1)], ...] = ()
-
-    @property
-    def fact_statuses(self) -> tuple[str, ...]:
-        """The statuses of an interview and an exchange, those configured."""
-        return tuple(s for s in (self.interview_status, self.exchange_status) if s)
-
-    def status_of(self, standing: tuple[str, ...]) -> str:
-        """The status of the first key of standing() that has one; sent_status always does."""
-        return next(status for key in standing if (status := getattr(self, key)))
 
 
 @dataclass(frozen=True)
@@ -154,10 +106,20 @@ def sync_notion(
     logos = Path(os.environ[DATA_DIR_VARIABLE] if data_dir is None else data_dir) / LOGOS_DIR
 
     hold_write_lock(session)  # an offer another run adds meanwhile is matched, not created twice
-    offers = list(session.scalars(select(Offer).where(Offer.user_id == LOCAL_USER_ID)))
+    offers = list(
+        session.scalars(
+            select(Offer).options(defer(Offer.description)).where(Offer.user_id == LOCAL_USER_ID)
+        )
+    )
+    by_url: dict[str, list[Offer]] = {}
+    by_title: dict[str, list[Offer]] = {}
+    for offer in offers:
+        by_url.setdefault(offer.url, []).append(offer)
+        if title_key := same_company_and_title(offer.company, offer.title):
+            by_title.setdefault(title_key, []).append(offer)
     created = updated = unchanged = 0
     for row in rows:
-        matches = _matches(row, offers)
+        matches = _matches(row, offers, by_url, by_title)
         if len(matches) > 1:
             errors.append((row.position, _AMBIGUOUS_MATCH))
             continue
@@ -181,8 +143,12 @@ def sync_notion(
         else:
             errors.append((row.position, _FOUND_BY_APPLAI))
         changed = {name: value for name, value in followed.items() if getattr(offer, name) != value}
+        if old_key := same_company_and_title(offer.company, offer.title):
+            by_title[old_key].remove(offer)
         for name, value in changed.items():
             setattr(offer, name, value)
+        if new_key := same_company_and_title(offer.company, offer.title):
+            by_title.setdefault(new_key, []).append(offer)  # a later row matches the new title
         offer.logo = cached_logo(row.company, logos) if "company" in changed else offer.logo
         updated, unchanged = (updated + 1, unchanged) if changed else (updated, unchanged + 1)
     session.flush()
@@ -190,42 +156,20 @@ def sync_notion(
     return SyncReport(created, updated, unchanged, report)
 
 
-def _matches(row: _Row, offers: list[Offer]) -> list[Offer]:
+def _matches(
+    row: _Row,
+    offers: list[Offer],
+    by_url: dict[str, list[Offer]],
+    by_title: dict[str, list[Offer]],
+) -> list[Offer]:
     """The offers a row stands for: its exact URL, else the same offer by URL, else the same
     company and title. Only offers already there: two rows never merge into one new offer."""
-    found: tuple[list[Offer], ...] = (
-        [o for o in offers if o.url == row.url],
-        [o for o in offers if same_offer(o.url, row.url)],
-        [o for o in offers if _same_title(o, row)],
-    )
-    return next((offers for offers in found if offers), list[Offer]())
-
-
-def _same_title(offer: Offer, row: _Row) -> bool:
+    if exact := by_url.get(row.url):
+        return exact
+    if by_same_url := [o for o in offers if same_offer(o.url, row.url)]:
+        return by_same_url
     key = same_company_and_title(row.company, row.title)
-    return key is not None and key == same_company_and_title(offer.company, offer.title)
-
-
-def load_config(data_dir: Path | str | None = None) -> NotionConfig:
-    """Read notion.yaml in data_dir, by default the directory APPLAI_DATA_DIR names."""
-    if data_dir is None:
-        data_dir = os.environ.get(DATA_DIR_VARIABLE) or _missing_data_dir()
-    path = Path(data_dir) / CONFIG_FILE
-    try:
-        content = yaml.safe_load(path.read_bytes())
-    except OSError as error:
-        raise NotionError(f"{path}: cannot be read ({error.strerror})") from None
-    except yaml.YAMLError:
-        raise NotionError(f"{path}: not valid YAML") from None
-    try:
-        return NotionConfig.model_validate(content)
-    except ValidationError as error:
-        problems = [
-            f"{'.'.join(str(part) for part in detail['loc']) or 'the file'}: {detail['msg']}"
-            for detail in error.errors()
-        ]
-    # Outside the except clause, so the ValidationError, which quotes values, is not chained.
-    raise NotionError("\n  ".join([f"{path}: refused", *problems]))
+    return list(by_title.get(key, ())) if key is not None else []
 
 
 def applied_statuses(data_dir: Path | str) -> tuple[str, ...]:
@@ -243,13 +187,6 @@ def applied_statuses(data_dir: Path | str) -> tuple[str, ...]:
 
 def _missing_token() -> str:
     raise NotionError(f"{TOKEN_VARIABLE} is not set: set it to the Notion integration's token.")
-
-
-def _missing_data_dir() -> str:
-    raise NotionError(
-        f"{DATA_DIR_VARIABLE} is not set: set it to the candidate's data directory,"
-        " or pass that directory to sync_notion()."
-    )
 
 
 def set_write_status(data_dir: Path, *, ok: bool, error: str | None = None) -> None:

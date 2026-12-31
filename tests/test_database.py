@@ -554,6 +554,55 @@ def test_the_account_search_migration_keeps_the_reads_and_searches_and_downgrade
         assert (search.asked_at, search.account_error) == (noon, None)
 
 
+def test_contract_type_migration_backfills_existing_offers_tracks_changes_and_downgrades(
+    tmp_path: Path, open_db: Opener
+):
+    engine = open_db(tmp_path)
+    with engine.begin() as connection:
+        command.downgrade(alembic_config(connection), "0092")
+    engine.dispose()
+    with closing(sqlite3.connect(tmp_path / "applai.db")) as conn, conn:
+        conn.execute(
+            "INSERT INTO offers (id, user_id, url, title, company, contract, description,"
+            " state, created_at, updated_at) VALUES"
+            " (1, 1, ?, 'Data engineer - Stage', 'Brindille', NULL, NULL, 'new', ?, ?),"
+            " (2, 1, ?, 'Analyste', 'Pivoine', NULL, 'Poste en CDI à Paris.', 'described', ?, ?)",
+            (
+                OFFER_URL,
+                "2026-11-19",
+                "2026-11-19",
+                f"{OFFER_URL}-2",
+                "2026-11-19",
+                "2026-11-19",
+            ),
+        )
+
+    engine = open_db(tmp_path)
+    with Session(engine) as session, session.begin():
+        first, second = session.get_one(Offer, 1), session.get_one(Offer, 2)
+        assert (first.contract_type, second.contract_type) == ("internship", "permanent")
+        second.title = "Analyste - Alternance"
+        session.add(
+            Offer(
+                user_id=1,
+                url=f"{OFFER_URL}-3",
+                title="Ingénieur ML",
+                company="Norvane",
+                contract="CDD",
+            )
+        )
+    with Session(engine) as session:
+        assert session.get_one(Offer, 2).contract_type == "apprenticeship"
+        added = session.scalars(select(Offer).where(Offer.url == f"{OFFER_URL}-3")).one()
+        assert added.contract_type == "fixed_term"
+
+    with engine.begin() as connection:
+        command.downgrade(alembic_config(connection), "0092")
+    with closing(sqlite3.connect(tmp_path / "applai.db")) as conn:
+        columns = [row[1] for row in conn.execute("PRAGMA table_info(offers)")]
+        assert "contract_type" not in columns
+
+
 def _check_head_file(migrations: Path) -> None:
     # Two PRs that take the same number write different names here, so Git shows the second
     # one in conflict instead of letting both merge into two heads.

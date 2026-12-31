@@ -4,10 +4,11 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Any
 
-from sqlalchemy import JSON, ForeignKey, UniqueConstraint
+from sqlalchemy import JSON, ForeignKey, Index, UniqueConstraint, event, inspect
 from sqlalchemy.orm import Mapped, mapped_column
 
 from applai.models.base import Base, utc_now
+from applai.models.contract import offer_contract_type
 
 
 class OfferState(StrEnum):
@@ -34,7 +35,12 @@ class OfferOrigin(StrEnum):
 class Offer(Base):
     __tablename__ = "offers"
     # The official URL identifies an offer (ADR 0006); stored as given, not normalized.
-    __table_args__ = (UniqueConstraint("user_id", "url"),)
+    __table_args__ = (
+        UniqueConstraint("user_id", "url"),
+        Index("ix_offers_user_state", "user_id", "state"),
+        Index("ix_offers_user_created", "user_id", "created_at"),
+        Index("ix_offers_reread_requested_at", "reread_requested_at"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int]
@@ -44,6 +50,8 @@ class Offer(Base):
     company: Mapped[str]
     location: Mapped[str | None]  # this and contract as the source gives them
     contract: Mapped[str | None]
+    # Normalized contract from title, contract and description (models.contract.offer_contract_type)
+    contract_type: Mapped[str | None]
     address: Mapped[str | None]  # the page's street, postal code and city, for a letter's recipient
     work_mode: Mapped[str | None]  # remote, hybrid or onsite; none when unknown
     years_required: Mapped[int | None]
@@ -82,6 +90,24 @@ class Offer(Base):
     notion_status: Mapped[str | None]
     created_at: Mapped[datetime] = mapped_column(default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(default=utc_now, onupdate=utc_now)
+
+
+@event.listens_for(Offer, "before_insert")
+def _contract_type_on_insert(_mapper: object, _connection: object, target: Offer) -> None:
+    target.contract_type = offer_contract_type(target.title, target.contract, target.description)
+
+
+@event.listens_for(Offer, "before_update")
+def _contract_type_on_update(_mapper: object, _connection: object, target: Offer) -> None:
+    state = inspect(target)
+    changed = any(
+        name not in state.unloaded and state.attrs[name].history.has_changes()
+        for name in ("title", "contract", "description")
+    )
+    if changed:
+        target.contract_type = offer_contract_type(
+            target.title, target.contract, target.description
+        )
 
 
 class Triage(Base):
@@ -135,6 +161,10 @@ class Label(Base):
     """
 
     __tablename__ = "labels"
+    __table_args__ = (
+        Index("ix_labels_user_level_decision", "user_id", "level", "decision"),
+        Index("ix_labels_application_id", "application_id"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int]

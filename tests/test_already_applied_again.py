@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session
 from applai.agents import FakeBackend
 from applai.database import open_database
 from applai.models import Application, Offer
-from applai.watch.notion import SENT_STATUS
+from applai.notion.config import SENT_STATUS
 
 BRIGHTLAKE = "Brightlake"
 

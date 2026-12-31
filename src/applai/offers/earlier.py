@@ -10,7 +10,7 @@ from datetime import datetime
 
 from pydantic import BaseModel
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, defer
 
 from applai.models import Application, Offer, OfferOrigin, StateChange
 from applai.orchestrator import ENDED_STATES, SENT_STATES, ApplicationState
@@ -31,12 +31,15 @@ def earlier_offers(session: Session, user_id: int, applied_statuses: Collection[
     )
     sent = session.execute(
         select(Offer, func.coalesce(last_change.c.at, Application.created_at))
+        .options(defer(Offer.description))
         .join(Application, Application.offer_id == Offer.id)
         .outerjoin(last_change, last_change.c.application_id == Application.id)
         .where(Application.user_id == user_id, Application.state.in_(SENT_STATES))
     )
     old_workflow = session.scalars(
-        select(Offer).where(
+        select(Offer)
+        .options(defer(Offer.description))
+        .where(
             Offer.user_id == user_id,
             Offer.origin == OfferOrigin.OLD_WORKFLOW,
             Offer.notion_status.in_(applied_statuses),
@@ -67,18 +70,21 @@ def earlier_finder(
     """What finds the earlier applications at a company (company_names), the offer offer_id
     itself left out (None: an offer applAI does not know). Reads them once for all its calls."""
     earlier = earlier_offers(session, user_id, applied_statuses)
-    names = {offer_id: company_names(entry[2].company) for offer_id, entry in earlier.items()}
+    by_name: dict[str, list[tuple[datetime, int, Offer, str]]] = {}
+    for entry in earlier.values():
+        for name in company_names(entry[2].company):
+            by_name.setdefault(name, []).append(entry)
 
     def find(company: str | None, offer_id: int | None) -> EarlierApplication | None:
         mine = company_names(company or "")
-        same = [
-            entry
-            for known_id, entry in earlier.items()
-            if known_id != offer_id and mine & names[known_id]
-        ]
+        same: dict[int, tuple[datetime, int, Offer, str]] = {}
+        for name in mine:
+            for entry in by_name.get(name, ()):
+                if entry[1] != offer_id:
+                    same[entry[1]] = entry
         if not same:
             return None
-        _, _, offer, status = max(same, key=lambda entry: entry[:2])
+        _, _, offer, status = max(same.values(), key=lambda entry: entry[:2])
         return EarlierApplication(
             company=offer.company, title=offer.title, status=status, count=len(same)
         )

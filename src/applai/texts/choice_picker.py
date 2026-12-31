@@ -25,7 +25,7 @@ from sqlalchemy.orm import Session
 
 from applai.agents import AgentRunner, AgentSpec, Effort
 from applai.models import Application, ChoiceAnswer, Offer
-from applai.offers.contract import offer_contract_type
+from applai.models.contract import offer_contract_type
 from applai.offers.triage import prompt_facts
 from applai.profile import Targets, load_profile
 from applai.text import fold, same_company
