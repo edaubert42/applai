@@ -39,6 +39,7 @@ from applai.texts.draft.checks import INVALID_CITATION
 from applai.texts.draft.judge import ANSWER_ISSUES
 from applai.texts.form_reader import CHROME_NOT_CONNECTED as NOT_CONNECTED
 from applai.watch.details import PageError, describe_offer, page_answered
+from applai.watch.google import BOARD_RULE, UNTRUSTED_ONLY
 from applai.watch.mail import CLIENT_ID_VARIABLE as MAIL_VAR
 from applai.watch.mail import TOKEN_FILE
 
@@ -191,6 +192,59 @@ def test_offer_the_site_removed_leaves_its_site_and_the_extension_green(
     assert sites["alert_jobteaser"]["state"] == "green"
     assert sites["alert_jobteaser"]["hint"] is None
     assert sites["extension"]["last_error"] is None
+
+
+def test_the_extension_tells_its_latest_error_not_the_first_offers(data_dir: Path):
+    """The error shown is the one of the date shown, whatever the order the offers are read in."""
+    slugs = [("a", 5), ("b", 1), ("c", 3)]  # hours since each failure
+    rows = [
+        _offer(
+            slug,
+            "alert_jobteaser",
+            url=f"https://ecole.jobteaser.com/offers/{slug}",
+            detail_error=f"error {slug}",
+            detail_failed_at=_utc(NOON - timedelta(hours=ago)),
+        )
+        for slug, ago in slugs
+    ]
+    sites = {row["id"]: row for row in _services(data_dir, *rows)["sites"]}
+    for row in (sites["extension"], sites["alert_jobteaser"]):
+        assert (row["last_error"], row["last_error_at"]) == ("error b", "2026-11-20T10:00:00Z")
+
+
+def test_an_error_keeps_its_own_date_when_another_offer_failed_later_then_was_read(data_dir: Path):
+    """A read clears an offer's error but keeps the date of its failure."""
+    base = "https://ecole.jobteaser.com/offers"
+    still = _offer("a", "alert_jobteaser", url=f"{base}/a", detail_error="error a")
+    still.detail_failed_at = _utc(NOON - timedelta(hours=5))
+    read = _offer("b", "alert_jobteaser", url=f"{base}/b")
+    read.detail_failed_at = _utc(NOON - timedelta(hours=2))
+    read.closed_checked_at = _utc(NOON - timedelta(hours=1))
+    sites = {row["id"]: row for row in _services(data_dir, still, read)["sites"]}
+    for row in (sites["extension"], sites["alert_jobteaser"]):
+        assert (row["last_error"], row["last_error_at"]) == ("error a", "2026-11-20T06:00:00Z")
+    assert sites["alert_jobteaser"]["state"] == "green"  # read since the last failure
+
+
+def test_an_offer_only_on_untrusted_boards_is_no_failure_of_google_nor_the_extension(
+    data_dir: Path,
+):
+    """Its page was read, and the board rule set it aside: nothing to repair."""
+    failed_at = _utc(NOON - timedelta(hours=1))
+    aside = _offer(
+        "gg-2",
+        "alert_google",
+        OfferState.SCREENED_OUT,
+        url="https://www.google.com/search?htidocid=abc123",
+        screened_rule=BOARD_RULE,
+        detail_error=UNTRUSTED_ONLY,
+        page_failures=1,
+        page_failed_at=failed_at,
+        detail_failed_at=failed_at,
+    )
+    sites = {row["id"]: row for row in _services(data_dir, aside)["sites"]}
+    assert (sites["alert_google"]["state"], sites["alert_google"]["last_error"]) == ("green", None)
+    assert (sites["extension"]["last_error"], sites["extension"]["last_error_at"]) == (None, None)
 
 
 def test_a_page_read_again_after_its_failure_turns_its_site_and_the_extension_green(
