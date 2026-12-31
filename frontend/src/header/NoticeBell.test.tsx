@@ -232,6 +232,54 @@ describe("the notices behind the header's bell", () => {
     expect(within(card(EXTENSION)).getByRole("button", { name: fr["services.reload"] })).toBeTruthy();
   });
 
+  it.each([true, false])("keep a page's error cleared while the extension must be reloaded, then not (a site's too: %s)", async (shared) => {
+    const EXTENSION = fr["settings.service.extension"];
+    const extension = aService({ id: "extension", state: "red", last_error: "HTTP 500", hint: "open_site" });
+    const others = shared ? [{ ...extension, id: "alert_jobteaser" }] : [];
+    const told = applai({ errors: shared ? ["Offer 12: HTTP 500"] : [], services: { sites: [extension, ...others] } });
+    await openPage();
+    toggle();
+    clearAll();
+
+    for (let times = 0; times < 2; times++) {
+      told.services = { sites: [{ ...extension, hint: "reload_extension" }, ...others] };
+      await refresh();
+      expect(names()).toEqual([EXTENSION]); // disconnected again: that problem is new each time
+      told.services = { sites: [extension, ...others] };
+      await refresh();
+      expect(names()).toEqual([]);
+    }
+
+    told.services = { sites: [{ ...extension, state: "green", last_error: null, hint: null }] };
+    told.errors = [];
+    await refresh();
+    told.services = { sites: [extension] };
+    await refresh();
+    expect(names()).toEqual([EXTENSION]); // it ended, then came back
+  });
+
+  it("keep the extension's reload cleared when only the page's error told on the site's card changes", async () => {
+    const EXTENSION = fr["settings.service.extension"];
+    const tell = (cause: string | null) => {
+      const site = (id: string, hint: string) => aService({ id, state: "red", last_error: cause, hint });
+      return {
+        errors: cause ? [`Offer 12: ${cause}`] : [],
+        services: { sites: [site("extension", "reload_extension"), ...(cause ? [site("alert_jobteaser", "open_site")] : [])] },
+      };
+    };
+    const told = applai(tell("HTTP 500"));
+    await openPage();
+    toggle();
+    expect(sentences(EXTENSION)).toEqual([fr["settings.hint.reload_extension"]]);
+    clearAll();
+
+    for (const cause of ["timeout", null, "HTTP 404"]) {
+      Object.assign(told, tell(cause));
+      await refresh();
+      expect(names()).not.toContain(EXTENSION);
+    }
+  });
+
   it("bring Triage back with a new cause, though the last scan's summary was cleared", async () => {
     const told = applai({ services: { agents: [triage] }, errors: [triageSummary("2 offres")] });
     await openPage();

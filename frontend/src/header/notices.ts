@@ -13,6 +13,8 @@ export interface Told {
 export interface Item {
   id: string;
   keys: [string, ...string[]];
+  /** Keys whose marks last while this item does, though they say nothing of it. */
+  holds?: string[];
   error: string;
   at: string | null;
   /** The service's row, for an item no scan error gave. */
@@ -110,7 +112,14 @@ export function itemsOf({ services, errors, scannedAt }: Told): Item[] {
       }
       // An error a page's item already tells is not said twice: the extension's own then says what to do.
       const told = carried.length > 0 ? { ...row, last_error: null } : row;
-      if (own || carried.length === 0) items.set(key, { id: row.id, keys: [key], error, at: row.last_error_at, row: told, from: row.id });
+      if (!own && carried.length > 0) continue;
+      const item: Item = { id: row.id, keys: [key], error, at: row.last_error_at, row: told, from: row.id };
+      if (own) {
+        const hint = keyOf(row.id, row.hint!);
+        if (!told.last_error) item.keys.push(hint); // the card says what to do alone, whatever the page's error
+        item.holds = [keyOf(row.id, error), hint];
+      }
+      items.set(key, item);
     }
   }
   return [...items.values()];
@@ -150,6 +159,7 @@ export function synced(marks: Marks, items: Item[], { services, partial }: Told)
     ([key, mark]) => (partial && !green.has(mark.row ?? "")) || (key.includes("|linkedin_search_") && Date.parse(now) - Date.parse(mark.met) < DAY_MS),
   );
   const next: Marks = Object.fromEntries(kept);
+  for (const key of items.flatMap((item) => item.holds ?? [])) if (marks[key]) next[key] = { ...marks[key], met: now };
   for (const { keys, from } of items) {
     const mark = Object.assign({ since: now }, ...keys.map((key) => marks[key]), { met: now }) as Marks[string];
     if (from) mark.row = from;
