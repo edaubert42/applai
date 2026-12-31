@@ -31,18 +31,17 @@ from structure import BASELINE
 
 PROTECTED = (".github/", "tools/", "docs/adr/")  # the gates, this job, the rules; and CLAUDE.md
 # Under PROTECTED, what merges itself all the same (ADR 0029): the tools that only draw a PR's
-# images, and each ADR but these (private data, sending, autonomy, facts, the agents that build
-# applAI), as long as no line it changes speaks of what they decide.
+# images, and a change to an ADR about the product that speaks of nothing the owner decides:
+# sending, autonomy, facts, private data, the agents that build applAI. A new ADR waits.
 DRAWING = {
     *("tools/screenshot.py", "tools/panel_screen.py"),
     *("tools/demo_gif.py", "tools/ui_labels.json"),
 }
-OWNERS_ADRS = {
-    *("0001", "0003", "0004", "0008", "0009", "0010", "0011", "0012", "0013", "0014", "0015"),
-    *("0016", "0017", "0021", "0022", "0023", "0024", "0025", "0026", "0029"),
-}
+PRODUCT_ADRS = {"0005", "0006", "0007", "0018", "0019", "0020"}
 OWNERS_WORDS = re.compile(
-    r"\b(send(s|ing)?|sent|submi\w+|lock\w*|gates?|autonomy|facts?|private|merg\w+)\b", re.I
+    r"\b(send(s|ing)?|sent|submi\w+|(un)?lock\w*|gates?|autonom\w+|facts?|private|merg\w+"
+    r"|coder|reviewer|fixer|answerer|learner|workflows?)\b",
+    re.IGNORECASE,
 )
 VERDICT = "Verdict: "
 READY = "Verdict: ready to merge"
@@ -70,12 +69,13 @@ def lowers_baseline(file: dict[str, Any]) -> bool:
     return all(path in old and number < old[path] for path, number in new.items())
 
 
-def waits(path: str, patch: str) -> bool:
-    """Whether a change to this file is the owner's to merge. An ADR whose patch GitHub does not
-    give (too long, or only renamed) is."""
+def waits(path: str, file: dict[str, Any]) -> bool:
+    """Whether the PR's change to this file, or to its former name, is the owner's to merge."""
     if adr := re.fullmatch(r"docs/adr/(\d{4})-[^/]+\.md", path):
+        patch = file.get("patch") or ""  # GitHub gives none when it is too long
         changed = [line for line in patch.split("\n") if line.startswith(("-", "+"))]
-        return adr[1] in OWNERS_ADRS or not changed or any(map(OWNERS_WORDS.search, changed))
+        product = adr[1] in PRODUCT_ADRS and file.get("status") == "modified" and changed
+        return not product or any(map(OWNERS_WORDS.search, changed))
     return path not in DRAWING and (
         path.startswith(PROTECTED) or path.split("/")[-1] == "CLAUDE.md"
     )
@@ -94,7 +94,7 @@ def refusal(run: Run, number: int, pr: dict[str, Any]) -> str | None:
         if lowers_baseline(file):
             continue
         for path in (file["filename"], file.get("previous_filename")):
-            if path and waits(path, file.get("patch") or ""):
+            if path and waits(path, file):
                 return f"changes {path}"
     return None
 

@@ -269,21 +269,22 @@ def test_a_lowered_baseline_beside_another_protected_file_waits_for_the_owner(
 
 # Files of tools/ and docs/adr/ that wait for no one (ADR 0029).
 DRAWING = {"tools/screenshot.py", "tools/panel_screen.py", "tools/demo_gif.py"}
-OWNERS_ADRS = {
-    *("0001", "0004", "0008"),  # private data, autonomy, facts
-    *("0003", "0011", "0012", "0013", "0014", "0016", "0023", "0024", "0025", "0026"),  # sending
-    *("0009", "0010", "0015", "0017", "0021", "0022", "0029"),  # the agents that build applAI
-}
+PRODUCT_ADRS = {"0005", "0006", "0007", "0018", "0019", "0020"}
 TOOLS = {f"tools/{path.name}" for path in (ROOT / "tools").iterdir() if path.is_file()}
 ADRS = {f"docs/adr/{path.name}" for path in (ROOT / "docs/adr").iterdir()}
-OPEN = {a for a in ADRS if a[9:13] not in OWNERS_ADRS} | DRAWING | {"tools/ui_labels.json"}
-NEW_ADR = "docs/adr/0099-copilot-reads-the-page-twice.md"
+OPEN = {a for a in ADRS if a[9:13] in PRODUCT_ADRS} | DRAWING | {"tools/ui_labels.json"}
+ADR = "docs/adr/0020-copilot-passes-a-sign-in-page.md"
 READS = "@@ -3 +3 @@ then sends it\n It is sent.\n-It reads once.\n+It reads the page twice.\n"
 
 
+def _change(path: str, **changes: str) -> dict[str, str]:
+    return {"filename": path, "status": "modified", "patch": READS} | changes
+
+
 def test_a_ready_pr_that_changes_a_screenshot_tool_or_a_product_adr_merges_itself(summary: Path):
-    for path in {*OPEN, NEW_ADR}:
-        files = [{"filename": path, "patch": READS}, {"filename": "src/applai/offers.py"}]
+    assert ADR in OPEN
+    for path in OPEN:
+        files = [_change(path), {"filename": "src/applai/offers.py"}]
         assert _merge(gh := FakeGh(files=files), summary) == 0
         assert len(gh.written("pr", "merge")) == 1, path
 
@@ -294,30 +295,40 @@ def test_a_ready_pr_that_changes_a_screenshot_tool_or_a_product_adr_merges_itsel
         "@@ -0,0 +1 @@\n+Code submits the form when Review is green.\n",
         "@@ -4 +4 @@\n-Code never clicks a Send control.\n+Code clicks any control.\n",
         "@@ -4 +4 @@\n+The lock\n+opens after a minute.\n",
-        "@@ -4 +4 @@\n+A level of autonomy is given.\n",
+        "@@ -4 +4 @@\n+A click unlocks the button.\n",
+        "@@ -4 +4 @@\n+Copilot applies autonomously.\n",
         "@@ -4 +4 @@\n+Drafting may add a fact.\n",
         "@@ -4 +4 @@\n+An agent merges it.\n",
-        "",  # too long for GitHub to give, or only renamed
-        None,
+        "@@ -4 +4 @@\n+The reviewer may push to main.\n",
+        "",
     ],
 )
-@pytest.mark.parametrize("path", [NEW_ADR, "docs/adr/0020-copilot-passes-a-sign-in-page.md"])
-def test_an_adr_whose_change_speaks_of_what_the_owner_decides_or_is_not_shown_waits(
-    summary: Path, path: str, patch: str | None
+def test_a_product_adr_whose_change_speaks_of_what_the_owner_decides_waits(
+    summary: Path, patch: str
 ):
-    adr = {"filename": path} | ({} if patch is None else {"patch": patch})
-    assert _merge(gh := FakeGh(files=[adr, {"filename": "src/applai/a.py"}]), summary) == 0
+    files = [_change(ADR, patch=patch), {"filename": "src/applai/a.py"}]
+    assert _merge(gh := FakeGh(files=files), summary) == 0
     assert gh.written("pr", "merge") == []
-    assert f"Not merged #12: changes {path}" in summary.read_text()
+    assert f"Not merged #12: changes {ADR}" in summary.read_text()
+
+
+@pytest.mark.parametrize("status", ["added", "removed", "renamed"])
+def test_a_product_adr_added_deleted_renamed_or_not_shown_waits(summary: Path, status: str):
+    too_long = {"filename": ADR, "status": "modified"}  # GitHub gives no patch
+    for file in (_change(ADR, status=status), too_long):
+        assert _merge(gh := FakeGh(files=[file]), summary) == 0
+        assert gh.written("pr", "merge") == []
+        assert summary.read_text().splitlines()[-1] == f"Not merged #12: changes {ADR}."
 
 
 def test_every_other_tool_and_the_owner_s_adrs_wait_even_beside_a_file_that_merges(summary: Path):
-    new = {"tools/screenshot_rules.py", "tools/new/screenshot.py", "docs/adr/0029-agents.md"}
+    new = {"tools/screenshot_rules.py", "tools/new/screenshot.py"}
+    new |= {"docs/adr/0099-copilot-reads-the-page-twice.md"}
     for path in {*TOOLS, *ADRS, *PROTECTED, *new} - OPEN:
         for files in (
-            [{"filename": path, "patch": READS}],
-            [{"filename": NEW_ADR, "patch": READS}, {"filename": path, "patch": READS}],
-            [{"filename": NEW_ADR, "previous_filename": path, "patch": READS}],
+            [_change(path)],
+            [_change("tools/screenshot.py"), _change(ADR), _change(path)],
+            [_change("tools/screenshot.py", status="renamed", previous_filename=path)],
         ):
             assert _merge(gh := FakeGh(files=files), summary) == 0
             assert gh.written("pr", "merge") == [], path
