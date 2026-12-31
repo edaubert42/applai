@@ -65,6 +65,9 @@ jobs:
       - id: agent
         if: steps.gather.outputs.run == 'true'
         uses: anthropics/claude-code-action@e5812cd75691ca7bbfc57c0ecf4441db3a1ab7dd # v1.0.281
+        env:
+          # Not --max-turns: the action would fail finished runs over it (#1576).
+          CLAUDE_CODE_MAX_TURNS: 25
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           # The job's read-only token. Without it the action would use the agents' app token.
@@ -75,7 +78,6 @@ jobs:
           claude_args: |
             --model claude-sonnet-5-6
             --effort medium
-            --max-turns 25
             --permission-mode default
             --allowedTools "Read,Glob,Grep"
             --disallowedTools "Bash,Edit,Write,NotebookEdit,WebFetch,WebSearch"

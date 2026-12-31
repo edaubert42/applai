@@ -33,7 +33,6 @@ from applai.form.sent import sent_answers, sent_slots
 from applai.models import AgentRun, Application
 from applai.offers.triage import TAGS
 from applai.trace import OK
-from applai.watch.scan import Clock
 
 
 def _sentence(company: str) -> dict[str, Any]:
@@ -155,13 +154,13 @@ def recorded_fills_snapshot(tmp_path_factory: pytest.TempPathFactory) -> Path:
         replay = demo_fill.replay_fill
 
         def recorded_first(
-            engine: Engine, data_dir: Path, runner: AgentRunner, application_id: int, clock: Clock
+            engine: Engine, data_dir: Path, runner: AgentRunner, application_id: int, *then: Any
         ) -> None:
             with Session(engine) as session:
                 plan = session.get_one(Application, application_id).fill_plan
             if plan is not None:
                 _write_fill(plan)
-            replay(engine, data_dir, runner, application_id, clock)
+            replay(engine, data_dir, runner, application_id, *then)
 
         demo.RECORDINGS = staging / "recordings.json"
         demo_fill.FILLS, demo_fill.replay_fill = staging / "fills", recorded_first

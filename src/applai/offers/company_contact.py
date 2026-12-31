@@ -1,11 +1,14 @@
-"""The company contact of a copilot application: a person of the offer's company, or a recruiter for
-it, who wrote to the candidate or invited them about a job there. The extension says so before the
-candidate sends (#1551); it only warns: no state moves, no send is held back (ADR 0016, 0024).
+"""The company contact of an application: a person of the offer's company, or a recruiter for it,
+who wrote to the candidate or invited them about a job there. On copilot, the extension says so
+before the candidate sends (#1551); it only warns: no state moves, no send is held back (ADR 0016,
+0024). Fast apply, which sends with no candidate in front of it, stops on one, and on a check that
+could not tell (ADR 0012, applai.apply.fast_apply).
 
 start() checks in a thread of its own, each time an application becomes copilot's: the click, the
-tab applAI asked for, Take over. Nothing waits for the check: its run is beside the stages
-(applai.agents), and a takeover ends it as any run. Its lock on the application lets one run at a
-time.
+tab applAI asked for, Take over. Nothing waits for that check. check() is the one Review waits for,
+just before it runs on an application fast apply runs on (applai.pipeline.review). Either's run is
+beside the stages (applai.agents), and a takeover ends it as any run. Its lock on the application
+lets one run at a time.
 
 The check searches the last WITHIN_DAYS of the candidate's mailbox (applai.watch.mail). Code keeps
 the mails that name the company in full, else those whose sender or subject has the first word of
@@ -25,6 +28,7 @@ import logging
 import re
 import threading
 from collections.abc import Collection
+from contextlib import suppress
 from datetime import UTC, datetime, timedelta
 from itertools import islice
 from pathlib import Path
@@ -46,6 +50,7 @@ from applai.agents import (
 from applai.models import Application, Offer
 from applai.orchestrator import ENDED_STATES
 from applai.profile import ProfileError, load_profile
+from applai.run_lock import RunLock
 from applai.text import company_written, fold, names_company, phrases_in
 from applai.watch.mail import Mailbox, MailError, Reply, http_cause
 from applai.watch.replies import REPLY_MODEL, loose_starts, said
@@ -116,6 +121,10 @@ class Shown(BaseModel):
     contact: Contact | None = None
 
 
+# What one check found: a contact, sure or only possible; none; or it could not tell.
+type Checked = Literal["contact", "none", "not_checked"]
+
+
 class _Answer(BaseModel):
     contact: bool
     sure: bool
@@ -147,25 +156,40 @@ def shown(engine: Engine, runner: AgentRunner | None, application_id: int) -> Sh
 def start(engine: Engine, data_dir: Path, watch: Watch, application_id: int, clock: Clock) -> None:
     """Check in the background for a contact at the company of the application's offer; the check
     that runs on it already goes on alone."""
+    with suppress(AlreadyRunning):
+        lock = watch.runner.lock(AGENT, application_id=application_id)
+        args = (engine, data_dir, watch, application_id, clock, lock)
+        threading.Thread(target=_check, args=args, daemon=True).start()
+
+
+def check(
+    engine: Engine, data_dir: Path, watch: Watch, application_id: int, clock: Clock
+) -> Checked:
+    """Check as start() does, but wait for the end, and say what this check found: not_checked when
+    it failed, or did not start as another one runs on the application."""
     try:
         lock = watch.runner.lock(AGENT, application_id=application_id)
     except AlreadyRunning:
-        return
+        return "not_checked"
+    return _check(engine, data_dir, watch, application_id, clock, lock)
 
-    def check() -> None:
-        with lock:
-            try:
-                _keep(engine, application_id, company_contact_checked_at=None)
-                found = _look(engine, data_dir, watch, application_id, clock)
-                contact, ended = found and found.model_dump(), utc(clock())
-                ends = {"company_contact": contact, "company_contact_checked_at": ended}
-                _keep(engine, application_id, **ends)
-            except Exception as error:
-                unreached = isinstance(error, httpx2.HTTPError)
-                cause = http_cause(error) if unreached else plain(error, ProfileError)
-                log.warning("Application %s: contact not checked: %s", application_id, cause)
 
-    threading.Thread(target=check, daemon=True).start()
+def _check(  # noqa: PLR0913 - what check() takes, and the lock it holds
+    engine: Engine, data_dir: Path, watch: Watch, application_id: int, clock: Clock, lock: RunLock
+) -> Checked:
+    with lock:
+        try:
+            _keep(engine, application_id, company_contact_checked_at=None)
+            found = _look(engine, data_dir, watch, application_id, clock)
+            contact, ended = found and found.model_dump(), utc(clock())
+            ends = {"company_contact": contact, "company_contact_checked_at": ended}
+            _keep(engine, application_id, **ends)
+        except Exception as error:
+            unreached = isinstance(error, httpx2.HTTPError)
+            cause = http_cause(error) if unreached else plain(error, ProfileError)
+            log.warning("Application %s: contact not checked: %s", application_id, cause)
+            return "not_checked"
+    return "none" if found is None else "contact"
 
 
 def _keep(engine: Engine, application_id: int, **columns: Any) -> None:

@@ -6,11 +6,12 @@ ADR 0003 asks for final validation before every send authorization. For some off
 - the CV photo is decided (`cv_photo` is `with` or `without`) and `cv_warning` is null at the review gate;
 - the Review found no problem of any severity;
 - every required field is filled and every file attached;
-- no stage error is outstanding, and no supervision of the application is `blocked` or `handed_over`.
+- no stage error is outstanding, and no supervision of the application is `blocked` or `handed_over`;
+- at the form gate, the check of the candidate's mailbox made just before that Review ended and found no company contact, sure or only possible (amended on 31 December 2026). A check that failed or did not run stops it as well, a mailbox not set up included; an earlier check that found nothing never counts, while a contact it found does.
 
 The rules:
 
-- **It stops at the first problem.** A single error or missing piece of information stops it at the gate it reached: the application waits there for the candidate like any other, with `send_authorized_at` null and a `fast_apply_stopped` code saying why (`judge_warning`, `answer_missing`, `cv_photo`, `cv_warning`, `review_problem`, `required_empty`, `stage_error`, `handed_over`, `fill_again`). Nothing is sent. The page words the code in its translation files.
+- **It stops at the first problem.** A single error or missing piece of information stops it at the gate it reached: the application waits there for the candidate like any other, with `send_authorized_at` null and a `fast_apply_stopped` code saying why (`judge_warning`, `answer_missing`, `cv_photo`, `cv_warning`, `review_problem`, `required_empty`, `stage_error`, `handed_over`, `fill_again`, `company_contact`, `contact_not_checked`). Nothing is sent. The page words the code in its translation files.
 - **It ends after its first stop.** Every later gate of that application is the candidate's.
 - **It passes every answers gate**, a later page's (`answers_checked -> form_captured -> drafted`) under the same conditions as the first. Passing an answers gate sets the pending answers and the pending CV changes to `accepted`, with no label.
 - **A fill again ends it**, with the code `fill_again`: the candidate may have edited the tab by hand, so the send is theirs to authorize. So does the candidate taking the form over in its tab, with the code `taken_over` ([ADR 0023](0023-the-candidate-takes-over-a-form-an-agent-filled.md)).
