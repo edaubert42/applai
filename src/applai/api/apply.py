@@ -115,14 +115,14 @@ def code_fill_tab(
 
 
 @router.post("/applications/{application_id}/resume", status_code=202)
-def resume(application_id: int, session: _Session, request: Request) -> None:
+def ask_for_tab(application_id: int, session: _Session, request: Request) -> None:
     """The candidate asks for the tab of an unfinished application (applai.apply.copilot_tab): the
     ask is kept for the extension, and nothing starts before that tab."""
     s = request.app.state
     if s.demo:
         raise HTTPException(403, DEMO)
     _watch(request)  # without it no tab is taken
-    _run_copilot(session, copilot_tab.resume, application_id, s.data_dir, utc(s.clock()))
+    _run_copilot(session, copilot_tab.ask_unfinished, application_id, s.data_dir, utc(s.clock()))
 
 
 class CopilotStart(copilot.CopilotRequest):

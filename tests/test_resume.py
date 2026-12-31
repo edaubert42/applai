@@ -53,6 +53,7 @@ from applai.models import Application, Offer
 from applai.texts import form_reader
 
 AT = NOON.replace(tzinfo=None)
+BEFORE = AT - timedelta(minutes=5)
 HERE = {"Origin": "http://127.0.0.1"}  # applAI's own page
 ENGLISH = "We are looking for a data engineer to join our team and build the platform with us."
 UNFINISHED = ["created", "form_captured", "drafted", "answers_checked"]
@@ -220,9 +221,8 @@ def test_an_ask_is_listed_in_front_for_ten_minutes_and_a_just_accepted_offer_as_
         again = _listed(client)
 
     with Session(engine) as session:
-        pages = [session.get_one(Offer, _row(engine, i)["offer_id"]).url
-                 for i in (nothing, looked_for)]  # fmt: skip
-    offers = [(nothing, pages[0], True), (looked_for, pages[1], True)]
+        ids = [(aid, _row(engine, aid)["offer_id"]) for aid in (nothing, looked_for)]
+        offers = [(aid, session.get_one(Offer, offer).url, True) for aid, offer in ids]
     behind = [(accepted, URL, False), (both, f"{URL}-2", False)]
     assert now == [(read, FORM, True), *offers, behind[0], (both, f"{URL}-2", True)]
     assert (late, again) == (behind, [(read, FORM, True), *behind])
@@ -263,6 +263,7 @@ def test_while_it_reads_in_the_candidates_tab_the_ask_brings_that_tab_back(
 
 
 CHECKED = ("drafted", "answers_checked", "copilot")
+DRAFTED = [("form_captured", "drafted", "drafting"), CHECKED]
 BACK = "filled", "candidate"
 
 
@@ -271,15 +272,14 @@ BACK = "filled", "candidate"
     ("state", "columns", "ends", "moves"),
     [
         ("created", {"form_agent_error": "form_agent_timeout"}, "created", []),
-        ("form_captured", {"draft_error": "timeout"}, "answers_checked",
-         [("form_captured", "drafted", "drafting"), CHECKED]),
+        ("form_captured", {"draft_error": "timeout"}, "answers_checked", DRAFTED),
         ("drafted", {}, "answers_checked", [CHECKED]),
         ("answers_checked", {"fill_error": "timeout", "fill_plan": None}, "answers_checked", []),
         ("filled", {}, "filled", []),
         ("reviewed", {}, "filled", [("reviewed", *BACK)]),
         ("form_checked", {}, "filled", [("form_checked", *BACK)]),
     ],
-)  # fmt: skip
+)
 def test_in_another_tab_copilot_goes_on_from_the_step_and_the_ask_ends(
     tmp_path: Path, engine: Engine, taken: Any, state: str, columns: Any, ends: str, moves: Any
 ):
@@ -417,10 +417,9 @@ def test_in_the_agents_tab_an_agent_at_work_goes_on_and_only_the_ask_ends(
     [
         ("created", {"form_agent_error": "form_agent_sign_in"}, {"form_agent_error": None}),
         ("answers_checked", {"fill_error": "timeout", "fill_plan": None}, {"fill_error": None}),
-        ("filled", {"fill_again_at": AT - timedelta(minutes=5), "fill_error": "timeout"},
-         {"fill_again_at": AT, "fill_error": None}),
+        ("filled", {"fill_again_at": BEFORE, "fill_error": "timeout"}, {"fill_again_at": AT}),
     ],
-)  # fmt: skip
+)
 def test_the_agents_tab_that_holds_no_filled_form_goes_on_as_copilots(
     tmp_path: Path, engine: Engine, state: str, columns: dict[str, Any], ends: dict[str, Any]
 ):
@@ -430,6 +429,7 @@ def test_the_agents_tab_that_holds_no_filled_form_goes_on_as_copilots(
         assert post_tab(client, aid).status_code == 202
     row = _row(engine, aid)
     assert (row["state"], row["copilot_tab_id"], row["copilot_taken_over_at"]) == (state, TAB, None)
+    assert row["fill_error"] is None
     assert {name: row[name] for name in ends} == ends
 
 

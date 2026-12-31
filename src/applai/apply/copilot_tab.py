@@ -6,8 +6,8 @@
   (letter_language), has a CV source; else it goes the way an accept went before. Fast apply,
   « already applied », by hand and copilot's own click ask for none. Until its tab is posted, no
   form_reader reads it (applai.texts.form_reader.to_read).
-- resume(), POST /api/applications/{id}/resume (applai.api.apply): the candidate asks for the tab
-  of an unfinished application, at any step (resume_asked_at). Refused with a code, nothing
+- ask_unfinished(), POST /api/applications/{id}/resume (applai.api.apply): the candidate asks for
+  the tab of an unfinished application, at any step (resume_asked_at). Refused with a code, nothing
   written, when no tab can make it copilot's (copilot_take_over.out_of_reach), when the site closed
   its offer, or without a CV in its language. No state moves and no agent starts before the tab.
 
@@ -85,7 +85,7 @@ def ask(session: Session, application: Application, data_dir: Path, now: datetim
         application.tab_asked_at = now
 
 
-def resume(
+def ask_unfinished(
     session: Session, user_id: int, application_id: int, data_dir: Path, now: datetime
 ) -> None:
     """Keep the candidate's ask for the tab of an unfinished application, in the caller's

@@ -4,3 +4,8 @@ src/applai/watch/details.py:posting
 src/applai/watch/page/content.py:posting
 src/applai/watch/linkedin.py:_posting
 src/applai/watch/linkedin.py:posting
+# Resume, the candidate's ask (GLOSSARY.md), not a CV.
+src/applai/apply/copilot.py:resume_asked_at
+src/applai/apply/copilot_tab.py:resume_asked_at
+src/applai/apply/copilot_take_over.py:resume_asked_at
+src/applai/models/applications.py:resume_asked_at
