@@ -8,6 +8,7 @@ import { FailureSlot } from "../shared/OneClickButton";
 import { Logo } from "../shared/ReviewCard";
 import RefusalButton from "../shared/RefusalButton";
 import RefusalNote from "./RefusalNote";
+import ReplyMark from "../shared/ReplyMark";
 import RoundButton from "../sent/RoundButton";
 import { DuplicateLine, RowLinks } from "./RowParts";
 import { currentRound, useRoundTime } from "../shared/lib/rounds";
@@ -38,6 +39,8 @@ export default function LineRow({
   const sent = row.state === "sent" || row.state === "refused"; // a refusal does not unsend it
   // The furthest a sent application went: an interview, else an exchange.
   const fact = row.state !== "sent" ? null : row.interview_at ? "interview" : row.exchange_at ? "exchange" : null;
+  // Where a company's reply ended: a refusal, or in process with no round to say where it stands.
+  const mark = row.state === "refused" ? "refusal" : row.round_position === null ? fact : null;
   const round = currentRound(row);
   const toRecord = row.process === "to_record" ? round : undefined;
   const titleButton = useRef<HTMLButtonElement>(null);
@@ -64,6 +67,7 @@ export default function LineRow({
 
   return (
     <li
+      id={id === null ? undefined : `application-${id}`}
       aria-current={selected ? "true" : undefined}
       className={`flex flex-wrap items-center gap-x-3 rounded-block bg-surface px-3 py-2 ${selected ? "ring-2 ring-link" : ""}`}
     >
@@ -91,9 +95,15 @@ export default function LineRow({
             <RoundButton id={id} round={toRecord} status="done" onDone={onStale} onMarked={() => onDebrief(row, toRecord.id, titleButton.current)} />
           )}
           {/* Fixed widths, the place kept even empty: the columns line up from one row to the next. */}
-          <span title={place || undefined} className={`w-28 min-w-0 truncate text-sm ${fact ? "rounded-pill bg-raised px-3 py-1 text-center font-semibold text-link" : "text-muted"}`}>
-            {place}
-          </span>
+          {mark ? (
+            <span className="w-28 min-w-0 text-center">
+              <ReplyMark kind={mark} />
+            </span>
+          ) : (
+            <span title={place || undefined} className={`w-28 min-w-0 truncate text-sm ${fact ? "rounded-pill bg-raised px-3 py-1 text-center font-semibold text-link" : "text-muted"}`}>
+              {place}
+            </span>
+          )}
           {/* Wraps, never cut: a round's time range or deadline is longer than the column. */}
           <time dateTime={row.changed_at} className={`w-40 text-right text-sm ${row.process === "upcoming" || row.process === "to_record" ? "font-semibold" : "text-muted"}`}>
             {when}

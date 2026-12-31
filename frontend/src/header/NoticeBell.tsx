@@ -1,5 +1,7 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { api } from "../api";
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { api, type Reply } from "../api";
+import ClearButton from "./ClearButton";
+import { ReplyCard, useReplies } from "./replies";
 import ReloadExtension from "../shared/ReloadExtension";
 import { ServiceLogo } from "../shared/ServiceLogo";
 import { serverMessages } from "../shared/lib/server-message";
@@ -15,19 +17,28 @@ const link = "cursor-pointer text-sm font-semibold text-link focus-visible:outli
 const stored = () => JSON.parse(localStorage.getItem(STORE) ?? "{}") as Marks;
 
 /**
- * The bell of the header: the services red or orange and the last scan's errors wait in its panel, a card
- * per service, until cleared. The bell counts those not seen. It asks again each time scanEnds changes,
- * each return of the window's focus and each minute; an ask applAI does not answer changes nothing.
- * With the panel closed, a notice arriving while the page is open also shows on a passing card.
+ * The bell of the header: in its panel, the companies' replies, a card each, then the incidents (the services
+ * red or orange and the last scan's errors), a card per service, until cleared. The bell counts those not
+ * seen. It asks again each time scanEnds changes, each return of the window's focus and each minute; an ask
+ * applAI does not answer changes nothing. With the panel closed, one arriving while the page is open also
+ * shows on a passing card.
  */
-export default function NoticeBell({ scanEnds, onOpenSettings }: { scanEnds: number; onOpenSettings: () => void }) {
+export default function NoticeBell({
+  scanEnds,
+  onOpenSettings,
+  onOpenApplication,
+}: {
+  scanEnds: number;
+  onOpenSettings: () => void;
+  onOpenApplication: (id: number) => void;
+}) {
   const { t } = useSettings();
   const [told, setTold] = useState<Told | null>(null);
   const [down, setDown] = useState(false);
   const [open, setOpen] = useState(false);
   const [dotted, setDotted] = useState<string[]>([]);
   const [asks, setAsks] = useState(0);
-  const [passing, setPassing] = useState<string[]>([]); // the keys of the problems on the passing card
+  const [passing, setPassing] = useState<string[]>([]); // the keys of the problems and replies on the passing card
   const [reloading, setReloading] = useState(false);
   // What this page has met, kept like the store: a problem not in it is new. Null until applAI first answers.
   const known = useRef<Marks | null>(null);
@@ -36,6 +47,9 @@ export default function NoticeBell({ scanEnds, onOpenSettings }: { scanEnds: num
   const box = useRef<HTMLDivElement>(null);
   const bell = useRef<HTMLButtonElement>(null);
   const [saved, setSaved] = useStored<string>(STORE, null, "{}");
+  const { listed, replies, answered, see, clear: clearReplies } = useReplies(asks, scanEnds);
+  const met = useRef<number[] | null>(null); // the replies this page has had; null until applAI first gives them
+  const sending = useRef(new Set<number>()); // the replies marked seen since the panel opened
 
   // Reads the store as it writes it: what another open page marked stays.
   const change = useCallback(
@@ -49,8 +63,19 @@ export default function NoticeBell({ scanEnds, onOpenSettings }: { scanEnds: num
   const shut = useCallback(() => {
     setOpen(false);
     setDotted([]);
+    setPassing([]);
+    sending.current.clear(); // one applAI did not record is tried again at the next opening
     bell.current?.focus({ preventScroll: true }); // a click far down the page must not scroll it back up
   }, []);
+
+  useEffect(() => {
+    if (!listed) return;
+    const before = met.current;
+    met.current = [...(before ?? []), ...listed.map(({ id }) => id)];
+    if (!before) return;
+    const fresh = listed.filter(({ id, seen }) => !seen && !before.includes(id)).map(({ id }) => `reply:${id}`);
+    setPassing((keys) => [...keys, ...fresh]);
+  }, [listed]);
 
   useEffect(() => {
     let current = true;
@@ -88,7 +113,7 @@ export default function NoticeBell({ scanEnds, onOpenSettings }: { scanEnds: num
     if (before) {
       const present = new Set(items.flatMap((item) => item.keys));
       const fresh = items.filter((item) => !item.keys.some((key) => before[key])).flatMap((item) => item.keys);
-      setPassing((keys) => [...keys.filter((key) => present.has(key)), ...fresh]);
+      setPassing((keys) => [...keys.filter((key) => key.startsWith("reply:") || present.has(key)), ...fresh]);
     }
     change((marks) => synced(marks, items, told));
   }, [told, change]);
@@ -115,19 +140,47 @@ export default function NoticeBell({ scanEnds, onOpenSettings }: { scanEnds: num
   const unseen = notices.filter((notice) => notice.items.some((item) => !isMarked(marks, item, "seen")));
   // With the panel open, what is not seen yet gets its dot, then is marked seen.
   const arrived = open ? unseen.flatMap((notice) => notice.items).filter((item) => !isMarked(marks, item, "seen")) : [];
-  const undotted = arrived.flatMap((item) => item.keys).filter((key) => !dotted.includes(key));
+  const unread = replies.filter((reply) => !reply.seen);
+  const arriving = [...arrived.flatMap((item) => item.keys), ...(open ? unread.map(({ id }) => `reply:${id}`) : [])];
+  const undotted = arriving.filter((key) => !dotted.includes(key));
   if (undotted.length > 0) setDotted([...dotted, ...undotted]);
   useEffect(() => {
     if (arrived.length > 0) change((kept) => marked(kept, arrived, "seen"));
+    if (!open) return;
+    const ids = unread.map(({ id }) => id).filter((id) => !sending.current.has(id));
+    for (const id of ids) sending.current.add(id);
+    if (ids.length > 0) see(ids);
   });
 
-  const count = open ? 0 : unseen.length;
+  const count = open ? 0 : unseen.length + unread.length;
   const label = count ? `${t("notices.title")} (${count})` : t("notices.title");
   const clear = (items: Item[]) => change((kept) => marked(kept, items, "cleared"));
+  const clearAll = () => {
+    clear(notices.flatMap((notice) => notice.items));
+    clearReplies(replies.map(({ id }) => id));
+  };
   const setServices = (services: Told["services"]) => setTold((last) => last && { ...last, services });
   const passed = open
     ? []
     : notices.filter((notice) => notice.items.some((item) => !isMarked(marks, item, "seen") && item.keys.some((key) => passing.includes(key))));
+  const passedReplies = open ? [] : unread.filter(({ id }) => passing.includes(`reply:${id}`));
+  const total = passed.length + passedReplies.length;
+  const openApplication = (reply: Reply) => {
+    if (!reply.seen) see([reply.id]);
+    shut();
+    onOpenApplication(reply.application_id);
+  };
+  const replyCard = (reply: Reply, onWaiting?: (waiting: boolean) => void) => (
+    <ReplyCard
+      key={reply.id}
+      reply={reply}
+      fresh={dotted.includes(`reply:${reply.id}`)}
+      onOpen={() => openApplication(reply)}
+      onClear={() => clearReplies([reply.id])}
+      onConfirmed={ask}
+      onWaiting={onWaiting}
+    />
+  );
   return (
     <div ref={box} className="relative">
       <button
@@ -152,14 +205,15 @@ export default function NoticeBell({ scanEnds, onOpenSettings }: { scanEnds: num
         >
           <div className="flex items-center justify-between gap-3">
             <h2 className="font-semibold">{t("notices.title")}</h2>
-            {notices.length > 0 && (
-              <button type="button" onClick={() => clear(notices.flatMap((notice) => notice.items))} className={link}>
+            {notices.length + replies.length > 0 && (
+              <button type="button" onClick={clearAll} className={link}>
                 {t("notices.clear_all")}
               </button>
             )}
           </div>
-          {notices.length > 0 ? (
-            <ul className="flex flex-col gap-3 text-sm [overflow-wrap:anywhere]">
+          {replies.length > 0 && <Group title={t("notices.replies")}>{replies.map((reply) => replyCard(reply))}</Group>}
+          {notices.length > 0 && (
+            <Group title={t("notices.incidents")}>
               {notices.map((notice) => (
                 <NoticeCard
                   key={notice.id}
@@ -169,10 +223,9 @@ export default function NoticeBell({ scanEnds, onOpenSettings }: { scanEnds: num
                   onServices={setServices}
                 />
               ))}
-            </ul>
-          ) : (
-            told && !down && <p className="text-sm text-muted">{t("notices.none")}</p>
+            </Group>
           )}
+          {notices.length + replies.length === 0 && told && !down && answered && <p className="text-sm text-muted">{t("notices.none")}</p>}
           <a
             href="#settings"
             onClick={(event) => {
@@ -188,9 +241,9 @@ export default function NoticeBell({ scanEnds, onOpenSettings }: { scanEnds: num
       )}
       {/* Always there: a screen reader only reads what comes into a live region it already knows. */}
       <div aria-live="polite" data-passing className="fixed top-20 right-6 z-30 w-108 max-w-[90vw] text-sm [overflow-wrap:anywhere]">
-        {passed.length > 0 && (
-          <PassingCard key={passed.length > 1 ? "several" : passed[0]!.id} since={passing.join()} waiting={reloading} onGone={gone}>
-            {passed.length > 1 ? (
+        {total > 0 && (
+          <PassingCard key={total > 1 ? "several" : (passed[0]?.id ?? passedReplies[0]!.id)} since={passing.join()} waiting={reloading} onGone={gone}>
+            {total > 1 ? (
               <button
                 type="button"
                 onClick={() => {
@@ -199,17 +252,36 @@ export default function NoticeBell({ scanEnds, onOpenSettings }: { scanEnds: num
                 }}
                 className="w-full cursor-pointer rounded-block border border-border bg-raised p-3 text-left font-semibold focus-visible:outline-2 focus-visible:outline-link"
               >
-                {t("notices.new", { n: passed.length })}
+                {t("notices.new", { n: total })}
               </button>
             ) : (
               <ul>
-                <NoticeCard notice={passed[0]!} fresh={false} onClear={() => clear(passed[0]!.items)} onServices={setServices} onWaiting={setReloading} />
+                {passedReplies.length > 0 ? (
+                  replyCard(passedReplies[0]!, setReloading)
+                ) : (
+                  <NoticeCard notice={passed[0]!} fresh={false} onClear={() => clear(passed[0]!.items)} onServices={setServices} onWaiting={setReloading} />
+                )}
               </ul>
             )}
           </PassingCard>
         )}
       </div>
     </div>
+  );
+}
+
+/** A named group of the panel's cards. */
+function Group({ title, children }: { title: string; children: ReactNode }) {
+  const id = useId();
+  return (
+    <section className="flex flex-col gap-2 text-sm [overflow-wrap:anywhere]">
+      <h3 id={id} className="px-1 font-semibold text-muted">
+        {title}
+      </h3>
+      <ul aria-labelledby={id} className="flex flex-col gap-3">
+        {children}
+      </ul>
+    </section>
   );
 }
 
@@ -256,7 +328,7 @@ function NoticeCard({
   onServices: (services: Told["services"]) => void;
   onWaiting?: (waiting: boolean) => void;
 }) {
-  const { t, lookup, formatTime } = useSettings();
+  const { lookup, formatTime } = useSettings();
   const [unfolded, setUnfolded] = useState(false);
   const name = serviceName(notice.id, lookup);
   const [first, ...others] = notice.items.map((item, i) => (
@@ -296,17 +368,7 @@ function NoticeCard({
           <ReloadExtension service={notice.service} onServices={onServices} onWaiting={onWaiting} />
         </div>
       )}
-      <button
-        type="button"
-        aria-label={t("notices.clear")}
-        title={t("notices.clear")}
-        onClick={onClear}
-        className="absolute -top-2 -left-2 size-6 cursor-pointer rounded-pill bg-border opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 focus-visible:outline-2 focus-visible:outline-link"
-      >
-        <svg aria-hidden="true" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} strokeLinecap="round" className="mx-auto size-4">
-          <path d="M6 6l12 12M18 6 6 18" />
-        </svg>
-      </button>
+      <ClearButton onClick={onClear} />
     </li>
   );
 }

@@ -1,6 +1,6 @@
 import { vi } from "vitest";
 import type {
-  Answer, Applications, Attempt, BenchResults, BrowserStatus, Card, Control, Costs, CvChange, Draft, FormReview, PrepSheet, ReviewedField, Round, Row, ScanStatus, Service, Services, TrainingQuestion, WritingRule,
+  Answer, Applications, Attempt, BenchResults, BrowserStatus, Card, Control, Costs, CvChange, Draft, FormReview, PrepSheet, Reply as CompanyReply, ReviewedField, Round, Row, ScanStatus, Service, Services, TrainingQuestion, WritingRule,
 } from "./api";
 
 export interface Call {
@@ -231,6 +231,15 @@ export function reviewRoutes(
       screened_out: views.screened_out?.length ?? 0,
     },
     "GET /api/scan": scan,
+    "GET /api/replies": [], // the header's bell asks on every page
+  };
+}
+
+/** A fictional company's reply read in a mail, not seen yet: an exchange unless overridden. */
+export function aReply(overrides: Partial<CompanyReply> = {}): CompanyReply {
+  return {
+    id: 1, application_id: 4, company: "Brindille Logistique", title: "Agent de transit", logo: null, kind: "exchange",
+    quote: "Quelles sont vos disponibilités ?", received_at: "2026-12-02T10:30:00Z", starts_at: null, seen: false, ...overrides,
   };
 }
 

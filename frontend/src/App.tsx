@@ -6,7 +6,6 @@ import GenerateScreen from "./generate/GenerateScreen";
 import InsightsScreen from "./insights/InsightsScreen";
 import Mark from "./shared/Mark";
 import NoticeBell from "./header/NoticeBell";
-import RefusalsChip from "./header/RefusalsChip";
 import ReviewScreen from "./review/ReviewScreen";
 import SettingsScreen from "./settings/SettingsScreen";
 import { SettingsProvider, useSettings } from "./shared/lib/settings";
@@ -34,6 +33,13 @@ function Shell() {
   const [scanEnds, setScanEnds] = useState(0); // each scan that ends asks for the notices again
   const [board, setBoard] = useState<Applications | null>(null); // kept from tab to tab: shown at once, then read again
   const scanEnded = useCallback(() => setScanEnds((count) => count + 1), []);
+  // The application a reply's card asks for, until Applications shows it: a new object at each click.
+  const [sought, setSought] = useState<{ id: number } | null>(null);
+  const foundSought = useCallback(() => setSought(null), []);
+  const openApplication = useCallback((id: number) => {
+    setSought({ id });
+    setChosen("applications");
+  }, []);
   // « /?offer=12 » asks for one offer's card: kept until it is shown, then dropped from the address.
   const [asked, setAsked] = useState(() => new URLSearchParams(window.location.search).get("offer"));
   const askedShown = useCallback(() => {
@@ -61,22 +67,24 @@ function Shell() {
               key={name}
               type="button"
               aria-current={name === page ? "page" : undefined}
-              onClick={() => setChosen(name)}
+              onClick={() => {
+                setChosen(name);
+                setSought(null);
+              }}
               className={`${pill} ${name === page ? "blue-pill hover:brightness-90" : "text-muted hover:text-text"}`}
             >
               {t(`nav.${name}`)}
             </button>
           ))}
         </nav>
-        {!demo && <RefusalsChip scanEnds={scanEnds} />}
-        {!demo && <NoticeBell scanEnds={scanEnds} onOpenSettings={() => setChosen("settings")} />}
+        {!demo && <NoticeBell scanEnds={scanEnds} onOpenSettings={() => setChosen("settings")} onOpenApplication={openApplication} />}
       </header>
       <main className="mx-auto min-w-0 max-w-5xl overflow-x-clip p-6 has-[[data-wide]]:max-w-350">
         <h1 className="mb-4 text-2xl font-semibold">{t(`nav.${page}`)}</h1>
         {page === "review" ? (
           <ReviewScreen onScanEnded={scanEnded} asked={asked} onAskedShown={askedShown} />
         ) : page === "applications" ? (
-          <ApplicationsScreen groups={board} onLoaded={setBoard} />
+          <ApplicationsScreen groups={board} onLoaded={setBoard} sought={sought} onFound={foundSought} />
         ) : page === "generate" ? (
           <GenerateScreen />
         ) : page === "settings" ? (

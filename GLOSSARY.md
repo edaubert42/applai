@@ -173,8 +173,11 @@ Sending without a send authorization, allowed only once the full-application lev
 _Avoid_: Auto-apply
 
 **Notice** (« Notification »):
-One problem waiting in the panel behind the header's bell: a service red or orange, or an error of the last scan, one card per service, until the candidate clears it or it ends.
+One problem waiting in the panel behind the header's bell, under Incidents (« Incidents »): a service red or orange, or an error of the last scan, one card per service, until the candidate clears it or it ends.
 _Avoid_: Alert (a job alert), warning
+
+**Reply** (« Réponses »):
+What a company said in a mail about an application (an interview, an exchange, a refusal or a probable refusal), on its own card behind the header's bell, above the notices, until the candidate clears it. An acknowledgment of receipt is none.
 
 ## The candidate's data
 

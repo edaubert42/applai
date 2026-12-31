@@ -23,11 +23,23 @@ function isWorking(row: Row): boolean {
 /** The last board read, null before the first; onLoaded takes the one read next. */
 type Loaded = { groups: Applications | null; onLoaded: (groups: Applications) => void };
 
+/** An application asked for from elsewhere: the board shows its row, then says so with onFound. */
+type Sought = { sought: { id: number } | null; onFound: () => void };
+
 /** The Applications dashboard, or the Correct screen of the application being corrected. */
-export default function ApplicationsScreen(loaded: Loaded) {
+export default function ApplicationsScreen(loaded: Loaded & Sought) {
   const [correcting, setCorrecting] = useState<Row | null>(null);
   const [validating, setValidating] = useState<Row | null>(null);
   const [tracing, setTracing] = useState<Row | null>(null);
+  const [asked, setAsked] = useState(loaded.sought);
+  if (asked !== loaded.sought) { // the board shows, whatever screen was open
+    setAsked(loaded.sought);
+    if (loaded.sought) {
+      setCorrecting(null);
+      setValidating(null);
+      setTracing(null);
+    }
+  }
   // The board loads again each time it comes back, so a closed gate shows in the state.
   if (correcting) {
     const back = () => setCorrecting(null);
@@ -60,6 +72,7 @@ const TOGGLES = {
 type Toggle = keyof typeof TOGGLES;
 const NAMES = Object.keys(TOGGLES) as Toggle[];
 const HEADED = [...TOGGLES.in_process, ...TOGGLES.ended]; // a toggle of several statuses names each
+const toggleOf = (group: Group) => NAMES.find((name) => (TOGGLES[name] as readonly Group[]).includes(group)) ?? "to_finalize"; // waiting too
 
 /** The applications of the chosen toggle, the latest change first in each status. */
 function Board({
@@ -68,7 +81,9 @@ function Board({
   onCorrect,
   onValidate,
   onTrace,
-}: Loaded & {
+  sought,
+  onFound,
+}: Loaded & Sought & {
   onCorrect: (row: Row) => void;
   onValidate: (row: Row) => void;
   onTrace: (row: Row) => void;
@@ -98,6 +113,10 @@ function Board({
     opener.current?.focus();
   }, []);
 
+  const [contract, setContract] = useContractChoice();
+  const [toggle, setToggle] = useStored<Toggle>("applai.toggle", NAMES, "to_finalize");
+  const [inView, setInView] = useState<{ id: number } | null>(null); // the row to scroll to, once shown
+
   useEffect(() => {
     let current = true;
     api.applications().then(
@@ -105,6 +124,18 @@ function Board({
         if (!current) return;
         onLoaded(loaded);
         setFailed(false);
+        // Chosen on this answer, not on the board kept: the reply may just have moved the row.
+        if (sought) {
+          const group = GROUPS.find((name) => loaded[name].some((r) => r.id === sought.id));
+          const row = group && loaded[group].find((r) => r.id === sought.id);
+          if (group && row) {
+            setToggle(toggleOf(group));
+            setContract((choice) => (matches(choice, row) ? choice : "all"));
+            setViewing(null);
+            setInView(sought);
+          }
+          onFound();
+        }
         // The open panel follows its row: a refusal, or its undo, shows there too.
         setViewing((old) => {
           const row = old && GROUPS.flatMap((group) => loaded[group]).find((r) => r.id === old.row.id);
@@ -120,7 +151,10 @@ function Board({
     return () => {
       current = false;
     };
-  }, [loads, onLoaded]);
+  }, [loads, onLoaded, sought, onFound, setToggle, setContract]);
+  useEffect(() => {
+    if (inView) document.getElementById(`application-${inView.id}`)?.scrollIntoView?.({ block: "center" });
+  }, [inView]);
 
   // Refresh while any applAI application is still in a working state; stop once none is.
   const working = groups !== null && GROUPS.some((group) => groups[group].some(isWorking));
@@ -130,7 +164,6 @@ function Board({
     return () => clearInterval(timer);
   }, [working, reload]);
 
-  const [contract, setContract] = useContractChoice();
   // changed_at is a fixed-format UTC string: it sorts as text; the sort is stable, so your turn wins a tie.
   const rows = (group: Group) => {
     if (!groups) return [];
@@ -138,7 +171,6 @@ function Board({
     return group === "in_progress" ? [...groups.waiting, ...groups.in_progress].sort((a, b) => b.changed_at.localeCompare(a.changed_at)) : groups[group];
   };
   const shown = (group: Group) => rows(group).filter((row) => matches(contract, row));
-  const [toggle, setToggle] = useStored<Toggle>("applai.toggle", NAMES, "to_finalize");
   const choose = (name: Toggle) => {
     if (name === toggle) return;
     setToggle(name);

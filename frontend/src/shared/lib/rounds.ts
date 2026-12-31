@@ -28,7 +28,7 @@ export function byProcess(a: Row, b: Row): number {
 }
 
 /** A round's date and time in the browser's time zone, or its deadline; none when not known yet. */
-export function useRoundTime(): (round: Round) => string | null {
+export function useRoundTime(): (round: Pick<Round, "starts_at" | "ends_at">) => string | null {
   const { t, language } = useSettings();
   const format = new Intl.DateTimeFormat(language, { weekday: "long", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
   return ({ starts_at, ends_at }) => {
