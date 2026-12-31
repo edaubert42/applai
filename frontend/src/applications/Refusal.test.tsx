@@ -62,7 +62,7 @@ describe("a refusal", () => {
 
   it("is one click in the panel of a sent application, which then offers the undo", async () => {
     const calls = await openBoard();
-    fireEvent.click(screen.getByRole("button", { name: fr["validation.open_sent"] }));
+    fireEvent.click(screen.getByRole("button", { name: "Agent de transit" }));
     const side = within(await screen.findByRole("complementary"));
 
     fireEvent.click(side.getByRole("button", { name: fr["applications.refuse"] }));
@@ -73,7 +73,7 @@ describe("a refusal", () => {
     expect(calls.some((c) => c.method === "POST" && c.path === "/api/applications/4/refusal")).toBe(true);
   });
 
-  it("read in a mail, shows on the refused row with its date and quote", async () => {
+  it("read in a mail, shows in the refused one's panel with its date and quote", async () => {
     const quote = "nous ne donnerons pas suite à votre candidature";
     fakeApi({
       ...reviewRoutes(),
@@ -88,8 +88,9 @@ describe("a refusal", () => {
 
     const day = new Date("2026-12-10T08:00:00Z").toLocaleDateString("fr", { day: "numeric", month: "short" });
     const said = fr["applications.refusal.received"].replace("{day}", day).replace("{quote}", quote);
-    expect(group("refused", 1).getByText(said)).toBeTruthy();
-    expect(group("refused", 1).queryByRole("button", { name: fr["applications.refusal.confirm"] })).toBeNull();
+    fireEvent.click(group("refused", 1).getByRole("button", { name: "Agent de transit" }));
+    expect(within(await screen.findByRole("complementary")).getByText(said)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: fr["applications.refusal.confirm"] })).toBeNull();
   });
 
   it("probable, shows on the sent row, and « Confirmer » refuses it", async () => {

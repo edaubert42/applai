@@ -172,10 +172,8 @@ describe("the Applications dashboard", () => {
     expect(shown("Agent de transit")).toEqual([words["applications.fast_apply.mark"]]);
     expect(shown("Chef de quai")).toEqual([words["applications.method.applai"]]);
     fireEvent.click(screen.getByRole("button", { name: `${words["applications.toggle.sent"]} 3` }));
-    expect(shown("Gestionnaire de flotte")).toEqual([words["applications.method.outside"]]);
-    expect(row("Gestionnaire de flotte").getByText("Candidature envoyée")).toBeTruthy();
-    expect(shown("Cariste")).toEqual([words["applications.method.outside"]]);
-    expect(shown("Préparateur de commandes")).toEqual([words["applications.method.by_hand"]]);
+    // a sent one is a line: no pill
+    for (const title of ["Gestionnaire de flotte", "Cariste", "Préparateur de commandes"]) expect(shown(title)).toEqual([]);
   });
 
   it.each([
@@ -601,7 +599,7 @@ describe("board auto-refresh and menu placement", () => {
     board = applicationsRoutes({ sent: [aRow({ id: 1, offer_id: 1, state: "sent" })] })["GET /api/applications"];
     await act(() => vi.advanceTimersByTimeAsync(5_000));
     fireEvent.click(screen.getByRole("button", { name: `${fr["applications.toggle.sent"]} 1` }));
-    expect(screen.getByText(fr["applications.state.sent"])).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Chef de quai" })).toBeTruthy();
 
     const fetchesWhenTerminal = calls.filter((call) => call.path === "/api/applications").length;
     await act(() => vi.advanceTimersByTimeAsync(15_000));

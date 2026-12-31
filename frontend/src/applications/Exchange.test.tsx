@@ -13,6 +13,7 @@ afterEach(() => {
 const AT = "2026-12-16T09:30:00Z";
 const day = new Date(AT).toLocaleDateString("fr", { day: "numeric", month: "short" });
 const said = `Échange avec la société depuis le ${day}`;
+const since = `Depuis le ${day}`; // the line's words; the panel says said
 type Key = "interviews" | "exchanges" | "sent" | "refused";
 const groupName = (key: Exclude<Key, "sent">, n: number) => fr[`applications.group.${key}`].replace("{n}", String(n));
 const TOGGLE = { sent: "sent", interviews: "in_process", exchanges: "in_process", refused: "ended" } as const;
@@ -74,8 +75,8 @@ describe("an exchange with the company", () => {
     fireEvent.click((await found("sent")).getByRole("button", { name: NOTE }));
 
     const exchanges = await found("exchanges");
-    expect(exchanges.getByText(said)).toBeTruthy();
-    expect(exchanges.getByText(NOTE)).toBeTruthy(); // the pill
+    expect(exchanges.getByText(since)).toBeTruthy();
+    expect(exchanges.getByText(NOTE)).toBeTruthy(); // in the contract type's place
     expect(exchanges.queryByText(fr["applications.state.sent"])).toBeNull();
     expect([has(exchanges, NOTE), has(exchanges, fr["applications.interview"]), has(exchanges, fr["applications.refuse"])]).toEqual([false, true, true]);
     expect(screen.getByRole("button", { name: `${fr["applications.toggle.sent"]} 0` })).toBeTruthy();
@@ -85,7 +86,7 @@ describe("an exchange with the company", () => {
 
     const sent = await found("sent");
     expect(has(sent, NOTE)).toBe(true);
-    expect(sent.queryByText(said)).toBeNull();
+    expect(sent.queryByText(since)).toBeNull();
     expect(strip()).toEqual(["1", "0 réponse"]);
     expect(methods()).toEqual(["POST", "DELETE"]);
   });
@@ -101,7 +102,7 @@ describe("an exchange with the company", () => {
 
   it("is one click in the panel of a sent application, which then offers the undo", async () => {
     const methods = await openBoard(server());
-    fireEvent.click(screen.getByRole("button", { name: fr["validation.open_sent"] }));
+    fireEvent.click(screen.getByRole("button", { name: "Agent de transit" }));
     const side = within(await screen.findByRole("complementary"));
 
     fireEvent.click(side.getByRole("button", { name: NOTE }));
@@ -116,7 +117,7 @@ describe("an exchange with the company", () => {
     ["refuse", "refused"],
   ] as const)("keeps its line after « %s », without its button in the row and the panel", async (next, key) => {
     await openBoard(server(aRow({ id: 4, offer_id: 4, title: "Agent de transit", state: "sent", exchange_at: AT })));
-    fireEvent.click((await found("exchanges")).getByRole("button", { name: fr["validation.open_sent"] }));
+    fireEvent.click((await found("exchanges")).getByRole("button", { name: "Agent de transit" }));
     const side = within(await screen.findByRole("complementary"));
 
     fireEvent.click((await found("exchanges")).getByRole("button", { name: fr[`applications.${next}`] }));
@@ -124,7 +125,7 @@ describe("an exchange with the company", () => {
     await side.findByRole("button", { name: fr[`applications.${next}_undo`] });
     expect([has(side, NOTE), has(side, UNDO)]).toEqual([false, false]); // before another toggle closes it
     const row = await found(key);
-    expect(row.getByText(said)).toBeTruthy();
+    expect(side.getByText(said)).toBeTruthy();
     expect([has(row, NOTE), has(row, UNDO)]).toEqual([false, false]);
     if (next !== "interview") return;
     fireEvent.click(row.getByRole("button", { name: fr["applications.interview_undo"] }));

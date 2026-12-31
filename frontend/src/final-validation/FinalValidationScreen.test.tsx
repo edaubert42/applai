@@ -237,7 +237,7 @@ describe("FinalValidationScreen", () => {
 
     fireEvent.click(screen.getByRole("button", { name: words["validation.mark_sent"] }));
     fireEvent.click(await screen.findByRole("button", { name: `${words["applications.toggle.sent"]} 1` }));
-    expect(within(screen.getByRole("listitem")).getByText(words["applications.state.sent"])).toBeTruthy();
+    expect(within(screen.getByRole("listitem")).getByRole("button", { name: "Chef de quai" })).toBeTruthy();
     expect(calls.filter((c) => c.method === "POST").map((c) => c.path)).toEqual([
       "/api/applications/1/validate-and-authorize", "/api/applications/1/sent",
     ]);
@@ -337,7 +337,7 @@ describe("FinalValidationScreen", () => {
 
     fireEvent.click(screen.getByRole("button", { name: words["decline.save"] }));
     fireEvent.click(await screen.findByRole("button", { name: `${words["applications.toggle.ended"]} 1` }));
-    expect(screen.getByText(words["applications.state.dropped"])).toBeTruthy();
+    expect(screen.getByRole("region", { name: words["applications.group.dropped"].replace("{n}", "1") })).toBeTruthy();
     expect(calls.filter((c) => c.method === "POST").map((c) => c.body)).toEqual([
       { reasons: ["offer_closed"] },
       { reasons: ["offer_closed"] },
