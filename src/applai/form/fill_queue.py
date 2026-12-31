@@ -228,17 +228,31 @@ def waits(session: Session, data_dir: Path, running: Mapping[int, str]) -> dict[
     """The cap each application waiting for its fill in Chrome stands behind, by id; none for
     one with room, one running, or when a setting is invalid (its fill_error says so)."""
     held = sum(1 for agent in running.values() if agent == FORM_FILLER)
-    queue = session.scalars(select(Application).where(Application.user_id == LOCAL_USER_ID))
+    candidate_states = (ApplicationState.ANSWERS_CHECKED, *FILL_AGAIN_STATES)
+    queue = session.scalars(
+        select(Application).where(
+            Application.user_id == LOCAL_USER_ID,
+            Application.state.in_(candidate_states),
+            Application.fill_plan.is_not(None),
+            Application.fill_error.is_(None),
+        )
+    ).all()
+    if not queue:
+        return {}
+    try:
+        at_once, to_validate = filling_agents_max(data_dir), final_validation_max(data_dir)
+    except SettingsError:
+        return {}
     stood: dict[int, FillWait] = {}
     filled = _to_validate(session, None)
     for application in queue:
         if not waiting(application) or running.get(application.id) == FORM_FILLER:
             continue
         own = application.state in TO_VALIDATE  # a fill again's own application counts once
-        try:
-            reached = _cap_reached(held, filled - own, data_dir)
-        except SettingsError:
-            continue
-        if reached is not None:
-            stood[application.id] = reached
+        if held + 1 > at_once:
+            stood[application.id] = FillWait(cap="filling_agents_max", count=held, max=at_once)
+        elif held + 1 + (filled - own) > to_validate:
+            stood[application.id] = FillWait(
+                cap="final_validation_max", count=held + (filled - own), max=to_validate
+            )
     return stood

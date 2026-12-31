@@ -222,10 +222,16 @@ def ratings(session: Session, user_id: int, companies: list[str]) -> dict[str, R
             CompanyRating.user_id == user_id, CompanyRating.rating.is_not(None)
         )
     ).all()
+    by_name: dict[str, Rating] = {}
+    for row in rows:
+        if row.rating is not None and row.url:
+            rating = Rating(rating=row.rating, url=row.url)
+            for name in row.names:
+                by_name.setdefault(name, rating)
     found: dict[str, Rating] = {}
-    for company in companies:
-        names = company_names(company)
-        row = next((r for r in rows if names & set(r.names)), None)
-        if row is not None and row.rating is not None and row.url:
-            found[company] = Rating(rating=row.rating, url=row.url)
+    for company in dict.fromkeys(companies):
+        for name in company_names(company):
+            if (rating := by_name.get(name)) is not None:
+                found[company] = rating
+                break
     return found

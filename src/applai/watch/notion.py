@@ -37,13 +37,14 @@ import os
 import threading
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
+from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Any, Literal, cast
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import Engine, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, defer
 
 from applai.database import hold_write_lock
 from applai.models import LOCAL_USER_ID, Application, Offer, OfferOrigin
@@ -154,10 +155,20 @@ def sync_notion(
     logos = Path(os.environ[DATA_DIR_VARIABLE] if data_dir is None else data_dir) / LOGOS_DIR
 
     hold_write_lock(session)  # an offer another run adds meanwhile is matched, not created twice
-    offers = list(session.scalars(select(Offer).where(Offer.user_id == LOCAL_USER_ID)))
+    offers = list(
+        session.scalars(
+            select(Offer).options(defer(Offer.description)).where(Offer.user_id == LOCAL_USER_ID)
+        )
+    )
+    by_url: dict[str, list[Offer]] = {}
+    by_title: dict[str, list[Offer]] = {}
+    for offer in offers:
+        by_url.setdefault(offer.url, []).append(offer)
+        if title_key := same_company_and_title(offer.company, offer.title):
+            by_title.setdefault(title_key, []).append(offer)
     created = updated = unchanged = 0
     for row in rows:
-        matches = _matches(row, offers)
+        matches = _matches(row, offers, by_url, by_title)
         if len(matches) > 1:
             errors.append((row.position, _AMBIGUOUS_MATCH))
             continue
@@ -190,31 +201,26 @@ def sync_notion(
     return SyncReport(created, updated, unchanged, report)
 
 
-def _matches(row: _Row, offers: list[Offer]) -> list[Offer]:
+def _matches(
+    row: _Row,
+    offers: list[Offer],
+    by_url: dict[str, list[Offer]],
+    by_title: dict[str, list[Offer]],
+) -> list[Offer]:
     """The offers a row stands for: its exact URL, else the same offer by URL, else the same
     company and title. Only offers already there: two rows never merge into one new offer."""
-    found: tuple[list[Offer], ...] = (
-        [o for o in offers if o.url == row.url],
-        [o for o in offers if same_offer(o.url, row.url)],
-        [o for o in offers if _same_title(o, row)],
-    )
-    return next((offers for offers in found if offers), list[Offer]())
-
-
-def _same_title(offer: Offer, row: _Row) -> bool:
+    if exact := by_url.get(row.url):
+        return exact
+    if by_same_url := [o for o in offers if same_offer(o.url, row.url)]:
+        return by_same_url
     key = same_company_and_title(row.company, row.title)
-    return key is not None and key == same_company_and_title(offer.company, offer.title)
+    return list(by_title.get(key, ())) if key is not None else []
 
 
-def load_config(data_dir: Path | str | None = None) -> NotionConfig:
-    """Read notion.yaml in data_dir, by default the directory APPLAI_DATA_DIR names."""
-    if data_dir is None:
-        data_dir = os.environ.get(DATA_DIR_VARIABLE) or _missing_data_dir()
-    path = Path(data_dir) / CONFIG_FILE
+@lru_cache(maxsize=8)
+def _parse_config(path: Path, raw: bytes) -> NotionConfig:
     try:
-        content = yaml.safe_load(path.read_bytes())
-    except OSError as error:
-        raise NotionError(f"{path}: cannot be read ({error.strerror})") from None
+        content = yaml.safe_load(raw)
     except yaml.YAMLError:
         raise NotionError(f"{path}: not valid YAML") from None
     try:
@@ -226,6 +232,18 @@ def load_config(data_dir: Path | str | None = None) -> NotionConfig:
         ]
     # Outside the except clause, so the ValidationError, which quotes values, is not chained.
     raise NotionError("\n  ".join([f"{path}: refused", *problems]))
+
+
+def load_config(data_dir: Path | str | None = None) -> NotionConfig:
+    """Read notion.yaml in data_dir, by default the directory APPLAI_DATA_DIR names."""
+    if data_dir is None:
+        data_dir = os.environ.get(DATA_DIR_VARIABLE) or _missing_data_dir()
+    path = Path(data_dir) / CONFIG_FILE
+    try:
+        raw = path.read_bytes()
+    except OSError as error:
+        raise NotionError(f"{path}: cannot be read ({error.strerror})") from None
+    return _parse_config(path, raw)
 
 
 def applied_statuses(data_dir: Path | str) -> tuple[str, ...]:

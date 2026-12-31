@@ -134,8 +134,8 @@ def add_offer(body: NewOffer, session: _Session, response: Response) -> OfferAdd
 @router.get("/review")
 def review(view: View, session: _Session, min_score: _MinScore, request: Request) -> list[Card]:
     """The cards of one view of the To review screen; a re-read ask nobody answered ends first."""
-    reread.expire(session, utc(request.app.state.clock()))
-    session.commit()
+    if reread.expire(session, utc(request.app.state.clock())):
+        session.commit()
     s = request.app.state
     statuses = notion.applied_statuses(s.data_dir)
     try:

@@ -6,6 +6,7 @@ are read where they are used, so a change applies without restarting applAI.
 
 import os
 import re
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, cast
 
@@ -101,17 +102,10 @@ def updates_folder(data_dir: Path | str | None = None) -> str | None:
     return value
 
 
-def _read(data_dir: Path | str | None) -> dict[str, Any]:
-    if data_dir is None:
-        data_dir = os.environ.get(DATA_DIR_VARIABLE)
-        if not data_dir:
-            raise SettingsError(f"{DATA_DIR_VARIABLE} is not set")
+@lru_cache(maxsize=8)
+def _parse_settings(raw: bytes) -> dict[str, Any]:
     try:
-        content = yaml.safe_load((Path(data_dir) / SETTINGS_FILE).read_bytes())
-    except FileNotFoundError:
-        return {}
-    except OSError as error:
-        raise SettingsError(f"{SETTINGS_FILE}: cannot be read ({error.strerror})") from None
+        content = yaml.safe_load(raw)
     except yaml.YAMLError:
         raise SettingsError(f"{SETTINGS_FILE}: not valid YAML") from None
     if content is None:
@@ -119,3 +113,17 @@ def _read(data_dir: Path | str | None) -> dict[str, Any]:
     if not isinstance(content, dict):
         raise SettingsError(f"{SETTINGS_FILE}: must be a mapping of settings")
     return cast(dict[str, Any], content)
+
+
+def _read(data_dir: Path | str | None) -> dict[str, Any]:
+    if data_dir is None:
+        data_dir = os.environ.get(DATA_DIR_VARIABLE)
+        if not data_dir:
+            raise SettingsError(f"{DATA_DIR_VARIABLE} is not set")
+    try:
+        raw = (Path(data_dir) / SETTINGS_FILE).read_bytes()
+    except FileNotFoundError:
+        return {}
+    except OSError as error:
+        raise SettingsError(f"{SETTINGS_FILE}: cannot be read ({error.strerror})") from None
+    return _parse_settings(raw)

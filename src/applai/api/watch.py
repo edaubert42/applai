@@ -69,7 +69,11 @@ def logo(name: str, request: Request) -> FileResponse:
     kind = _LOGO_TYPES.get(path.suffix.lower())
     if not is_logo or kind is None:
         raise HTTPException(status_code=404, detail="no such logo")
-    return FileResponse(path, media_type=kind)
+    return FileResponse(
+        path,
+        media_type=kind,
+        headers={"Cache-Control": "public, max-age=86400"},
+    )
 
 
 class ScanStarted(BaseModel):

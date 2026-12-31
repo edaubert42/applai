@@ -17,6 +17,7 @@ from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.datastructures import Headers
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -225,6 +226,7 @@ def create_app(
     app.state.draft = draft_in_background  # what api.browser's stages hand on (ADR 0018)
     app.state.review = review
     # The last added runs first: a request for another host is refused before its Origin is read.
+    app.add_middleware(GZipMiddleware, minimum_size=1000)
     app.add_middleware(SameOriginWrites, data_dir=data_dir, public_host=public_host)
     if demo:
         app.add_middleware(NoSendInDemo)

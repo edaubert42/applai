@@ -87,9 +87,12 @@ def merged_fields(
 def lists_without_choices(app: Application) -> int:
     """How many required lists the form's read holds no choice of (unlisted_choices) and the page
     of the last fill, when there is one, does not show with a value."""
+    unlisted = unlisted_choices(app.form_fields or [])
+    if not unlisted:
+        return 0
     shown = merged_fields(app.fields_to_fill, app.filled_fields, app.fill_plan)
     held = {read for index, read in app.read_at.items() if not _empty(shown[index])}
-    return len(unlisted_choices(app.form_fields or []) - held)
+    return len(unlisted - held)
 
 
 def _names(file: str | list[str] | None) -> list[str]:
