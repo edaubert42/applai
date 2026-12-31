@@ -18,7 +18,7 @@ from applai.models import DraftAnswer, Label, SendCorrection, WritingRule
 from applai.offers.triage import prompt_facts
 from applai.profile import Profile
 from applai.texts.cv import offer_language
-from applai.texts.draft.answer import COVER_LETTER, AnswerStatus, answer_text
+from applai.texts.draft.answer import COVER_LETTER, QUESTION, AnswerStatus, body_room
 from applai.texts.draft.base import INSTRUCTION_PROMPT, SHORT, question_of
 from applai.texts.draft.fields import is_message
 
@@ -170,17 +170,17 @@ def prompt_writing_rules(session: Session, user_id: int) -> list[dict[str, str]]
     return [{"passage": rule.passage, "text": rule.text} for rule in session.scalars(query)]
 
 
-def _question(index: int, field: dict[str, Any]) -> dict[str, Any]:
+def _question(index: int, field: dict[str, Any], room: int | None) -> dict[str, Any]:
     """A question as Drafting receives it, marked when its field is short or a message, or has
-    max_chars, with the candidate's instruction for this run, if any. An other textarea's is
-    unmarked: its input, the demo's recordings' key, stays."""
+    max_chars (room, body_room's), with the candidate's instruction for this run, if any. An
+    other textarea's is unmarked: its input, the demo's recordings' key, stays."""
     question: dict[str, Any] = {"field": index, "label": question_of(field)}
     if field["type"] in SHORT:
         question["type"] = "text"
     elif is_message(field):
         question["message"] = True
-    if field.get("max_chars"):
-        question["max_chars"] = field["max_chars"]
+    if room:
+        question["max_chars"] = room
     question |= {"instruction": field["instruction"]} if field.get("instruction") else {}
     return question
 
@@ -256,7 +256,10 @@ def drafting_spec(
     application's company facts (draft.company.prompt_company_facts), if any."""
     sent: dict[str, Any] = {
         "offer": {name: value for name, value in offer.items() if value},
-        "questions": [_question(i, fields[i]) for i in questions],
+        "questions": [
+            _question(i, fields[i], body_room(QUESTION, fields[i], offer, profile, language))
+            for i in questions
+        ],
         "targets": profile.targets.model_dump(mode="json", exclude_none=True),
         "base_answers": {name: a.model_dump() for name, a in profile.base_answers.items()},
         "facts": [{"id": fact.id, "text": fact.text} for fact in prompt_facts(profile)],
@@ -268,9 +271,8 @@ def drafting_spec(
         output["formal"] = {"type": "boolean"}
         lang = offer_language(offer.get("title") or "", offer.get("description"), ("fr", "en"),
                               language)  # as answer_text picks the letter's  # fmt: skip
-        if limit := fields[letter].get("max_chars"):
-            ends = answer_text(COVER_LETTER, fields[letter], [], offer, profile, lang, formal=True)
-            sent["cover_letter"]["max_chars"] = max(limit - len(ends), 1)
+        if room := body_room(COVER_LETTER, fields[letter], offer, profile, language):
+            sent["cover_letter"]["max_chars"] = room
         base_letters = profile.base_letters
         if base_letter := base_letters.fr if lang == "fr" else base_letters.en:
             sent["base_letter"] = base_letter

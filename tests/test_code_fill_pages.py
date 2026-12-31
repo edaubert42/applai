@@ -99,6 +99,35 @@ def test_a_workday_form_is_filled_page_after_page_up_to_the_page_that_shows_subm
     assert agent_names(backend) == ["drafting", "drafting_judge", "review"]  # no form_filler
 
 
+def _limited(fields: list[dict[str, Any]], limit: int | None) -> list[dict[str, Any]]:
+    typed = ("text", "textarea")
+    return [f | {"max_chars": limit} if limit and f["type"] in typed else f for f in fields]
+
+
+@pytest.mark.parametrize(("before", "now"), [(None, 80), (80, None), (80, 90)])
+def test_a_stored_page_read_again_with_another_limit_is_the_same_page_and_never_joins_twice(
+    tmp_path: Path, engine: Engine, before: int | None, now: int | None
+):
+    first, second = _limited(IDENTITY_PAGE, before), _limited(QUESTION_PAGE, before)
+    with code_fill_client(tmp_path, Chrome(*_drafted())) as client:
+        aid = start_workday(client)
+        post_workday_page(client, aid, first)
+        assert report_fills(client, aid, IDENTITY_HELD).status_code == 204
+        read_locks(client)
+        turn = workday_answer(post_workday_page(client, aid, _limited(IDENTITY_PAGE, now)))
+        joined = workday_answer(post_workday_page(client, aid, second))
+        fill = post_workday_page(client, aid, _limited(QUESTION_PAGE, now))
+        assert report_fills(client, aid, {0: "held"}).status_code == 204
+        read_locks(client)
+        back = workday_answer(post_workday_page(client, aid, _limited(IDENTITY_PAGE, now)))
+        last = workday_answer(post_workday_page(client, aid, _limited(QUESTION_PAGE, now)))
+
+    assert (turn, joined, back, last) == ("turn", "wait", "wait", "turn")
+    assert fill_actions(fill) == [(0, "Pourquoi Northwind ?", WHY_TEXT)]
+    assert get_application(engine, aid).form_fields == _stored(first, 1) + _stored(second, 2)
+    assert state_moves(engine, aid).count(JOINED) == 1
+
+
 class _BreaksWorkday(Chrome):
     """The models, workday.yaml broken while Drafting runs: the plan after it fails."""
 

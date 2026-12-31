@@ -6,12 +6,13 @@ message) for a note to the company; any other open question for about 150 words,
 (length_problem). The cover letter's body comes in 4 paragraphs of cited sentences (Vous, Moi,
 Parcours, Nous), or 3 with no Parcours to tell, 250 to 300 words, 10 % under at most and never
 over, or is refused the same way (letter_problem); a box whose max_chars is too short for that
-takes fewer words and paragraphs (letter_floor). A very formal company's letter gets the
+takes any shorter one (letter_floor). A very formal company's letter gets the
 formal closing, which the candidate may switch in Review (applai.texts.correct.set_formal)
 without drafting it again; a redraft keeps it. Code adds its greeting and sign-off, and a
 message's, which cite no fact, in the offer's language, or the one the candidate chose in the
-extension (copilot). Code (applai.texts.draft.checks) refuses a run that misses a limit: nothing
-here reads or writes the database.
+extension (copilot); Drafting is told the room they leave in the box (body_room). Code
+(applai.texts.draft.checks) refuses a run that misses a limit: nothing here reads or writes the
+database.
 """
 
 import re
@@ -114,10 +115,11 @@ def letter_problem(
 
 def letter_floor(field: dict[str, Any], low: int) -> tuple[int, int]:
     """The fewest words and paragraphs of a letter's body in its field: low and those of
-    LETTER_PARAGRAPHS, or fewer when its max_chars has no room for low words."""
+    LETTER_PARAGRAPHS, or one of each when its max_chars has no room for low words: Drafting is
+    then told the most characters alone (body_room), and any length within them passes."""
     limit = field.get("max_chars")
-    if limit and (room := limit // _ROOM_PER_WORD) < low:
-        return room, 1
+    if limit and limit < low * _ROOM_PER_WORD:
+        return 1, 1
     return low, LETTER_PARAGRAPHS[0]
 
 
@@ -210,12 +212,38 @@ def answer_text(  # noqa: PLR0913 - each argument a part of the text, as its cal
 ) -> str:
     """An answer's text; a letter's or a message's body between its greeting and its sign-off,
     in the language chosen, else the offer's, signed with the candidate's name; a formal
-    letter's sign-off is the formal closing. Neither states a fact: neither cites one (ADR 0008)."""
+    letter's sign-off is the formal closing. Neither states a fact: neither cites one (ADR 0008).
+    A box they would take over half of gets the body alone."""
     if kind != COVER_LETTER and not is_message(field):
         return rendered(sentences)
+    longest = "".join(_ends(kind, offer, profile, chosen, formal=True))  # whether formal or not
+    if (limit := field.get("max_chars")) and 2 * len(longest) > limit:
+        return rendered(sentences)
+    before, after = _ends(kind, offer, profile, chosen, formal)
+    return f"{before}{rendered(sentences)}{after}"
+
+
+def body_room(
+    kind: str,
+    field: dict[str, Any],
+    offer: dict[str, str | None],
+    profile: Profile,
+    chosen: str | None = None,
+) -> int | None:
+    """The most characters of an answer's sentences in its field, or None when it has no
+    max_chars: what answer_text adds to them is off, a letter's formal closing counted."""
+    if not (limit := field.get("max_chars")):
+        return None
+    return limit - len(answer_text(kind, field, [], offer, profile, chosen, formal=True))
+
+
+def _ends(
+    kind: str, offer: dict[str, str | None], profile: Profile, chosen: str | None, formal: bool
+) -> tuple[str, str]:
+    """What answer_text puts before and after a letter's or a message's body."""
     language = offer_language(offer["title"] or "", offer["description"], ("fr", "en"), chosen)
     greeting, sign_off = (_LETTER_ENDS if kind == COVER_LETTER else _MESSAGE_ENDS)[language]
     if kind == COVER_LETTER:
         sign_off = letter_closing(language, formal)
     name = f"{profile.identity.first_name} {profile.identity.last_name}"
-    return f"{greeting}\n\n{rendered(sentences)}\n\n{sign_off}\n{name}"
+    return f"{greeting}\n\n", f"\n\n{sign_off}\n{name}"
