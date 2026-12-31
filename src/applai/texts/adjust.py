@@ -193,7 +193,7 @@ def redraft_passage(
     text, sentences = _placed(shown, old, replaced)
     _check_length(database, run_id, kind, fields[index], text)
     if kind == COVER_LETTER and before[1] is None:  # the letter drafted, not the candidate's
-        _check_structure(database, run_id, sentences, ADJUSTED_LETTER_WORDS)
+        _check_structure(database, run_id, fields[index], sentences, ADJUSTED_LETTER_WORDS)
     asked.ready(aid, text)
     judged = DraftAnswer(sentences=sentences, kind=kind, field_index=index)
     judge_answers(runner, database, *ids, [judged], profile, fields, sent["company"] or "")

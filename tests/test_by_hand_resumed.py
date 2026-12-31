@@ -8,6 +8,7 @@ form_reader, on a later page, never found, another application's then rescued, a
 fails, the answers reopened, the send, the tab closed, added again by its URL."""
 
 import io
+import json
 from collections import deque
 from collections.abc import Callable
 from pathlib import Path
@@ -55,7 +56,6 @@ from workday_pages import APPLY, JOB
 from applai.agents import AgentError, AgentResult, AgentRunner, FailureKind, FakeBackend, Usage
 from applai.control.supervisor import tick
 from applai.models import NO_FIELD, Application, DraftAnswer, Label, Offer, Supervision
-from applai.orchestrator import Actor, move
 
 AT = NOON.replace(tzinfo=None)
 HERE = {"Origin": "http://127.0.0.1"}  # applAI's own page
@@ -330,34 +330,22 @@ def test_answers_reopened_neither_show_nor_flag_a_letter_in_no_field(
         assert session.scalars(select(Supervision)).all() == []
 
 
-def _capture(engine: Engine, aid: int, *fields: dict[str, Any]) -> None:
-    """The form read, with a limit no reader gives yet: what Drafting is started on."""
-    with Session(engine) as session, session.begin():
-        app = session.get_one(Application, aid)
-        app.form_fields, app.code_fill_reports = list(fields), {}
-        move(session, app, "form_captured", Actor.FORM_CAPTURE)
+def _short_letter(words: int, *texts: str) -> AgentResult:
+    letter = padded([[{"text": text, "facts": ["F1"]}] for text in texts], words)
+    return AgentResult(output={"answers": {}, "formal": False, "cover_letter": letter}, usage=USAGE)
 
 
 @pytest.mark.parametrize("room", [0, -1])  # as long as the letter, or one character short
 def test_a_box_shorter_than_the_letter_gets_one_drafted_and_the_letter_is_never_cut(
     tmp_path: Path, engine: Engine, room: int
 ):
-    short = AgentResult(
-        output={
-            "answers": {},
-            "formal": False,
-            "cover_letter": padded([[{"text": text, "facts": ["F1"]}] for text in LETTER], 230),
-        },
-        usage=USAGE,
-    )
-    backend = Chrome(*WRITTEN, short, judge_result(True, True, True))
+    backend = Chrome(*WRITTEN, _short_letter(230, *LETTER), judge_result(True, True, True))
     with _client(tmp_path, backend) as client:
         aid = _by_hand(client)
         _written(client, aid, None)
         text = _texts(engine, aid)[0].text
         _resume(client, aid)
-        _capture(engine, aid, *FORM[:5], {**LETTER_BOX, "max_chars": len(text) + room})
-        assert client.post(f"/api/applications/{aid}/draft", headers=HERE).status_code == 202
+        post_form(client, aid, [*FORM[:5], {**LETTER_BOX, "max_chars": len(text) + room}])
 
     planned = _planned(engine, aid)[5]
     if room == 0:
@@ -367,6 +355,33 @@ def test_a_box_shorter_than_the_letter_gets_one_drafted_and_the_letter_is_never_
     kept, drafted = _texts(engine, aid)
     assert (kept.field_index, kept.text, kept.status) == (NO_FIELD, text, "pending")
     assert (drafted.field_index, drafted.text) == (5, planned)
+
+
+def test_a_box_far_too_short_gets_a_letter_within_it_and_one_over_it_is_refused_then_retried(
+    tmp_path: Path, engine: Engine
+):
+    limit = 500
+    backend = Chrome(*WRITTEN, _short_letter(90, F1), _short_letter(55, F1), judge_result(True))
+    with _client(tmp_path, backend) as client:
+        aid = _by_hand(client)
+        _written(client, aid, None)
+        text = _texts(engine, aid)[0].text
+        _resume(client, aid)
+        post_form(client, aid, [*FORM[:5], {**LETTER_BOX, "max_chars": limit}])
+        failed, cause = get_application(engine, aid), _row(client, aid)["cause"]
+        kept = [(t.field_index, t.text) for t in _texts(engine, aid)]
+        assert client.post(f"/api/applications/{aid}/draft", headers=HERE).status_code == 202
+
+    assert (failed.state, failed.fill_plan, cause["code"]) == ("form_captured", None, "step_failed")
+    assert f"more than {limit}" in (failed.draft_error or "")
+    assert kept == [(NO_FIELD, text)]
+    letter = _planned(engine, aid)[5]
+    assert F1 in letter and len(letter) <= limit
+    assert [t.text for t in _texts(engine, aid)] == [text, letter]
+    spec = [spec for spec in backend.specs if spec.name == "drafting"][-1]
+    asked = json.loads(spec.input)["cover_letter"]["max_chars"]  # its greeting and sign-off off
+    assert limit - 150 < asked < limit - len("Madame, Monsieur,")
+    assert "max_chars, when cover_letter has it" in spec.system_prompt
 
 
 def _question(label: str, kind: str = "textarea") -> dict[str, Any]:

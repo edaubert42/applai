@@ -174,6 +174,8 @@ For each field, in the page's order:
 - options: the choices of a select, radio or checkbox, as written; else [];
 - multiple, for a file field only: true when it takes several files (its file input has the
   multiple attribute, or the page says files can be added), else false;
+- max_chars, for a text or textarea field only: the most characters it takes, when the page
+  says it or its input has a maxlength attribute; else leave it out;
 - page: the number of the page it is on, the first being 1.
 Skip buttons, the site's navigation, search, sign-in and cookie banner. Invent no field.
 

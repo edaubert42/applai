@@ -96,6 +96,8 @@ class FormField(BaseModel):
     section: str | None = Field(None, min_length=1, max_length=MAX_LABEL)
     # A file field whose input takes several files (multiple); none: one, as a form read before.
     multiple: bool | None = None
+    # The most characters a text box takes (maxlength); none: no limit, or a form read before.
+    max_chars: int | None = Field(None, ge=1)
 
 
 # What a captcha's response control is named; the extension never reads them (extension/forms.js)
@@ -126,6 +128,7 @@ FIELDS_SCHEMA: dict[str, Any] = {
                         "maxItems": MAX_OPTIONS,
                     },
                     "multiple": {"type": "boolean"},  # optional: a file field's
+                    "max_chars": {"type": "integer", "minimum": 1},  # optional: a text box's
                 },
                 "required": ["label", "type", "required", "options"],
                 "additionalProperties": False,

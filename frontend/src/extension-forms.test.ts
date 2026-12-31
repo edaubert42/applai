@@ -127,6 +127,16 @@ test("a file input taking several files is read as multiple, and with values giv
     [null, "CV_Camille_Martin.pdf, Lettre_de_motivation_Camille_Martin.pdf"]);
 });
 
+test("a text box's maxlength is read as its max_chars, and no other field has one", async () => {
+  document.body.innerHTML = `<form><label>Lettre de motivation <textarea maxlength="900"></textarea></label>
+    <label>Poste <input name="job" maxlength="80"></label><label>Pourquoi ? <textarea></textarea></label>
+    <label>E-mail <input type="email" maxlength="60"></label><label>Vide <textarea maxlength="0"></textarea></label></form>`;
+
+  expect((await readForm(document)).map(({ label, max_chars }) => [label, max_chars])).toEqual([
+    ["Lettre de motivation", 900], ["Poste", 80], ["Pourquoi ?", undefined], ["E-mail", undefined], ["Vide", undefined],
+  ]);
+});
+
 // The frame the extension draws on a tab it uses (extension/background/overlay.js).
 test("a page with the overlay gives the same fields as without it", async () => {
   document.body.innerHTML = FORM;

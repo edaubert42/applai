@@ -5,7 +5,8 @@ message) for a note to the company; any other open question for about 150 words,
 200, or over a lower limit in words its label states, as one over its field's max_chars is
 (length_problem). The cover letter's body comes in 4 paragraphs of cited sentences (Vous, Moi,
 Parcours, Nous), or 3 with no Parcours to tell, 250 to 300 words, 10 % under at most and never
-over, or is refused the same way (letter_problem). A very formal company's letter gets the
+over, or is refused the same way (letter_problem); a box whose max_chars is too short for that
+takes fewer words and paragraphs (letter_floor). A very formal company's letter gets the
 formal closing, which the candidate may switch in Review (applai.texts.correct.set_formal)
 without drafting it again; a redraft keeps it. Code adds its greeting and sign-off, and a
 message's, which cite no fact, in the offer's language, or the one the candidate chose in the
@@ -32,6 +33,8 @@ SHORT_LETTER_WORDS = (150, 200)  # likewise, in a short cover letter's body
 ADJUSTED_LETTER_WORDS = (SHORT_LETTER_WORDS[0], LETTER_WORDS[1])
 # A letter this much shorter or longer than its range still passes, never one over LETTER_WORDS.
 WORDS_MARGIN = 0.1
+# The characters a letter's box needs per word of its body, its greeting and sign-off counted in.
+_ROOM_PER_WORD = 10
 # The greeting and the sign-off code adds to a letter, in the offer's language.
 _LETTER_ENDS = {"fr": ("Madame, Monsieur,", "Cordialement,"),
                 "en": ("Dear Hiring Team,", "Kind regards,")}  # fmt: skip
@@ -94,17 +97,28 @@ _CITED_IDS = re.compile(
 
 
 def letter_problem(
-    letter: list[dict[str, Any]], words: tuple[int, int] = LETTER_WORDS
+    letter: list[dict[str, Any]],
+    words: tuple[int, int] = LETTER_WORDS,
+    fewest: int = LETTER_PARAGRAPHS[0],
 ) -> str | None:
-    """Why a letter's body (paragraphed) misses its structure, or None: LETTER_PARAGRAPHS
-    paragraphs, of words words in all, from and to."""
-    fewest, most = LETTER_PARAGRAPHS
+    """Why a letter's body (paragraphed) misses its structure, or None: from fewest
+    paragraphs to the most of LETTER_PARAGRAPHS, of words words in all, from and to."""
+    most = LETTER_PARAGRAPHS[1]
     if not fewest <= (paragraphs := len({s.get("paragraph", 0) for s in letter})) <= most:
         return f"the cover letter has {paragraphs} paragraphs, not {fewest} to {most}"
     low, high = words
     if not low <= (count := len(rendered(letter).split())) <= high:
         return f"the cover letter has {count} words, not {low} to {high}"
     return None
+
+
+def letter_floor(field: dict[str, Any], low: int) -> tuple[int, int]:
+    """The fewest words and paragraphs of a letter's body in its field: low and those of
+    LETTER_PARAGRAPHS, or fewer when its max_chars has no room for low words."""
+    limit = field.get("max_chars")
+    if limit and (room := limit // _ROOM_PER_WORD) < low:
+        return room, 1
+    return low, LETTER_PARAGRAPHS[0]
 
 
 def words_limit(kind: str, field: dict[str, Any]) -> int | None:
