@@ -9,6 +9,7 @@ import { reportTabs } from "./background/tabs.js";
 import { COPILOT_FIELDS, COPILOT_SAVED, copilotFields, copilotSaved, saveEdits } from "./background/copilot_edits.js";
 import { CANCELLED, clearLocksOnStartup, LOCK, lockAnswer, lockLost, sayCancelled, syncLocks, tabLeft } from "./background/send_lock.js";
 import { COPILOT_SEND, copilotSend, flushCopilotSends, sendForms } from "./background/sends.js";
+import { checkSessions } from "./background/sessions.js";
 import { LANGUAGE } from "./texts.js";
 
 export const READ = "read-pages";
@@ -52,6 +53,7 @@ if (globalThis.chrome?.alarms) {
     if (alarm.name !== READ) return;
     round(ALL);
     searchAts();
+    checkSessions(); // beside the round too: applAI never lists a site whose check still runs
   });
   // The wake, the reload, the panel and the language of applAI's page (wake.js): only a message with that
   // type and nothing else, from a page at applAI's own origin. The wake asks for the send lock's tabs, which

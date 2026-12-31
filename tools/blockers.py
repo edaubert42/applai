@@ -1,7 +1,8 @@
 """Make an issue labeled `ready-for-agent` wait for the issues it is blocked by.
 
 The owner can label a whole backlog at once: the coder starts each issue only when every
-issue its `## Blocked by` section names is closed, and only if the owner added the label.
+issue its `## Blocked by` section names is closed, and only if the owner added the label, or the
+job that opens a `red-main` issue did (tools/red_main.py, ADR 0029).
 
 Usage:
   python3 tools/blockers.py check ISSUE       prints `ready`, or why the coder must not start
@@ -24,6 +25,8 @@ from typing import Any
 Run = Callable[..., subprocess.CompletedProcess[str]]
 
 READY = "ready-for-agent"
+RED_MAIN = "red-main"
+BOT = "github-actions[bot]"  # the jobs without a model; an agent acts as claude[bot]
 _SECTION = re.compile(r"^## Blocked by\s*$(.*?)(?=^## |\Z)", re.MULTILINE | re.DOTALL)
 
 
@@ -43,8 +46,9 @@ def _issue(run: Run, number: int) -> dict[str, Any]:
     return _gh(run, "api", f"repos/{{owner}}/{{repo}}/issues/{number}")
 
 
-def _labeled_by_owner(run: Run, number: int, owner: str) -> bool:
-    """True when the label is on the issue and the owner put it there last."""
+def _labeled_for_owner(run: Run, number: int, issue: dict[str, Any], owner: str) -> bool:
+    """True when the label is on the issue and was put there last by the owner, or by the job that
+    opened it as a `red-main` issue."""
     path = f"repos/{{owner}}/{{repo}}/issues/{number}/events?per_page=100"
     by: str | None = None
     # One event per line: `--slurp` is missing from older gh versions.
@@ -60,6 +64,9 @@ def _labeled_by_owner(run: Run, number: int, owner: str) -> bool:
             by = str(actor.get("login") or "")
         elif event["event"] == "unlabeled":
             by = None
+    if by == BOT:
+        author: dict[str, Any] = issue.get("user") or {}
+        return author.get("login") == BOT and any(x["name"] == RED_MAIN for x in issue["labels"])
     return by is not None and by.casefold() == owner.casefold()
 
 
@@ -90,7 +97,7 @@ def check(run: Run, number: int, owner: str, *, for_answerer: bool = False) -> s
     issue = _issue(run, number)
     if issue["state"] != "open":
         return "closed"
-    if not _labeled_by_owner(run, number, owner):
+    if not _labeled_for_owner(run, number, issue, owner):
         return f"not labeled {READY} by the owner"
     # The coder's branch exists once it started: two blockers closed at once start it once.
     path = f"repos/{{owner}}/{{repo}}/git/matching-refs/heads/agent/issue-{number}-"

@@ -4,6 +4,8 @@
 # the coder again once (tools/questions.py); the owner's reply to the questions or the answers
 # starts it too.
 name: Agent coder
+# tools/red_main.py finds by it a coder that started.
+run-name: "Coder on issue ${{ github.event.issue.number || inputs.issue }}: ${{ github.event.issue.title }}"
 
 on:
   issues:
@@ -13,7 +15,7 @@ on:
   workflow_dispatch:
     inputs:
       issue:
-        description: Issue to build; it must carry `ready-for-agent`, added by the owner
+        description: Issue to build; it must carry `ready-for-agent`, added by the owner (or red-main.yml)
         required: true
         type: number
       answer:
@@ -111,11 +113,13 @@ jobs:
           # Restarts (answerer, agent-unblock.yml) dispatch the coder with GITHUB_TOKEN, so the actor is
           # github-actions[bot]. Only this repository's workflows can do that, and only on main (job condition).
           allowed_bots: github-actions[bot]
+          additional_permissions: |
+            actions: read
           # Model per task: `hard` issues get Opus, others Sonnet; both at effort high.
           claude_args: |
             --model ${{ steps.ready.outputs.hard == 'true' && 'claude-opus-5-6' || 'claude-sonnet-5-6' }}
             --effort high
-            --allowedTools "Read,Edit,Write,Glob,Grep,Bash(uv:*),Bash(python3:*),Bash(git:*),Bash(gh issue view:*),Bash(gh issue comment:*),Bash(gh pr create:*),Bash(gh pr view:*),Bash(npm:*),Bash(npx vitest:*),Bash(cd:*),Bash(grep:*),Bash(sed:*),Bash(head:*),Bash(tail:*),Bash(cat:*),Bash(ls:*),Bash(echo:*),Bash(rm:*),Bash(mkdir:*),Bash(printf:*),Bash(printenv:*)"
+            --allowedTools "Read,Edit,Write,Glob,Grep,Bash(uv:*),Bash(python3:*),Bash(git:*),Bash(gh issue view:*),Bash(gh issue comment:*),Bash(gh pr create:*),Bash(gh pr view:*),Bash(gh run view:*),Bash(npm:*),Bash(npx vitest:*),Bash(cd:*),Bash(grep:*),Bash(sed:*),Bash(head:*),Bash(tail:*),Bash(cat:*),Bash(ls:*),Bash(echo:*),Bash(rm:*),Bash(mkdir:*),Bash(printf:*),Bash(printenv:*)"
           prompt: |
             You are the coder agent of ${{ github.repository }}. Build issue #${{ steps.ready.outputs.issue }}.
 

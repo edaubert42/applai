@@ -24,6 +24,7 @@ def test_the_extensions_loop_passes_its_tests():
         "background/scan_reads.test.js",
         "background/send_lock.test.js",
         "background/sends.test.js",
+        "background/sessions.test.js",
         "background/tabs.test.js",
     ]
     run = subprocess.run([node, "--test", *tests], cwd=extension,
