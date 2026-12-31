@@ -3,7 +3,7 @@
 import json
 import os
 from collections import defaultdict
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal, cast
@@ -140,7 +140,12 @@ def services_status(
 
 
 def _site_health(
-    offers: list[Offer], reads: dict[int, datetime], *, ext: bool, conn: bool = True
+    offers: list[Offer],
+    reads: dict[int, datetime],
+    *,
+    ext: bool,
+    conn: bool = True,
+    out: Collection[str] = (),  # signed-out sites: reads count, failures are their rows'
 ) -> tuple[State, datetime | None, datetime | None, str | None]:
     def fail_of(o: Offer) -> datetime | None:
         dates = (o.page_failed_at if ext else None, o.detail_failed_at)
@@ -152,7 +157,7 @@ def _site_health(
     # A removed page is the site's doing, the reading limit applAI's own: neither is a failure.
     offers = [o for o in offers if not offer_removed(o.detail_error) and o.detail_error != LIMIT]
     # A warning on the account is the LinkedIn row's alone: _sites shows its stop there.
-    offers = [o for o in offers if o.detail_error not in WARNINGS.values()]
+    offers = [o for o in offers if o.detail_error not in WARNINGS.values() and o.source not in out]
     fail_at = max((w for o in offers if (w := fail_of(o))), default=None)
     active = [(w or datetime.min, o.detail_error) for o in offers if o.detail_error]
     msg = max(active, key=lambda x: x[0])[1] if active else None
@@ -184,10 +189,11 @@ def _sites(
     conn = ext_id is not None and connected(asked, local_now)
     out = [site for site, known in sessions.items() if not known.signed_in]
     est, eread, efail, emsg = _site_health(
-        [o for o in offers if read_by_extension(o.url) and o.source not in out],
+        [o for o in offers if read_by_extension(o.url)],
         reads,
         ext=True,
         conn=conn and not ext_err,
+        out=out,
     )
     outdated = conn and extension_outdated(ext_version)
     if outdated and est == "green":

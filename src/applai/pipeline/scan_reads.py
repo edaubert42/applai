@@ -95,10 +95,12 @@ def matches_answered(state: State, errors: list[str]) -> None:
 
 
 def end_signed_out(state: State) -> None:
-    """The candidate is signed in to Welcome to the Jungle: the last scan no longer says not."""
+    """The candidate is signed in to Welcome to the Jungle: the last scan no longer says not, and
+    the matches it left unread are due again."""
     with SCAN_ERRORS_LOCK, Session(state.engine) as session, session.begin():
         if (scan := last_scan(session)) and wttj.SIGNED_OUT in scan.errors:
             scan.errors = [error for error in scan.errors if error != wttj.SIGNED_OUT]
+            state.wttj_answered = None
 
 
 def receive_matches(

@@ -5,15 +5,18 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+import httpx2
 import pytest
 from extension_pages import EXTENSION, NOON
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
+from applai.agents import AgentRunner, FakeBackend
 from applai.app import create_app
 from applai.models import Offer, Scan
 from applai.models.watch import LinkedInStop
+from applai.watch.scan import Watch
 
 SESSIONS = "/api/browser/sessions"
 # Each site's page that needs a session, and where it lands signed out.
@@ -225,6 +228,34 @@ def test_a_sign_out_is_shown_before_an_offer_not_read_on_the_site_and_the_extens
     assert _sites(client)["alert_jobteaser"] == {**red["alert_jobteaser"], "connected": True}
 
 
+def test_a_sign_out_keeps_the_sites_good_reads_in_the_extensions_row(client: TestClient):
+    at = NOON.astimezone(UTC).replace(tzinfo=None)
+    offer: dict[str, Any] = {"user_id": 1, "title": "Data", "company": "Givre"}
+    _add(
+        client,
+        Offer(
+            **offer,
+            url="https://www.hellowork.com/fr-fr/emplois/4242.html",
+            source="alert_hellowork",
+            detail_error="HTTP 500",
+            page_failed_at=at - timedelta(days=9),
+        ),
+        Offer(
+            **offer,
+            url="https://ecole.jobteaser.com/fr/job-offers/9",
+            source="alert_jobteaser",
+            closed_checked_at=at,
+        ),
+    )
+    client.get("/api/browser/pages", headers=EXTENSION)  # connected
+    before = _sites(client)["extension"]
+    assert before["state"] != "red"
+
+    _checked(client, "alert_jobteaser", JOBTEASER_SIGN_IN)
+
+    assert _sites(client)["extension"] == before
+
+
 def test_linkedin_is_signed_out_by_a_page_read_there_and_cleared_by_the_next(
     client: TestClient, now: list[datetime], monkeypatch: pytest.MonkeyPatch
 ):
@@ -296,6 +327,29 @@ def test_signed_in_again_ends_the_sign_out_the_last_scan_recorded_and_nothing_el
     assert errors() == ["wttj_signed_out", "linkedin_not_set"]
     _checked(client, "alert_wttj", page, 3)
     assert errors() == ["linkedin_not_set"]
+
+
+def test_signed_in_again_reads_the_matches_the_sign_out_left_unread(candidate_dir: Path):
+    """Else no error is left, and a scan by hand is refused while they stay unread."""
+    http = httpx2.Client(transport=httpx2.MockTransport(lambda _: httpx2.Response(404)))
+    watch = Watch(http=http, runner=AgentRunner(FakeBackend([])), ms_client_id=None)
+    app = create_app(
+        candidate_dir, frontend_dir=candidate_dir / "none", watch=watch, clock=lambda: NOON
+    )
+    page, sign_in = TABLE["alert_wttj"]
+    matches = "/api/browser/wttj-matches"
+
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        _add(client, _scan())
+        url = client.get(matches, headers=EXTENSION).json()["url"]
+        sent = {"page": 1, "url": url, "html": "<p>Parlez-nous de vous</p>"}
+        assert client.post(matches, json=sent, headers=EXTENSION).status_code == 200
+        _checked(client, "alert_wttj", sign_in)
+        assert client.get(matches, headers=EXTENSION).json() == {"url": None}
+
+        _checked(client, "alert_wttj", page, 2)
+
+        assert client.get(matches, headers=EXTENSION).json() == {"url": url}
 
 
 def test_the_demo_checks_nothing(candidate_dir: Path):
