@@ -31,12 +31,14 @@ from applai.api import (
     form,
     notifications,
     offers,
+    sessions,
     texts,
     training,
 )
 from applai.api import demo as demo_api
 from applai.api import watch as watch_api
 from applai.apply import code_fill, copilot_tab, copilot_take_over
+from applai.chrome.site_sessions import SiteSessions
 from applai.control import supervisor
 from applai.database import open_database
 from applai.demo import demo_fill
@@ -64,7 +66,7 @@ _READ_METHODS = {"GET", "HEAD", "OPTIONS"}
 
 # The applAI extension's routes (applai.api.browser), whatever the method.
 _EXTENSION_PATHS = re.compile(
-    r"/api/browser/(pages|apply-links|clicks|forms|fills|sends|tabs|signed-in|locks|copilot|code-fills|wttj-matches|glassdoor|ats-search|notifications)(/.*)?"
+    r"/api/browser/(pages|apply-links|clicks|forms|fills|sends|tabs|signed-in|locks|copilot|code-fills|wttj-matches|glassdoor|ats-search|notifications|sessions)(/.*)?"
 )
 
 # What the side panel writes outside them (extension/panel/*.js), and applAI's own page too: never
@@ -185,6 +187,7 @@ def create_app(
         app.state.copilot_group_tabs = {}  # application_id -> its agent's group (GroupTab)
         app.state.reader_tabs = {}  # application_id -> its form_reader's tab, reading it again
         app.state.wttj_answered = None  # the scan the extension last answered WTTJ's matches in
+        app.state.site_sessions = SiteSessions()  # the offer sites Chrome is signed in to
         if watch is not None and not demo:
             app.state.scanner = Scanner(
                 engine, partial(run_scan, engine, data_dir, watch, LOCAL_USER_ID, clock), clock
@@ -234,6 +237,7 @@ def create_app(
     app.include_router(apply.router)
     app.include_router(browser.router)
     app.include_router(notifications.router)
+    app.include_router(sessions.router)
     app.include_router(code_fill.router)
     app.include_router(copilot_tab.router)
     app.include_router(copilot_take_over.router)

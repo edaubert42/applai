@@ -30,7 +30,9 @@ export async function readPages(fetch = globalThis.fetch, browser = globalThis.c
       } else if (drawnByScript(url)) {
         body = { html: await inTab(url, browser, wait, (tab) => htmlOf(tab, browser, wait)) };
       } else {
+        const started = Date.now();
         const page = await fetch(url, { credentials: "include" });
+        await tellLinkedIn(page, url, started, fetch, browser);
         // A session that expired answers 200 with a sign-in page: that is a failure, not the offer.
         if (page.ok && !leftTheOffer(page, url)) body = { html: await page.text() };
         else [path, body] = ["/failure", { status: page.status }];
@@ -62,7 +64,9 @@ export async function readApplyPages(fetch = globalThis.fetch, browser = globalT
       if (onGoogle(url)) {
         body = { html: await inTab(url, browser, wait, (tab) => htmlOf(tab, browser, wait)) };
       } else {
+        const started = Date.now();
         const page = await fetch(url, { credentials: "include" });
+        await tellLinkedIn(page, url, started, fetch, browser);
         if (page.ok && !leftTheOffer(page, url)) body = { html: await page.text() };
         else [path, body] = ["/failure", page.ok ? {} : { status: page.status }];
       }
@@ -71,6 +75,21 @@ export async function readApplyPages(fetch = globalThis.fetch, browser = globalT
     }
     await send(fetch, browser, `/api/browser/apply-links/${application_id}${path}`, body);
   }
+}
+
+// LinkedIn gets no check of its own (sessions.js): a page read there says Chrome is signed in, one that landed on
+// its sign-in page that it is not. Any other end, its public site for a visitor included, says nothing.
+const LINKEDIN_SIGN_IN = /^https:\/\/www\.linkedin\.com\/(login(\/[a-z]{2})?|uas\/login|authwall)\/?([?#]|$)/;
+async function tellLinkedIn(page, url, started, fetch, browser) {
+  const left = leftTheOffer(page, url);
+  if (!page.ok || !onHosts(url, ["https://*.linkedin.com/*"]) || (left && !LINKEDIN_SIGN_IN.test(page.url))) return;
+  await send(fetch, browser, "/api/browser/sessions", { site: "alert_linkedin", started, url: addressOf(left ? page.url : url) });
+}
+
+// A page's address without its query.
+export function addressOf(url) {
+  const { origin, pathname } = new URL(url);
+  return origin + pathname.replace(/\/$/, "");
 }
 
 // Only a page it fetches, never a tab: these offer pages are not forms.

@@ -3,7 +3,7 @@
 import json
 import os
 from collections import defaultdict
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal, cast
@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from applai.agents import FailureKind
 from applai.backup import BackupError, last_backup_at
 from applai.chrome.extension import EXTENSION_DIR_VARIABLE, connected, extension_outdated
+from applai.chrome.site_sessions import SITES, Known
 from applai.control.silence import silent_sources
 from applai.form.form_filler import AGENT as FORM_FILLER
 from applai.form.form_filler import MOVED_ON
@@ -49,6 +50,7 @@ Hint = Literal[
     "reload_extension",
     "set_extension_dir",
     "open_site",
+    "sign_in",
     "connect_linkedin",
     "check_linkedin",
     "linkedin_rate_limited",
@@ -120,6 +122,7 @@ def services_status(
     asked: _Dt,
     scanner: Scanner | None,
     watch: Watch | None,
+    sessions: Mapping[str, Known],
     ext_version: str | None = None,
     copy_error: str | None = None,
 ) -> ServicesStatus:
@@ -129,7 +132,7 @@ def services_status(
     q = select(Scan).where(Scan.user_id == uid)
     scans = list(session.scalars(q.order_by(Scan.started_at.desc(), Scan.id.desc()).limit(20)))
     return ServicesStatus(
-        sites=_sites(session, uid, data_dir, local_now, asked, ext_version, copy_error),
+        sites=_sites(session, uid, data_dir, local_now, asked, sessions, ext_version, copy_error),
         agents=_agents(session, uid, now),
         mailbox=[_mailbox(session, uid, data_dir, watch, scans)],
         applai=_applai(session, uid, data_dir, scanner, scans),
@@ -163,6 +166,7 @@ def _sites(
     data_dir: Path,
     local_now: datetime,
     asked: datetime | None,
+    sessions: Mapping[str, Known],
     ext_version: str | None = None,
     copy_error: str | None = None,
 ) -> list[dict[str, Any]]:
@@ -178,8 +182,9 @@ def _sites(
     reads = dict(s.execute(q_r.group_by(sc.offer_id)).all())
     ext_err, ext_id = _try(lambda: extension_id(data_dir), SettingsError)
     conn = ext_id is not None and connected(asked, local_now)
+    out = [site for site, known in sessions.items() if not known.signed_in]
     est, eread, efail, emsg = _site_health(
-        [o for o in offers if read_by_extension(o.url)],
+        [o for o in offers if read_by_extension(o.url) and o.source not in out],
         reads,
         ext=True,
         conn=conn and not ext_err,
@@ -210,9 +215,10 @@ def _sites(
     known = list(dict.fromkeys(SOURCES.values()))
     li_set = bool(os.environ.get(LINKEDIN_VAR, "").strip())
     silent = silent_sources(s, uid)
-    for src in [*known, *sorted(set(by_src) - set(known))]:
+    for src in dict.fromkeys([*known, *sorted(by_src), *out]):  # Glassdoor's only signed out
         items = by_src.get(src, [])
-        is_ext = any(read_by_extension(o.url) for o in items) if items else src == "alert_jobteaser"
+        read_there = src in ("alert_jobteaser", "glassdoor")
+        is_ext = any(read_by_extension(o.url) for o in items) if items else read_there
         is_li = any(on_linkedin(o.url) for o in items) if items else src == "alert_linkedin"
         how = "linkedin_reader" if is_li else "extension" if is_ext else "alert_email"
         s_conn = li_set if is_li else None
@@ -236,8 +242,22 @@ def _sites(
         if st == "green" and (last := silent.get(src)):  # a red row keeps its own hint
             st, msg, fail_at, hint = "orange", None, None, "alert_silent"
             kw["last_alert_at"] = _iso(last)  # what the click sends back (applai.api.control)
-        rows.append(_row(src, st, read_at, msg, fail_at, hint, **kw, error_count=errs))
+        row = _row(src, st, read_at, msg, fail_at, hint, **kw, error_count=errs)
+        rows.append(_with_session(row, sessions.get(src)))
     return rows
+
+
+def _with_session(row: dict[str, Any], known: Known | None) -> dict[str, Any]:
+    """A site's row with its session in Chrome: a sign-out is the cause of what was not read there,
+    so it takes the place of any other, except a stop of LinkedIn's account."""
+    if known is None or "stop_id" in row:
+        return row
+    if known.signed_in:
+        return row if row["connected"] is False else {**row, "connected": True}
+    row.pop("last_alert_at", None)  # its alerts' silence too
+    hint: Hint = "sign_in"
+    out = {"state": "orange", "hint": hint, "last_error": None, "last_error_at": _iso(known.since)}
+    return {**row, **out, "connected": False, "sign_in_url": SITES[row["id"]].sign_in}
 
 
 def _site_hint(st: State, is_ext: bool, is_li: bool, conn: bool | None) -> Hint | None:

@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api";
-import ReloadExtension from "../shared/ReloadExtension";
+import ReloadExtension, { SignIn } from "../shared/ReloadExtension";
 import { ServiceLogo } from "../shared/ServiceLogo";
+import { useAskedAgain } from "../shared/lib/asked-again";
 import { serverMessages } from "../shared/lib/server-message";
 import { STATE_DOT, serviceHint, serviceName } from "../shared/lib/service-state";
 import { useSettings, useStored } from "../shared/lib/settings";
 import { isMarked, itemsOf, marked, noticesOf, synced, type Item, type Marks, type Notice, type Told } from "./notices";
 
-const NOTICES_MS = 60_000;
 const STORE = "applai.notices";
 const link = "cursor-pointer text-sm font-semibold text-link focus-visible:outline-2 focus-visible:outline-link";
 
@@ -24,8 +24,7 @@ export default function NoticeBell({ scanEnds, onOpenSettings }: { scanEnds: num
   const [down, setDown] = useState(false);
   const [open, setOpen] = useState(false);
   const [dotted, setDotted] = useState<string[]>([]);
-  const [asks, setAsks] = useState(0);
-  const ask = useCallback(() => setAsks((count) => count + 1), []);
+  const asks = useAskedAgain();
   const box = useRef<HTMLDivElement>(null);
   const bell = useRef<HTMLButtonElement>(null);
   const [saved, setSaved] = useStored<string>(STORE, null, "{}");
@@ -62,16 +61,6 @@ export default function NoticeBell({ scanEnds, onOpenSettings }: { scanEnds: num
       current = false;
     };
   }, [asks, scanEnds]);
-  useEffect(() => {
-    window.addEventListener("focus", ask);
-    const timer = setInterval(() => {
-      if (document.visibilityState === "visible") ask();
-    }, NOTICES_MS);
-    return () => {
-      window.removeEventListener("focus", ask);
-      clearInterval(timer);
-    };
-  }, [ask]);
   useEffect(() => {
     if (told) change((marks) => synced(marks, itemsOf(told), told));
   }, [told, change]);
@@ -218,6 +207,7 @@ function NoticeCard({
       {notice.service && (
         <div className="max-w-32 shrink-0 self-center empty:hidden">
           <ReloadExtension service={notice.service} onServices={onServices} />
+          <SignIn service={notice.service} />
         </div>
       )}
       <button

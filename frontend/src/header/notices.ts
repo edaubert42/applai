@@ -100,6 +100,9 @@ export function itemsOf({ services, errors, scannedAt }: Told): Item[] {
     for (const error of row.id === "mailbox" ? cause.split("; ") : [cause]) {
       const own = asksMore(row);
       const key = keyOf(row.id, own ? `${row.hint}: ${error}` : error);
+      // The matches page says the sign-out the row tells: one problem, seen and cleared under both keys.
+      const matches = keyOf(row.id, "wttj_signed_out");
+      const same = row.hint === "sign_in" && items.delete(matches) ? [matches] : [];
       // Triage's row has only the code of the failure the scan words.
       const summary = row.id === "triage" ? `: ${TRIAGE_CAUSES[error]}.` : null;
       const carried = [...items.values()].filter((item) =>
@@ -115,7 +118,7 @@ export function itemsOf({ services, errors, scannedAt }: Told): Item[] {
       // An error a page's item already tells is not said twice: the extension's own then says what to do.
       const told = carried.length > 0 ? { ...row, last_error: null } : row;
       if (!own && carried.length > 0) continue;
-      const item: Item = { id: row.id, keys: [key], error, at: row.last_error_at, row: told, from: row.id };
+      const item: Item = { id: row.id, keys: [key, ...same], error, at: row.last_error_at, row: told, from: row.id };
       if (own) {
         const hint = keyOf(row.id, row.hint!);
         const page = keyOf(row.id, error);
@@ -153,14 +156,15 @@ export function noticesOf({ services }: Told, items: Item[], marks: Marks): Noti
 /**
  * The marks after a new answer of applAI: a problem that is gone is forgotten, so that it is new if it
  * comes back. A scan not finished has not met all its problems, save those of a service green again; the
- * LinkedIn search is no part of a scan: its problem is over after a day without it.
+ * LinkedIn search is no part of a scan: its problem is over after a day without it. Nor is a sign-out, which each
+ * answer tells.
  */
 export function synced(marks: Marks, items: Item[], { services, partial }: Told): Marks {
   const rows = CATEGORIES.flatMap((category) => services[category]);
   const green = new Set(rows.filter((row) => row.state === "green").map((row) => row.id));
   const now = new Date().toISOString();
   const kept = Object.entries(marks).filter(
-    ([key, mark]) => (partial && !green.has(mark.row ?? "")) || (key.includes("|linkedin_search_") && Date.parse(now) - Date.parse(mark.met) < DAY_MS),
+    ([key, mark]) => (partial && !green.has(mark.row ?? "") && !key.endsWith("|sign_in")) || (key.includes("|linkedin_search_") && Date.parse(now) - Date.parse(mark.met) < DAY_MS),
   );
   const next: Marks = Object.fromEntries(kept);
   for (const { holds = [], from } of items) for (const key of holds) if (marks[key]) next[key] = { ...marks[key], met: now, row: from };

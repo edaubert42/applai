@@ -100,6 +100,8 @@ export interface Service {
   stop_id?: number;
   /** A silent source's last alert: what `I stopped this alert` sends back. */
   last_alert_at?: string;
+  /** The sign-in page of a site Chrome is signed out of, since last_error_at. */
+  sign_in_url?: string;
 }
 
 export const CATEGORIES = ["sites", "agents", "mailbox", "applai"] as const;
