@@ -20,7 +20,7 @@ from starlette.datastructures import State
 
 from applai.database import hold_write_lock
 from applai.form.fill_files import LETTER_PDF
-from applai.form.fill_queue import NEW_FILE, page_keys
+from applai.form.fill_queue import NEW_FILE, SAVED, page_keys
 from applai.form.filling import FillingError, rendered_letter
 from applai.models import Application, DraftAnswer, Offer
 from applai.orchestrator import ENDED_STATES, ApplicationState
@@ -58,22 +58,26 @@ class PageRefill:
             raise FileNotReady(f"The new letter could not be rendered: {why}") from error
         self.letters[answer_id] = text, pdf
 
-    def __call__(self, session: Session, app: Application, answer: DraftAnswer) -> None:
+    def __call__(
+        self, session: Session, app: Application, answer: DraftAnswer, before: str
+    ) -> None:
         text, pdf = self.letters.get(answer.id, (None, b""))
         path = self.state.data_dir / "applications" / str(app.id) / LETTER_PDF
-        refill(session, app, answer, (path, pdf) if text == answer.text else None)
+        refill(session, app, answer, before, (path, pdf) if text == answer.text else None)
 
 
 def refill(
     session: Session,
     app: Application,
     answer: DraftAnswer,
+    before: str | None,
     letter: tuple[Path, bytes] | None = None,
 ) -> None:
     """Hand the page an answer adjusted on a copilot application past drafted: accepted, as
     copilot's gate accepts it, its field's fill action takes the new text, its report goes, so
     the next post sends it, and filled_fields says it, for the send's comparison. Takes the
     database's write lock, then reads the application again: a report kept meanwhile stays.
+    before: the text it replaces, which the candidate may have copied into the page.
     letter: the file of a letter its field takes as one, and its new PDF, attached again.
     On a form code does not fill (code_read), the page is handed nothing: the candidate copies
     or attaches it there (ADR 0023), so filled_fields still says what the page was given. The
@@ -102,8 +106,9 @@ def refill(
     answer.status = AnswerStatus.ACCEPTED
     kind, value = ("attach", COVER_LETTER) if attached else ("fill", text)
     action = {"field": at, "label": fields[at]["label"], "kind": kind, "value": value}
+    action = _replacing(app, action, before)
     if app.fill_plan is not None:
-        app.fill_plan = _planned(app.fill_plan, _replacing(app, action))
+        app.fill_plan = _planned(app.fill_plan, action)
     if not app.code_read:
         return
     if app.code_fill_reports is not None:  # its report is under its index in the fields to fill
@@ -116,41 +121,62 @@ def refill(
 
 def _unreported(reports: dict[str, str], key: str | None, file: bool) -> dict[str, str]:
     """reports without the field's; a new file is marked, as a report of the old one may still
-    come (applai.apply.code_fill)."""
+    come, and a new text where code types the saved ones (applai.apply.code_fill)."""
     kept = {k: v for k, v in reports.items() if k != key}
-    return kept | {f"{NEW_FILE}{key}": "replaced"} if file else kept
+    if file:
+        return kept | {f"{NEW_FILE}{key}": "replaced"}
+    return kept | {f"{SAVED}{key}": "adjusted"} if key and SAVED in kept else kept
 
 
-def _entry(app: Application, page: list[dict[str, Any]], at: int) -> dict[str, Any] | None:
-    """The entry of the field at in a page saved from the tab, the n-th of its label, when the
-    page shows a text there."""
-    fields = app.fields_to_fill
+def _entry(
+    fields: list[dict[str, Any]], page: list[dict[str, Any]], at: int
+) -> dict[str, Any] | None:
+    """The entry of the field at in a page saved from the tab, the n-th of its label."""
     label = fields[at]["label"]
     nth = sum(field["label"] == label for field in fields[:at])
-    shown = [entry for entry in page if entry["label"] == label][nth : nth + 1]
-    return next((e for e in shown if isinstance(e.get("value"), str) and e["value"].strip()), None)
+    return next(iter([entry for entry in page if entry["label"] == label][nth : nth + 1]), None)
 
 
-def _replacing(app: Application, action: dict[str, Any]) -> dict[str, Any]:
+def _shows(entry: dict[str, Any]) -> bool:
+    return isinstance(entry.get("value"), str) and bool(entry["value"].strip())
+
+
+def _replacing(app: Application, action: dict[str, Any], before: str | None) -> dict[str, Any]:
     """The action of a new text, the one saved from the page dropped: a fill again types the new
-    one over it. In a page code does not fill, the old text stays and is saved again each
-    minute: the action keeps, as replaces, the texts the page may show, for drop_replaced."""
+    one over it. In a page code does not fill, or whose fill failed, the old text stays and is
+    saved again each minute: the action keeps, as replaces, the texts the page may show, for
+    drop_replaced; a saved entry does when the plan itself failed, one with no text made for it
+    when no page with the field was saved yet."""
     if action["kind"] != "fill":
         return action
-    at, saved, texts = action["field"], deepcopy(app.copilot_saved or []), list[str]()
-    for page in saved:
-        if entry := _entry(app, page["fields"], at):
-            texts.append(entry["value"])
-            entry["value"] = None
-    if texts:
-        app.copilot_saved = saved
-    if app.code_read:
+    texts = _unsaved(app, action["field"], [before] if before and before.strip() else [])
+    if app.code_read and app.fill_error is None:
         return action
     for planned in app.fill_plan or []:
-        if planned["field"] == at and planned["kind"] == "fill":
+        if planned["field"] == action["field"] and planned["kind"] == "fill":
             texts += [*planned.get("replaces", []), planned["value"]]
     old = [text for text in dict.fromkeys(texts) if text.split() != action["value"].split()]
     return action | {"replaces": old}
+
+
+def _unsaved(app: Application, at: int, texts: list[str]) -> list[str]:
+    """texts and those saved from the page for the field at, no longer saved there."""
+    saved, fields = deepcopy(app.copilot_saved or []), app.fields_to_fill
+    entries = [entry for page in saved if (entry := _entry(fields, page["fields"], at))]
+    if app.fill_plan is None and not entries:
+        same = [f["label"] for f in fields[: at + 1] if f["label"] == fields[at]["label"]]
+        # First, and marked: a page saved with this label wins over it (with_saved), and no page
+        # saved since takes its place (copilot_send._merge_fields).
+        made = [{"label": label, "value": None} for label in same]
+        saved.insert(0, {"fields": made, "unsaved": True})
+        entries = [saved[0]["fields"][-1]]
+    texts = [*texts, *(entry["value"] for entry in entries if _shows(entry))]
+    for entry in entries:
+        entry["value"] = None
+        if app.fill_plan is None:
+            entry["replaces"] = list(dict.fromkeys([*entry.get("replaces", []), *texts]))
+    app.copilot_saved = saved or None
+    return texts
 
 
 def drop_replaced(app: Application, page: list[dict[str, Any]]) -> None:
@@ -161,8 +187,8 @@ def drop_replaced(app: Application, page: list[dict[str, Any]]) -> None:
     holds the write lock."""
     plan = [dict(action) for action in app.fill_plan or []]
     for action in plan:
-        entry = _entry(app, page, action["field"]) if "replaces" in action else None
-        if entry is None:
+        entry = _entry(app.fields_to_fill, page, action["field"]) if "replaces" in action else None
+        if entry is None or not _shows(entry):
             continue
         if entry["value"].split() in [text.split() for text in action["replaces"]]:
             entry["value"] = None
@@ -170,6 +196,25 @@ def drop_replaced(app: Application, page: list[dict[str, Any]]) -> None:
             del action["replaces"]
     if plan != (app.fill_plan or []):
         app.fill_plan = plan
+    app.copilot_saved = _still_saved(app.copilot_saved, page)
+
+
+def _still_saved(
+    saved: list[dict[str, Any]] | None, page: list[dict[str, Any]]
+) -> list[dict[str, Any]] | None:
+    """The saved pages once page is read, drop_replaced done for the texts replaced while the
+    application had no plan (_unsaved)."""
+    saved = deepcopy(saved)
+    for fields in [kept["fields"] for kept in saved or []]:
+        for at, old in enumerate(fields):
+            new = _entry(fields, page, at) if "replaces" in old else None
+            if new is None or not _shows(new):
+                continue
+            if new["value"].split() in [text.split() for text in old["replaces"]]:
+                new.update(value=None, replaces=old["replaces"])
+            else:
+                del old["replaces"]
+    return saved
 
 
 def _planned(plan: list[dict[str, Any]], action: dict[str, Any]) -> list[dict[str, Any]]:

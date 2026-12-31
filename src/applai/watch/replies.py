@@ -86,7 +86,7 @@ from applai.text import (
     without_gender_marker,
 )
 from applai.watch import kept_replies
-from applai.watch.mail import FIRST_READ, REPLY, Mailbox, Reply
+from applai.watch.mail import FIRST_READ, REPLY, Mailbox, Reply, http_cause
 from applai.watch.match.meeting import PROMPT, SCHEMA, Meeting, record
 from applai.watch.notion import Fact, write_progress_in_background
 
@@ -216,12 +216,8 @@ def read_replies(  # noqa: PLR0913 - what a scan holds, as read_mail is given it
                 return None, [f"{reply.sender}: Outlook has no folder « {folder} »"]
             try:
                 mailbox.move(reply.message_id, folder_id)
-            except httpx2.HTTPError as error:  # its message holds the URL
-                cause = (
-                    f"HTTP {error.response.status_code}"
-                    if isinstance(error, httpx2.HTTPStatusError)
-                    else type(error).__name__
-                )
+            except httpx2.HTTPError as error:
+                cause = http_cause(error)
                 return None, [f"{reply.sender}: Outlook did not move it to « {folder} » ({cause})"]
         return answer, []
 
@@ -256,23 +252,30 @@ def _named(reply: Reply, sent: list[_Sent]) -> list[_Sent]:
     """Those of sent whose company the reply's sender, subject or text names; « no-reply » names
     none. When it names none, those it gives loosely: their title is in it, both without gender
     markers, or the first word of their company (company_starts) is in its sender or subject."""
-    words = _NO_REPLY.sub(" ", f"{reply.sender} {reply.subject} {reply.text}")
+    words = said(reply.sender, reply.subject, reply.text)
     companies = companies_named(words, {s.company for s in sent})
     if companies:
         return [s for s in sent if s.company in companies]
     titles = {s.id: fold(without_gender_marker(s.title)) for s in sent}
-    starts = {
-        s.id: {w for w in company_starts(s.company) if len(w.replace(" ", "")) >= START_LETTERS}
-        for s in sent
-    }
+    starts = {s.id: loose_starts(s.company) for s in sent}
     found = phrases_in(
         without_gender_marker(words), (t for t in titles.values() if len(t.split()) >= TITLE_WORDS)
     )
     begun = phrases_in(
-        _NO_REPLY.sub(" ", f"{reply.sender} {reply.subject}"),
+        said(reply.sender, reply.subject),
         (w for spellings in starts.values() for w in spellings),
     )
     return [replace(s, loose=True) for s in sent if titles[s.id] in found or starts[s.id] & begun]
+
+
+def said(*parts: str) -> str:
+    """The parts of a mail as one text that may name a company: « no-reply » names none."""
+    return _NO_REPLY.sub(" ", " ".join(parts))
+
+
+def loose_starts(company: str) -> set[str]:
+    """The first word of the company's name (company_starts), unless it is too short to give it."""
+    return {w for w in company_starts(company) if len(w.replace(" ", "")) >= START_LETTERS}
 
 
 def _sent_applications(engine: Engine, user_id: int) -> list[_Sent]:

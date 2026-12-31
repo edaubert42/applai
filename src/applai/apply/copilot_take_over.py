@@ -18,7 +18,8 @@ No agent starts on the application meanwhile, and the write goes under the datab
 a takeover or a final validation wins, never both. The same post again changes nothing. No agent
 starts on it by itself afterwards, nor does its answers gate close (applai.texts.correct), until its
 answers are reopened or, below filled, a new click on the offer (applai.apply.copilot.start); one
-filled, the candidate may have filled or reviewed again.
+filled, the candidate may have filled or reviewed again. The check for a company contact, ended as
+any run, starts again (applai.offers.company_contact).
 """
 
 from contextlib import nullcontext
@@ -30,6 +31,7 @@ from sqlalchemy.orm import Session
 from applai.agents import FailureKind, StillRunning
 from applai.apply.by_hand import BY_HAND
 from applai.apply.copilot import CLICKS, TAB_CLOSED
+from applai.apply.copilot import VALIDATED as VALIDATED  # one of this route's codes, re-exported
 from applai.chrome.extension import BROWSER_PREFIX, LockedTab, record_extension_version
 from applai.chrome.send_lock import assign_tab
 from applai.database import hold_write_lock
@@ -45,6 +47,7 @@ from applai.models import (
     stop,
 )
 from applai.models.base import utc
+from applai.offers import company_contact
 from applai.orchestrator import Actor, ApplicationState, move
 
 router = APIRouter(prefix=BROWSER_PREFIX, dependencies=[Depends(record_extension_version)])
@@ -53,7 +56,6 @@ WITHIN_S = 10.0  # how long the runs have to end
 SENT = "refused_sent"  # the codes the extension words (extension/locales)
 REFUSED = "refused_by_company"
 DROPPED = "refused_dropped"
-VALIDATED = "refused_validated"
 ELSEWHERE = "refused_elsewhere"
 STILL_WORKING = "refused_still_working"
 TAB_LOST = "refused_tab_lost"
@@ -85,6 +87,8 @@ def copilot_take_over(application_id: int, body: LockedTab, request: Request) ->
     except StillRunning:
         raise HTTPException(409, STILL_WORKING) from None
     s.copilot_group_tabs.pop(application_id, None)
+    if s.watch is not None:
+        company_contact.start(s.engine, s.data_dir, s.watch, application_id, s.clock)
 
 
 def _to_take(session: Session, application_id: int, tab_id: int) -> Application:

@@ -60,10 +60,11 @@ def _ready(app: Application) -> bool:
 def _merge_fields(
     stored: list[dict[str, Any]] | None, page: list[dict[str, Any]]
 ) -> list[dict[str, Any]]:
-    """Keep each page's read; a read with the same set of labels replaces that page in place."""
+    """Keep each page's read; a read with the same set of labels replaces that page in place, never
+    the entry made for a text no page saved yet (applai.apply.code_refill)."""
     pages, labels, entry = list(stored or []), {f["label"] for f in page}, {"fields": page}
     for index, existing in enumerate(pages):
-        if {f["label"] for f in existing["fields"]} == labels:
+        if not existing.get("unsaved") and {f["label"] for f in existing["fields"]} == labels:
             pages[index] = entry
             return pages
     return [*pages, entry]

@@ -49,6 +49,17 @@ export const problemList = (problems) => h("ul", {}, problems.map((p) => h("li",
 export const unconfirmed = (status, sent) => h("div", { class: "block warn unconfirmed" }, h("strong", {}, t("unconfirmed.title")), h("p", {}, t("unconfirmed.message")),
   status.send_read_error && h("p", {}, t("unconfirmed.not_read")), h("div", { class: "actions" }, sent && button(t("unconfirmed.sent"), sent)));
 
+// Whether a person of the company already wrote to the candidate (applai.offers.company_contact), the mail's
+// sentence under it; none before copilot takes the application and once it is sent. It holds no send back.
+export const contactNote = ({ contact: shown }) => {
+  if (!shown) return null;
+  const { state, contact } = shown, company = shown.company.trim() || t("contact.this_company");
+  return h("div", { class: ["none", "checking"].includes(state) ? "block contact" : "block warn contact" },
+    h("strong", {}, t(state === "found" ? "contact.found" : state === "possible" ? "contact.possible" : state === "none" ? "contact.none" : state === "checking" ? "contact.checking" : "contact.not_checked",
+      { company, person: contact?.person, date: dayed(contact?.on ?? "") })),
+    contact?.quote && h("p", {}, t("window.quoted", { text: contact.quote })));
+};
+
 export async function call(path, body, method = body === undefined ? "GET" : "POST") {
   const headers = { "X-ApplAI-Extension": chrome.runtime.getManifest().version };
   if (body !== undefined) headers["Content-Type"] = "application/json";
@@ -275,6 +286,7 @@ function progress(tab, card, first) {
       ["failed", "stopped"].includes(review) && h("div", { class: "actions" }, button(t("window.review.retry"), () => act(`/api/browser/copilot/${id()}/review`, undefined, "POST"))));
     show(
       offerCard({ ...card, tags: t("window.chosen", { language: languageName(status.language), photo: photoName(status.photo).toLowerCase() }) }),
+      contactNote(status),
       h("ol", { class: "steps" }, STEPS.map((step, index) => h("li", { "data-state": sent ? "done" : states[index] }, h("span", { class: "icon" }), lookup(`window.step.${step}`)))),
       !sent && !ORDER.slice(0, 2).includes(status.state) && h("div", { class: "actions" }, button(t("window.adjust_answers"), () => openPanelOn(tab.id))), // once drafted
       // A sign-in page (ADR 0020): the candidate signs in there, and the fill goes on at its next page.

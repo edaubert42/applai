@@ -391,9 +391,11 @@ def test_the_migration_copies_the_refusals_not_seen_yet_and_changes_no_applicati
         (ids[0], "refusal", False),
     ]
     assert {(row["quote"], row["received_at"]) for row in found} == {(QUOTE, AT)}
-    assert _applications(data_dir) == before
+    after = _applications(data_dir)  # with the columns of the migrations after it
+    assert [{key: row[key] for key in before[0]} for row in after] == before
 
 
-def _applications(data_dir: Path) -> list[tuple[Any, ...]]:
+def _applications(data_dir: Path) -> list[dict[str, Any]]:
     with closing(sqlite3.connect(data_dir / "applai.db")) as database:
-        return database.execute("SELECT * FROM applications ORDER BY id").fetchall()
+        database.row_factory = sqlite3.Row
+        return [dict(row) for row in database.execute("SELECT * FROM applications ORDER BY id")]
