@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any, cast
 
 import pytest
-from answer_rewriting import WHY, redrafted, rewrite_answer
+from answer_rewriting import WHY, redrafted, rewrite_answer, stored_answer
 from chrome_filling import opens_its_tab
 from chrome_reading import EXTENSION, Chrome, get_application
 from code_filling import (
@@ -275,29 +275,47 @@ def test_a_save_before_the_next_post_never_types_the_old_text_over_a_rewritten_o
 
 
 @pytest.mark.parametrize("plan", [{}, {"fill_plan": None, "fill_fields": None}])
+@pytest.mark.parametrize("first", [WHY_TEXT, "", None])
 @pytest.mark.parametrize("typed", [None, "Je connais Northwind depuis trois ans."])
+@pytest.mark.parametrize("picked", [False, True])
 def test_an_answer_rewritten_before_the_new_tab_wins_there_over_the_old_text_saved_again(
-    tmp_path: Path, engine: Engine, plan: dict[str, Any], typed: str | None
+    tmp_path: Path,
+    engine: Engine,
+    plan: dict[str, Any],
+    first: str | None,
+    typed: str | None,
+    picked: bool,
 ):
-    """Its fill, or its plan, failed and finished by hand; a text typed since is their last word."""
+    """Its fill, or its plan, failed and finished by hand, the draft copied into the page before
+    its first save or after; a text typed since is their last word, the old one put back too."""
     new = "Northwind relie 120 entrepôts."
-    drafts = [*drafted_answers(), *redrafted(5, new)]
-    with code_fill_client(tmp_path, Chrome(*drafts)) as client:
+    adjusted = redrafted(5, new)
+    if picked:
+        output = {"variants": [[{"text": f"{new[:-1]}{n}.", "facts": ["F3"]}] for n in ("", 1, 2)]}
+        adjusted[0] = AgentResult(output=output, usage=Usage(model="claude-opus-5-5"))
+    with code_fill_client(tmp_path, Chrome(*drafted_answers(), *adjusted)) as client:
         aid = planned_application(client, engine)
         _set(engine, aid, fill_error="timeout", copilot_by_hand_at=AT, **plan)
 
         def save(text: str) -> None:
-            page = {"fields": [{"label": WHY[1], "value": text}]}
-            assert copilot_post(client, aid, "saved", page) == 204
+            fields = [{"label": "Nom", "value": "Dupont"}, {"label": WHY[1], "value": text}]
+            assert copilot_post(client, aid, "saved", {"fields": fields}) == 204
 
-        save(WHY_TEXT)
-        assert rewrite_answer(client, aid, 5, "120 entrepôts", "nomme").status_code == 200
-        for text in [WHY_TEXT, WHY_TEXT, *([typed] if typed else [])]:
+        if first is not None:
+            save(first)
+        if picked:
+            url = f"/api/applications/{aid}/answers/{stored_answer(engine, aid, 5).id}/variants"
+            assert client.post(url, json={}).status_code == 200
+            assert client.post(f"{url}/0").status_code == 200
+        else:
+            assert rewrite_answer(client, aid, 5, "120 entrepôts", "nomme").status_code == 200
+        for text in [WHY_TEXT, WHY_TEXT, *([typed, WHY_TEXT] if typed else [])]:
             save(text)
         _clicked(client)
         shown = fill_actions(post_form(client, aid, PLANNED, OTHER_TAB))
 
-    assert shown[5] == (*WHY, typed or new)
+    assert shown[1] == (1, "Nom", "Dupont")
+    assert shown[5] == (*WHY, WHY_TEXT if typed else new)
 
 
 def test_the_old_tab_closed_while_its_form_is_still_read_leaves_the_new_one_unfailed(

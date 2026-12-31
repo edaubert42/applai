@@ -68,11 +68,13 @@ class FileNotReady(DraftingError):
 
 class Refill(Protocol):
     """Hands the page a new text (applai.apply.code_refill): ready makes its file, if it takes one,
-    with no session held; then the call, in the transaction that stores the text."""
+    with no session held; then the call, in the transaction that stores the text over before."""
 
     def ready(self, answer_id: int, text: str) -> None: ...
 
-    def __call__(self, session: Session, app: Application, answer: DraftAnswer) -> None: ...
+    def __call__(
+        self, session: Session, app: Application, answer: DraftAnswer, before: str
+    ) -> None: ...
 
 
 @dataclass(frozen=True)
