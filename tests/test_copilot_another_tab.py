@@ -318,24 +318,38 @@ def test_an_answer_rewritten_before_the_new_tab_wins_there_over_the_old_text_sav
     assert shown[5] == (*WHY, WHY_TEXT if typed else new)
 
 
-def test_rewriting_the_second_of_two_boxes_alike_keeps_the_first_one_s_saved_edit(
-    tmp_path: Path, engine: Engine
+LATER, SECOND = "Je connais Northwind depuis quatre ans.", "En avril 2027."
+
+
+@pytest.mark.parametrize("name", [[], ["Dupont"]])
+@pytest.mark.parametrize("since", [[], [LATER], [LATER, WHEN_TEXT], [LATER, SECOND]])
+def test_rewriting_the_second_of_two_boxes_alike_keeps_what_the_page_saves(
+    tmp_path: Path, engine: Engine, name: list[str], since: list[str]
 ):
-    """Both have one label, the plan failed, and the page saved shows the first alone."""
+    """Both have one label, the plan failed, and the page saved first shows the first alone; it is
+    saved again since, the second box shown too with its old text or one typed there."""
     new, edit = "En mars 2027.", "Je connais Northwind depuis trois ans."
     form = [field | {"label": WHY[1]} if i == 6 else field for i, field in enumerate(PLANNED)]
 
-    page = {"fields": [{"label": "Nom", "value": "Dupont"}, {"label": WHY[1], "value": edit}]}
     with code_fill_client(tmp_path, Chrome(*drafted_answers(), *redrafted(6, new))) as client:
         aid = planned_application(client, engine)
         failed = {"fill_error": "timeout", "fill_plan": None, "fill_fields": None}
         _set(engine, aid, form_fields=form, copilot_by_hand_at=AT, **failed)
-        assert copilot_post(client, aid, "saved", page) == 204
+
+        def save(texts: list[str]) -> None:
+            boxes = [("Nom", text) for text in name] + [(WHY[1], text) for text in texts]
+            fields = [{"label": label, "value": text} for label, text in boxes]
+            assert copilot_post(client, aid, "saved", {"fields": fields}) == 204
+
+        save([edit])
         assert rewrite_answer(client, aid, 6, WHEN_TEXT, "nomme").status_code == 200
+        if since:
+            save(since)
         _clicked(client)
         shown = fill_actions(post_form(client, aid, form, OTHER_TAB))
 
-    assert shown[5:] == [(5, WHY[1], edit), (6, WHY[1], new)]
+    first, second = since[0] if since else edit, SECOND if SECOND in since else new
+    assert shown[5:] == [(5, WHY[1], first), (6, WHY[1], second)]
 
 
 def test_the_old_tab_closed_while_its_form_is_still_read_leaves_the_new_one_unfailed(

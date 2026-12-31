@@ -165,8 +165,10 @@ def _unsaved(app: Application, at: int, texts: list[str]) -> list[str]:
     entries = [entry for page in saved if (entry := _entry(fields, page["fields"], at))]
     if app.fill_plan is None and not entries:
         same = [f["label"] for f in fields[: at + 1] if f["label"] == fields[at]["label"]]
-        # First: a page saved with a field of the same label wins over it (with_saved).
-        saved.insert(0, {"fields": [{"label": label, "value": None} for label in same]})
+        # First, and marked: a page saved with this label wins over it (with_saved), and no page
+        # saved since takes its place (copilot_send._merge_fields).
+        made = [{"label": label, "value": None} for label in same]
+        saved.insert(0, {"fields": made, "unsaved": True})
         entries = [saved[0]["fields"][-1]]
     texts = [*texts, *(entry["value"] for entry in entries if _shows(entry))]
     for entry in entries:
