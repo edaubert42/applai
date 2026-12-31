@@ -175,6 +175,10 @@ export function synced(marks: Marks, items: Item[], { services, partial }: Told)
 export function marked(marks: Marks, items: Item[], mark: "seen" | "cleared"): Marks {
   const now = new Date().toISOString();
   const next = { ...marks };
-  for (const key of items.flatMap(({ keys, tells }) => (tells ? [...keys, tells] : keys))) next[key] = { since: now, met: now, ...next[key], [mark]: true };
+  for (const { keys, tells, from } of items) {
+    for (const key of keys) next[key] = { since: now, met: now, ...next[key], [mark]: true };
+    // No answer met this key yet: without its row, it would outlast its service green again during a scan.
+    if (tells) next[tells] = { since: now, met: now, ...next[tells], row: from, [mark]: true };
+  }
   return next;
 }
