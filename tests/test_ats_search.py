@@ -302,8 +302,8 @@ def test_search_groups_is_an_optional_list_of_titles_lists_never_sent_to_an_agen
     assert targets.search_groups == (tuple(PRODUCT),)
     assert "search_groups" not in targets.model_dump()
 
-    for refused in ([[]], [[" "]], ["Product Engineer"]):
-        _set_targets(data_dir, search_groups=refused)
+    for refused in ("[[]]", "[[' ']]", "['Product Engineer']"):
+        _set_targets(data_dir, search_groups=yaml.safe_load(refused))
         with pytest.raises(ProfileError, match=r"targets\.search_groups"):
             load_profile(data_dir)
 

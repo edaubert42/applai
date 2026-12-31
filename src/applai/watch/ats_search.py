@@ -4,11 +4,11 @@ Google blocks applAI's own requests, so during a scan the applAI extension reads
 an inactive tab of the candidate's Chrome (applai.api.browser, ADR 0005). The searches come from
 the profile: one per host of HOSTS and group of titles, each list of targets.search_groups on its
 own, then the other targets.roles, filled in order while the query stays within Google's limits,
-the places those of targets.search_places (none: no search). A search is read once in REREAD_AFTER at most, first page only, MAX_PER_SCAN per scan,
-those never read first, then the oldest read. Each organic result (a link holding an h3) that is
-one offer on an ATS becomes a new offer, as applai.watch.wttj.add_matches does. A page that is
-not a results list (Google's consent page, a captcha) is BLOCKED: recorded on the scan, which
-reads no more, the search staying due.
+the places those of targets.search_places (none: no search). A search is read once in
+REREAD_AFTER at most, first page only, MAX_PER_SCAN per scan, those never read first, then the
+oldest read. Each organic result (a link holding an h3) that is one offer on an ATS becomes a new
+offer, as applai.watch.wttj.add_matches does. A page that is not a results list (Google's consent
+page, a captcha) is BLOCKED: recorded on the scan, which reads no more, the search staying due.
 """
 
 import re
