@@ -8,6 +8,12 @@ from difflib import SequenceMatcher
 _NOT_ALPHANUMERIC = re.compile(r"[^a-z0-9]+")
 
 
+def plain(text: str) -> str:
+    """Lowercase, without accents, every other character kept (C# stays apart from C++)."""
+    decomposed = unicodedata.normalize("NFKD", text)
+    return "".join(ch for ch in decomposed if not unicodedata.combining(ch)).lower()
+
+
 def fold(text: str) -> str:
     """Lowercase, without accents, words separated by single spaces: for comparing wordings."""
     # The curly apostrophe is not ASCII: dropped below, it would glue the two words around it.

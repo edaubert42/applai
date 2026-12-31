@@ -2,9 +2,9 @@
 
 Google blocks applAI's own requests, so during a scan the applAI extension reads each search in
 an inactive tab of the candidate's Chrome (applai.api.browser, ADR 0005). The searches come from
-the profile: one per host of HOSTS and group of targets.roles, the roles filled in order while
-the query stays within Google's limits, the places those of targets.search_places (none: no
-search). A search is read once in REREAD_AFTER at most, first page only, MAX_PER_SCAN per scan,
+the profile: one per host of HOSTS and group of titles, each list of targets.search_groups on its
+own, then the other targets.roles, filled in order while the query stays within Google's limits,
+the places those of targets.search_places (none: no search). A search is read once in REREAD_AFTER at most, first page only, MAX_PER_SCAN per scan,
 those never read first, then the oldest read. Each organic result (a link holding an h3) that is
 one offer on an ATS becomes a new offer, as applai.watch.wttj.add_matches does. A page that is
 not a results list (Google's consent page, a captcha) is BLOCKED: recorded on the scan, which
@@ -22,7 +22,7 @@ from sqlalchemy.orm import Session
 
 from applai.models import AtsSearch
 from applai.profile import Profile
-from applai.text import fold
+from applai.text import fold, plain
 from applai.watch.ats import ats_offer
 from applai.watch.google import on_google
 from applai.watch.page.content import is_consent_wall
@@ -63,23 +63,33 @@ _NO_MATCH = ("aucun document ne correspond", "did not match any documents")  # a
 
 
 def queries(profile: Profile) -> list[str]:
-    """The searches to read, by host then role group; none without search_places."""
+    """The searches to read, by host, each group of search_groups before the other roles; none
+    without search_places."""
     places = profile.targets.search_places
     if not places:
         return []
     where = f"({' OR '.join(_term(place) for place in places)})"
+    grouped: set[str] = set()
+    lists: list[list[str]] = []
+    for titles in (*profile.targets.search_groups, profile.targets.roles):
+        lists.append([title for title in titles if plain(title) not in grouped])
+        grouped.update(plain(title) for title in titles)
+    return [query for host in HOSTS for titles in lists for query in _queries(host, titles, where)]
+
+
+def _queries(host: str, titles: Sequence[str], where: str) -> list[str]:
+    """The searches of host holding titles, filled in order while each fits."""
     built: list[str] = []
-    for host in HOSTS:
-        group: list[str] = []
-        for role in profile.targets.roles:
-            if _fits(_query(host, [*group, role], where)):
-                group.append(role)
-                continue
-            if group:
-                built.append(_query(host, group, where))
-            group = [role] if _fits(_query(host, [role], where)) else []  # too long alone: none
+    group: list[str] = []
+    for title in titles:
+        if _fits(_query(host, [*group, title], where)):
+            group.append(title)
+            continue
         if group:
             built.append(_query(host, group, where))
+        group = [title] if _fits(_query(host, [title], where)) else []  # too long alone: none
+    if group:
+        built.append(_query(host, group, where))
     return built
 
 
