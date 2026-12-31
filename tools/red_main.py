@@ -1,10 +1,12 @@
-"""Open one issue when CI or Frontend is red on main (ADR 0022).
+"""Open one issue when CI or Frontend is red on main, and start the coder on it (ADR 0022, 0029).
 
 Run by .github/workflows/red-main.yml, one run at a time. While that issue, found by its label, is
-open, another red run opens none. The owner labels it `ready-for-agent`; until main is green, only
-the PR that closes it merges itself (tools/auto_merge.py).
+open, another red run opens none: it only starts a coder that did not start, or stopped on an
+error. Started twice before its branch exists, the second coder waits for the first, then
+tools/blockers.py refuses it. Until main is green, only the PR that closes the issue merges itself
+(tools/auto_merge.py).
 
-Usage: RUN_NAME=... RUN_URL=... RUN_SHA=... python3 tools/red_main.py
+Usage: GITHUB_REPOSITORY_OWNER=... RUN_NAME=... RUN_URL=... RUN_SHA=... python3 tools/red_main.py
 """
 
 import os
@@ -12,18 +14,19 @@ import subprocess
 import sys
 from collections.abc import Mapping
 
+from blockers import READY, check
+from blockers import RED_MAIN as LABEL
 from lesson import Run, gh_json
 
-LABEL = "red-main"
 BODY = """{name} failed on `main` at {sha}: {url}
 
 Until the latest CI and Frontend runs on `main` are green, only the PR that closes this issue \
-merges itself. Label it `ready-for-agent` to have it built. If the failure is a flaky one, run the \
-failed jobs again and close this issue.
+merges itself. The coder starts on it alone.
 
 ## What to build
 
-Read why the run failed and repair `main`, never by skipping or loosening the check.
+Read why the run failed (`gh run view {run} --log-failed`) and repair `main`, never by skipping or \
+loosening the check. A flaky test is repaired too, even when it passes again.
 
 ## Acceptance criteria
 
@@ -35,21 +38,37 @@ None.
 """
 
 
+def _gh(run: Run, *args: str, **options: str) -> str:
+    done = run(["gh", *args], capture_output=True, text=True, **options)
+    done.check_returncode()
+    return done.stdout.strip()
+
+
 def main(run: Run = subprocess.run, env: Mapping[str, str] = os.environ) -> int:
     name, url, sha = env["RUN_NAME"], env["RUN_URL"], env["RUN_SHA"]
     opened = ("--label", LABEL, "--state", "open", "--json", "number")
-    create = ["gh", "issue", "create", "--title", f"CI: {name} is red on main", "--label", LABEL]
+    create = ("--title", f"CI: {name} is red on main", "--label", LABEL, "--label", READY)
+    failed = "No issue opened"
     try:
         if issues := gh_json(run, "issue", "list", *opened):
-            print(f"No issue opened: #{issues[0]['number']} is open.")
-            return 0
-        body = BODY.format(name=name, url=url, sha=sha)
-        done = run([*create, "--body-file", "-"], input=body, capture_output=True, text=True)
-        done.check_returncode()
+            number = str(issues[0]["number"])
+            print(f"No issue opened: #{number} is open.")
+            failed = f"Coder not started on #{number}"
+            reason = check(run, int(number), env["GITHUB_REPOSITORY_OWNER"])
+            if reason != "ready":
+                print(f"{failed}: {reason}")
+                return 0
+        else:
+            body = BODY.format(name=name, url=url, sha=sha, run=url.rsplit("/", 1)[1])
+            issue = _gh(run, "issue", "create", *create, "--body-file", "-", input=body)
+            print(f"Opened {issue}")
+            number = issue.rsplit("/", 1)[1]
+            failed = f"Coder not started on #{number}"
+        # GitHub starts no workflow from a label its own token puts.
+        _gh(run, "workflow", "run", "agent-coder.yml", "-f", f"issue={number}")
     except subprocess.CalledProcessError as error:
-        print(f"No issue opened: gh failed: {error.stderr}".strip())
+        print(f"{failed}: gh failed: {error.stderr}".strip())
         return 1
-    print(f"Opened {done.stdout.strip()}")
     return 0
 
 

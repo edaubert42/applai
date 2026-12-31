@@ -77,6 +77,14 @@ ISSUES[48] = {**_issue("closed", "None.", []), "state_reason": None, "pull_reque
 ISSUES[49] = {**ISSUES[48], "pull_request": {"merged_at": None}}
 ISSUES[50] = _issue("open", "#48", [_labeled(OWNER)])
 ISSUES[51] = _issue("open", "#49", [_labeled(OWNER)])
+# A red-main issue tools/red_main.py opened and labeled, then what is not one.
+RED_MAIN = _labeled(BOT, "red-main")
+ISSUES[52] = {**_issue("open", "None.", [RED_MAIN, _labeled(BOT)]), "user": {"login": BOT}}
+ISSUES[53] = {**ISSUES[52], "events": [_labeled(BOT)]}  # no `red-main` label
+ISSUES[54] = {**ISSUES[52], "user": {"login": "passer-by"}}  # not opened by the job
+ISSUES[55] = {**ISSUES[52], "events": [RED_MAIN, _labeled("passer-by")]}
+ISSUES[56] = {**ISSUES[52], "events": [RED_MAIN, _labeled(BOT), _unlabeled(OWNER)]}
+ISSUES[57] = {**ISSUES[52], "events": [RED_MAIN]}
 BRANCHES = ["agent/issue-40-backup", "agent/issue-300-other", "agent/issue-41-pages",
             "agent/issue-42-pages", "agent/issue-43-pages", "agent/issue-44-pages",
             "agent/issue-45-pages", "agent/issue-46-pages", "agent/issue-47-pages"]  # fmt: skip
@@ -133,7 +141,7 @@ class FakeGh:
                 return {
                     **{
                         k: issue[k]
-                        for k in ("state", "state_reason", "body", "pull_request")
+                        for k in ("state", "state_reason", "body", "pull_request", "user")
                         if k in issue
                     },
                     "labels": labels,
@@ -214,7 +222,13 @@ def test_a_coder_that_stopped_on_an_error_starts_again_on_its_branch(
     assert _run(capsys, ISSUES, "check", "47") == (0, "ready\n")  # a refused start since
 
 
-@pytest.mark.parametrize("number", ["32", "33", "37"])
+def test_the_label_put_by_the_job_that_opened_a_red_main_issue_starts_the_coder(
+    capsys: pytest.CaptureFixture[str],
+):
+    assert _run(capsys, ISSUES, "check", "52") == (0, "ready\n")
+
+
+@pytest.mark.parametrize("number", ["32", "33", "37", "53", "54", "55", "56", "57"])
 def test_an_issue_not_labeled_by_the_owner_does_not_start(
     capsys: pytest.CaptureFixture[str], number: str
 ):
@@ -281,6 +295,13 @@ def test_a_coder_started_by_a_workflow_is_not_refused_as_a_bot():
     job = _workflow("agent-coder.yml")["jobs"]["code"]
     agents = [s for s in job["steps"] if "claude-code-action" in s.get("uses", "")]
     assert agents and all(s["with"]["allowed_bots"] == "github-actions[bot]" for s in agents)
+
+
+def test_the_coder_can_read_the_log_of_the_run_that_failed_on_main():
+    steps = _workflow("agent-coder.yml")["jobs"]["code"]["steps"]
+    coder = next(s for s in steps if s.get("id") == "coder")["with"]
+    assert "Bash(gh run view:*)" in coder["claude_args"]
+    assert coder["additional_permissions"].split() == ["actions:", "read"]
 
 
 def test_a_skipped_comment_run_cannot_cancel_a_queued_coder():
