@@ -9,6 +9,17 @@ const ANSWER_MS = 10_000;
 /** Ask the extension to reload itself: the page relays the message (extension/wake.js). */
 export const reloadExtension = () => window.postMessage({ type: "applai-reload" }, window.location.origin);
 
+/** `Sign in`, on the notice's card and the row of a site Chrome is signed out of: its sign-in page, in a new tab, where applAI types nothing. */
+export function SignIn({ service }: { service: Service }) {
+  const { t } = useSettings();
+  if (!service.sign_in_url) return null;
+  return (
+    <a href={service.sign_in_url} target="_blank" rel="noopener noreferrer" className={`${button} mt-2`}>
+      {t("services.sign_in")}
+    </a>
+  );
+}
+
 /**
  * The Reload button of the extension's row when its hint is reload_extension, on its notice's card and on
  * Settings. A click posts a reload to the page's own window (extension/wake.js relays it, the background reloads the

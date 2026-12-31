@@ -155,8 +155,10 @@ test("the alarm still runs the whole round when no wake ever came", async () => 
     worker.listeners.alarm({ name: "read-pages" });
     await worker.settle();
 
-    // The ATS searches run beside the round, on their own guard: the round's order is unchanged.
-    assert.deepEqual(worker.asked.filter((url) => url !== "/api/browser/ats-search"), [
+    // The ATS searches and the sites' sessions run beside the round: the round's order is unchanged.
+    const beside = ["/api/browser/ats-search", "/api/browser/sessions"];
+    assert.deepEqual(worker.asked.filter((url) => beside.includes(url)), beside);
+    assert.deepEqual(worker.asked.filter((url) => !beside.includes(url)), [
       "/api/browser/pages", "/api/browser/wttj-matches", "/api/browser/glassdoor", "/api/browser/apply-links",
       "/api/browser/locks", "/api/browser/sends", "/api/browser/tabs",
     ]);
