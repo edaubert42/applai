@@ -17,6 +17,7 @@ from blockers import READY, check
 from blockers import RED_MAIN as LABEL
 from lesson import Run, gh_json
 
+CODER = "agent-coder.yml"
 BODY = """{name} failed on `main` at {sha}: {url}
 
 Until the latest CI and Frontend runs on `main` are green, only the PR that closes this issue \
@@ -43,6 +44,16 @@ def _gh(run: Run, *args: str, **options: str) -> str:
     return done.stdout.strip()
 
 
+def _started(run: Run, number: str) -> bool:
+    """Whether a run of the coder, named after its issue, started from here or from the label."""
+    fields = ("--limit", "200", "--json", "displayTitle,conclusion")
+    return any(
+        r["displayTitle"].startswith(f"Coder on issue {number}:") and r["conclusion"] != "skipped"
+        for event in ("workflow_dispatch", "issues")
+        for r in gh_json(run, "run", "list", "--workflow", CODER, "--event", event, *fields)
+    )
+
+
 def main(run: Run = subprocess.run, env: Mapping[str, str] = os.environ) -> int:
     name, url, sha = env["RUN_NAME"], env["RUN_URL"], env["RUN_SHA"]
     opened = ("--label", LABEL, "--state", "open", "--json", "number")
@@ -53,9 +64,7 @@ def main(run: Run = subprocess.run, env: Mapping[str, str] = os.environ) -> int:
             number = str(issues[0]["number"])
             print(f"No issue opened: #{number} is open.")
             failed = f"Coder not started on #{number}"
-            named = ("--event", "workflow_dispatch", "--limit", "200", "--json", "displayTitle")
-            runs = gh_json(run, "run", "list", "--workflow", "agent-coder.yml", *named)
-            if any(r["displayTitle"] == f"Coder on issue {number}" for r in runs):  # its run-name
+            if _started(run, number):
                 print(f"{failed}: it started already")
                 return 0
             reason = check(run, int(number), env["GITHUB_REPOSITORY_OWNER"])
@@ -69,7 +78,7 @@ def main(run: Run = subprocess.run, env: Mapping[str, str] = os.environ) -> int:
             number = issue.rsplit("/", 1)[1]
             failed = f"Coder not started on #{number}"
         # GitHub starts no workflow from a label its own token puts.
-        _gh(run, "workflow", "run", "agent-coder.yml", "-f", f"issue={number}")
+        _gh(run, "workflow", "run", CODER, "-f", f"issue={number}")
     except subprocess.CalledProcessError as error:
         print(f"{failed}: gh failed: {error.stderr}".strip())
         return 1

@@ -4,8 +4,8 @@
 # the coder again once (tools/questions.py); the owner's reply to the questions or the answers
 # starts it too.
 name: Agent coder
-# tools/red_main.py finds by it the coder it started.
-run-name: ${{ inputs.issue && format('Coder on issue {0}', inputs.issue) || github.event.issue.title }}
+# tools/red_main.py finds by it a coder that started.
+run-name: "Coder on issue ${{ github.event.issue.number || inputs.issue }}: ${{ github.event.issue.title }}"
 
 on:
   issues:

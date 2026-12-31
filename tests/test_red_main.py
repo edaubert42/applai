@@ -32,6 +32,7 @@ class FakeGh:
     def __init__(self) -> None:
         self.issues: list[dict[str, Any]] = []
         self.started: list[int] = []
+        self.labeled: list[dict[str, str]] = []  # the coder's runs that a label started
         self.pushed = False
         self.fail: str | None = None  # the command that fails
 
@@ -57,10 +58,11 @@ class FakeGh:
             case ["gh", "workflow", "run", "agent-coder.yml", "-f", which]:
                 self.started.append(int(which.removeprefix("issue=")))
                 return subprocess.CompletedProcess(args, 0, "", "")
-            case ["gh", "run", "list", "--workflow", "agent-coder.yml", *rest]:
-                assert " ".join(rest[:2]) == "--event workflow_dispatch"
-                runs = [{"displayTitle": f"Coder on issue {number}"} for number in self.started]
-                return subprocess.CompletedProcess(args, 0, json.dumps(runs), "")
+            case ["gh", "run", "list", "--workflow", "agent-coder.yml", "--event", event, *_]:
+                names = [f"Coder on issue {number}:" for number in self.started]
+                runs = [{"displayTitle": name, "conclusion": ""} for name in names]
+                listed = {"workflow_dispatch": runs, "issues": self.labeled}[event]
+                return subprocess.CompletedProcess(args, 0, json.dumps(listed), "")
             case ["gh", "api", *_, path] if path.endswith("/events?per_page=100"):
                 events = self.issues[int(path.split("/")[4]) - 1]["events"]
                 return subprocess.CompletedProcess(args, 0, "\n".join(map(json.dumps, events)), "")
@@ -114,6 +116,24 @@ def test_a_red_run_never_starts_a_second_coder_while_the_first_builds_or_asks_or
     assert "Coder not started on #1: it started already" in capsys.readouterr().out
 
 
+@pytest.mark.parametrize(
+    ("number", "conclusion", "started"),
+    [(1, "", []), (1, "success", []), (1, "skipped", [1]), (11, "", [1])],
+)
+def test_a_coder_the_owner_s_label_started_is_not_started_again_by_the_next_red_run(
+    number: int, conclusion: str, started: list[int]
+):
+    gh = FakeGh()
+    gh.fail = "workflow run"
+    assert main(run=gh, env=RUN) == 1
+    gh.fail = None
+    # Another label than `ready-for-agent` makes a run too: its job is skipped.
+    title = f"Coder on issue {number}: CI: CI is red on main"
+    gh.labeled = [{"displayTitle": title, "conclusion": conclusion}]
+    assert main(run=gh, env=RUN) == 0
+    assert gh.started == started
+
+
 def test_a_start_that_failed_turns_the_job_red_and_the_next_run_starts_the_coder_once(
     capsys: pytest.CaptureFixture[str],
 ):
@@ -163,11 +183,11 @@ def test_a_failing_read_of_the_coder_s_runs_starts_nothing_and_fails_the_job(
     assert "Coder not started on #1: gh failed: HTTP 502" in capsys.readouterr().out
 
 
-def test_a_coder_dispatched_on_an_issue_is_named_after_it():
-    """How red_main.py knows that it started; a run the label starts keeps the issue's title."""
+def test_every_run_of_the_coder_is_named_after_its_issue():
+    """How red_main.py knows that one started."""
     workflow = yaml.safe_load((WORKFLOWS / "agent-coder.yml").read_text())
-    named = "inputs.issue && format('Coder on issue {0}', inputs.issue)"
-    assert workflow["run-name"] == f"${{{{ {named} || github.event.issue.title }}}}"
+    named = "Coder on issue ${{ github.event.issue.number || inputs.issue }}:"
+    assert workflow["run-name"] == f"{named} ${{{{ github.event.issue.title }}}}"
 
 
 def test_only_a_red_push_run_on_main_starts_it_one_at_a_time_with_main_s_code():
