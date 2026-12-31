@@ -1,6 +1,6 @@
-# Red main (ADR 0022): when CI or Frontend fails on main, code, not a model, opens one issue for the
-# owner to label `ready-for-agent` (tools/red_main.py). While it lasts, agent-merge.yml merges only
-# the PR that closes that issue.
+# Red main (ADR 0022, 0029): when CI or Frontend fails on main, code, not a model, opens one issue
+# and starts the coder on it (tools/red_main.py). While it lasts, agent-merge.yml merges only the PR
+# that closes that issue.
 name: Red main
 
 on:
@@ -29,11 +29,13 @@ jobs:
     permissions:
       contents: read
       issues: write
+      actions: write # gh workflow run, to start the coder
+      pull-requests: read # whether the coder already opened its PR
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Open one issue, unless one is open
+      - name: Open one issue, unless one is open, and start the coder on it
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
