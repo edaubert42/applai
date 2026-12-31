@@ -93,6 +93,8 @@ class Application(Base):
     cv_photo_reason: Mapped[str | None]
     cv_warning: Mapped[str | None]
     cv_error: Mapped[str | None]
+    # The CV's contract as checked by hand (apply.by_hand_check.keep_cv); none for the offer's.
+    cv_contract: Mapped[str | None]
     # Copilot (ADR 0014, applai.apply.copilot): when the candidate's click in the extension took the
     # application, the tab it came from, and the language (fr, en) and photo (auto, with,
     # without) they chose; none for an application copilot never took.

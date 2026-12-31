@@ -145,7 +145,7 @@ def open_tab(
     app.resume_asked_at = None
     if app.by_hand_at is not None:
         hand_over(session, app, now)
-        keep_cv(app, state.data_dir)
+        keep_cv(session, app, state.data_dir)
     given: Given = "new_tab"
     if app.copilot_tab_id == tab_id:
         if app.copilot_taken_over_at is None or app.state not in UNFILLED:

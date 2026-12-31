@@ -564,7 +564,8 @@ def test_a_form_that_is_another_applications_drops_it_with_its_letter_and_a_resc
     tmp_path: Path, engine: Engine
 ):
     slot = {**NAME, "label": "Lettre de motivation", "type": "textarea"}
-    backend = Chrome(*WRITTEN, form_read(*FORM_READER_FORM, slot))
+    reads = [form_read(*FORM_READER_FORM, slot), form_read(*FORM_READER_FORM)]
+    backend = Chrome(*WRITTEN, *reads)
     with _client(tmp_path, backend) as client:
         aid = _by_hand(client, f"{SITE}/annonces/7731")
         _written(client, aid, None)
@@ -584,11 +585,15 @@ def test_a_form_that_is_another_applications_drops_it_with_its_letter_and_a_resc
         assert client.post(f"/api/applications/{kept}/drop", json=drop, headers=HERE).is_success
         assert client.post(f"/api/applications/{aid}/rescue", headers=HERE).status_code == 204
         read, again = _shown(client, aid), _add(client, f"{SITE}/annonces/7731").status_code
+        letter = _texts(engine, aid)[0].text
+        reread = client.post(f"/api/applications/{aid}/read-again", headers=HERE)
 
     assert (dropped.state, dropped.duplicate_of_id) == ("dropped", kept)
     assert texts == [(NO_FIELD, "cover_letter", "pending")]
     assert (read, again) == ([(2, "cover_letter")], 409)  # for good: not by hand again
     assert get_application(engine, aid).by_hand_at is None
+    assert reread.status_code == 202  # a form with no slot for it now: it stays stored
+    assert [(t.field_index, t.text) for t in _texts(engine, aid)] == [(NO_FIELD, letter)]
 
 
 @pytest.mark.parametrize("texts", [0, 1])
@@ -633,29 +638,37 @@ def test_added_by_hand_after_an_ask_the_ask_ends_and_the_tab_copilot_had_resumes
 
 
 @pytest.mark.parametrize(
-    ("made", "lang", "title"),
+    ("tailored", "checked", "title", "suffix"),
     [
-        (None, "fr", HEADLINE),  # tailored once the tab is given
-        ("tailored", "fr", "Ingénieure données"),
-        ("checked", "fr", "Ingénieure analytique"),
-        ("checked", "en", HEADLINE),  # its CV in another language than the application's
+        (False, None, HEADLINE, False),  # tailored once the tab is given
+        (True, None, "Ingénieure données", False),
+        (False, ("fr", "permanent"), "Ingénieure analytique", False),
+        (True, ("fr", "permanent"), "Ingénieure analytique", False),  # checked since tailored
+        (False, ("fr", "internship"), "Ingénieure analytique", True),  # not the offer's contract
+        (False, ("en", "permanent"), HEADLINE, False),  # not the application's language
     ],
 )
 def test_a_cv_already_made_is_kept_and_with_none_one_is_tailored(
-    tmp_path: Path, engine: Engine, made: str | None, lang: str, title: str
+    tmp_path: Path,
+    engine: Engine,
+    tailored: bool,
+    checked: tuple[str, str] | None,
+    title: str,
+    suffix: bool,
 ):
     write_profile_without_cv_sources(tmp_path)  # its CV sources in place of its fixed CV
     demo_cv_sources(tmp_path, "fr", "en")
     backend = Models()
     backend.results["review"] = deque([AgentResult(output={"problems": []}, usage=USAGE)])
-    choice = {"title": "Ingénieure analytique", "contract": "permanent", "photo": False}
     with chrome_client(tmp_path, backend) as client:
         aid = _by_hand(client)
-        if made == "tailored":  # on copilot, before it was by hand
+        if tailored:  # on copilot, before it was by hand
             with Session(engine) as session, session.begin():
                 app = session.get_one(Application, aid)
-                app.cv_headline, app.cv_photo = title, "without"
-        if made == "checked":
+                app.cv_headline, app.cv_photo = "Ingénieure données", "without"
+        if checked:
+            lang, contract = checked
+            choice = {"title": "Ingénieure analytique", "contract": contract, "photo": False}
             checks = f"/api/applications/{aid}/check"
             assert client.post(checks, json={**choice, "lang": lang}, headers=HERE).is_success
         _resume(client, aid)
@@ -665,5 +678,6 @@ def test_a_cv_already_made_is_kept_and_with_none_one_is_tailored(
     assert backend.names.count(TAILORING) == (title == HEADLINE)
     app = get_application(engine, aid)
     assert (app.cv_headline, app.cv_photo, app.cv_error) == (title, "without", None)
-    text = PdfReader(io.BytesIO(cv.content)).pages[0].extract_text()
-    assert title.lower() in " ".join(text.split()).lower()
+    text = " ".join(PdfReader(io.BytesIO(cv.content)).pages[0].extract_text().split()).lower()
+    assert title.lower() in text
+    assert ("stage 6 mois" in text) == suffix

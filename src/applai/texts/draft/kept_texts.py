@@ -9,6 +9,7 @@ than its field's max_chars, or that the candidate rejected, is put in no field, 
 stored, and Drafting writes that field."""
 
 from collections import Counter
+from datetime import datetime
 from typing import Any
 
 from sqlalchemy import Select, func, select
@@ -50,6 +51,15 @@ def place(session: Session, application: Application, page: range | None) -> Non
             answer.field_index, answer.label = at, fields[at]["label"]
 
 
+def first_read(session: Session, application: Application) -> datetime | None:
+    """When the form was first read: a resumed application's older texts were written by hand."""
+    read = select(func.min(StateChange.changed_at)).where(
+        StateChange.application_id == application.id,
+        StateChange.to_state == ApplicationState.FORM_CAPTURED,
+    )
+    return session.scalar(read)
+
+
 def in_fields(application_id: int) -> Select[DraftAnswer]:
     """The application's answers that a field of its form takes: all but the texts kept in none."""
     of_it = select(DraftAnswer).where(DraftAnswer.application_id == application_id)
@@ -71,11 +81,7 @@ def _letter(
 ) -> DraftAnswer | None:
     """The letter written by hand, in no field yet or in an earlier page's slot: the one older
     than the first read of the form."""
-    read = select(func.min(StateChange.changed_at)).where(
-        StateChange.application_id == application.id,
-        StateChange.to_state == ApplicationState.FORM_CAPTURED,
-    )
-    first = session.scalar(read)
+    first = first_read(session, application)
     letters = (t for t in texts if t.kind == COVER_LETTER and _usable(t))
     return next((t for t in letters if first is None or t.created_at < first), None)
 

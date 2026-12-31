@@ -185,18 +185,20 @@ def _required_empty(field: ReviewedField) -> bool:
 def attachments(  # noqa: PLR0913 - each argument a fact Review reads, as review_form holds them
     data_dir: Path, profile: Profile, fields: list[ReviewedField],
     offer: tuple[str, str, str | None, str | None, str], cv_headline: str | None,
-    letter: str | None, language: str | None = None,
+    letter: str | None, language: str | None = None, checked_contract: str | None = None,
 ) -> dict[str, Any]:  # fmt: skip
     """What Filling attached, as sent. The CV's title line is the tailored one, else its
     source's for the offer's contract (applai.texts.cv_tailoring.chosen_source); a fixed CV, with no
     cv_sources, has none. The letter's subject and text are those it renders (applai.texts.letter).
-    language is the one the candidate chose in the extension, if any."""
+    language is the one the candidate chose in the extension, if any; checked_contract, the CV's
+    checked by hand."""
     company, title, description, contract, url = offer
     files = {slot: _named(f, slot) for f in fields for slot in f.slots}
     sent: dict[str, Any] = {}
     if CV in files:
         line = cv_headline
-        if source := source_line(data_dir, profile, (title, description, contract), language):
+        offer_text = (title, description, contract)
+        if source := source_line(data_dir, profile, offer_text, language, checked_contract):
             line = cv_headline + source[1] if cv_headline else source[0]
         sent[CV] = {"title_line": line, "tailored": cv_headline is not None, "file": files[CV]}
     if COVER_LETTER in files:
