@@ -108,9 +108,8 @@ def _answered(
         application = _locked(session, application_id)
         if application.state != start:  # refused -> sent only: any state -> sent is a send
             raise HTTPException(409, f"Application {application_id} is {application.state}.")
-        if not undo and application.refusal_quote is not None:  # confirmed: no notice left
-            application.refusal_seen_at = utc(request.app.state.clock())
-            kept_replies.refused(session, application_id, application.refusal_seen_at)
+        if not undo and application.refusal_quote is not None:  # confirmed: its reply is seen
+            kept_replies.refused(session, application_id, utc(request.app.state.clock()))
         if undo:  # not a refusal, says the candidate: no longer shown as one, sure or probable
             application.refusal_quote = application.refusal_received_at = None
             kept_replies.forget(session, application_id, "refusal", "probable_refusal")

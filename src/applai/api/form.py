@@ -23,10 +23,9 @@ from applai.form.review import screen
 from applai.form.sent import sent_file
 from applai.models import FILL_AGAIN, LOCAL_USER_ID, Application, Offer, forget_fill, stop
 from applai.models.base import utc
-from applai.offers import duplicates
+from applai.offers import company_contact, duplicates
 from applai.orchestrator import FILL_AGAIN_STATES, Actor, ApplicationState, TransitionError, move
 from applai.pipeline.drafting import draft_in_background
-from applai.pipeline.review import review_in_background
 from applai.profile import ProfileError, load_profile
 from applai.run_lock import RunLock
 from applai.texts import correct, form_reader
@@ -170,7 +169,8 @@ def read_again(
     except AlreadyRunning:
         raise busy from None
     try:
-        others = (DRAFTING, CV_TAILORING, FORM_FILLER)
+        # The check for a company contact, on fast apply: the Review it precedes may send.
+        others = (DRAFTING, CV_TAILORING, FORM_FILLER, company_contact.AGENT)
         if application_id in runner.running() or any(runner.held(a, lock.on) for a in others):
             raise busy
         application.form_agent_error = application.form_agent_reason = None
@@ -271,9 +271,7 @@ def retry_review(
     if cast(CursorResult[Any], taken).rowcount != 1:
         raise HTTPException(409, f"Application {application_id} is not waiting for Review.")
     s = request.app.state
-    later.add_task(
-        review_in_background, s.engine, s.data_dir, watch.runner, application_id, s.clock
-    )
+    later.add_task(s.review, s.engine, s.data_dir, watch.runner, application_id, s.clock)
 
 
 @router.get("/applications/{application_id}/screenshot")

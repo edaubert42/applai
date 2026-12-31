@@ -65,6 +65,9 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - uses: anthropics/claude-code-action@e5812cd75691ca7bbfc57c0ecf4441db3a1ab7dd # v1.0.281
+        env:
+          # Not --max-turns: the action would fail finished runs over it (#1576).
+          CLAUDE_CODE_MAX_TURNS: 60
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           allow_fork_prs: "false"
@@ -78,7 +81,6 @@ jobs:
           claude_args: |
             --model ${{ (contains(github.event.issue.labels.*.name, 'hard') || contains(github.event.pull_request.labels.*.name, 'hard')) && 'claude-opus-5-6' || 'claude-sonnet-5-6' }}
             --effort ${{ (contains(github.event.issue.labels.*.name, 'hard') || contains(github.event.pull_request.labels.*.name, 'hard')) && 'high' || 'medium' }}
-            --max-turns 60
             --allowedTools "Read,Edit,Write,Glob,Grep,Bash(uv:*),Bash(python3 tools/*),Bash(git:*),Bash(gh issue view:*),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr comment:*),Bash(gh run view:*),Bash(gh run list:*),Bash(npm ci:*),Bash(npm run:*),Bash(npm test:*)"
 
   on-ci-failure:
@@ -160,6 +162,9 @@ jobs:
         run: gh run view "$RUN_ID" --log-failed | tail -n 120 > "$RUNNER_TEMP/ci-failed.log" || true
       - if: steps.target.outputs.go == 'true'
         uses: anthropics/claude-code-action@e5812cd75691ca7bbfc57c0ecf4441db3a1ab7dd # v1.0.281
+        env:
+          # Not --max-turns: the action would fail finished runs over it (#1576).
+          CLAUDE_CODE_MAX_TURNS: 40
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           allow_fork_prs: "false"
@@ -170,7 +175,6 @@ jobs:
           claude_args: |
             --model claude-sonnet-5-6
             --effort medium
-            --max-turns 40
             --allowedTools "Read,Edit,Write,Glob,Grep,Bash(uv:*),Bash(python3 tools/*),Bash(git:*),Bash(gh run view:*),Bash(gh pr view:*),Bash(gh pr comment:*),Bash(npm ci:*),Bash(npm run:*),Bash(npm test:*)"
           prompt: |
             You are the fixer agent of ${{ github.repository }}. CI run ${{ steps.target.outputs.run_id }} failed
@@ -278,6 +282,9 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - if: steps.verdicts.outputs.go == 'true'
         uses: anthropics/claude-code-action@e5812cd75691ca7bbfc57c0ecf4441db3a1ab7dd # v1.0.281
+        env:
+          # Not --max-turns: the action would fail finished runs over it (#1576).
+          CLAUDE_CODE_MAX_TURNS: 100
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           allow_fork_prs: "false"
@@ -287,7 +294,6 @@ jobs:
           claude_args: |
             --model ${{ steps.verdicts.outputs.count >= 2 && 'claude-opus-5-6' || 'claude-sonnet-5-6' }}
             --effort ${{ steps.verdicts.outputs.count >= 2 && 'high' || 'medium' }}
-            --max-turns 100
             --allowedTools "Read,Edit,Write,Glob,Grep,Bash(uv:*),Bash(python3 tools/*),Bash(git:*),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh issue view:*),Bash(gh pr comment:*),Bash(npm ci:*),Bash(npm run:*),Bash(npm test:*)"
           prompt: |
             You are the fixer agent of ${{ github.repository }}. The reviewer asked for changes on
@@ -362,6 +368,9 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - if: steps.target.outputs.go == 'true'
         uses: anthropics/claude-code-action@e5812cd75691ca7bbfc57c0ecf4441db3a1ab7dd # v1.0.281
+        env:
+          # Not --max-turns: the action would fail finished runs over it (#1576).
+          CLAUDE_CODE_MAX_TURNS: 100
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           allow_fork_prs: "false"
@@ -371,7 +380,6 @@ jobs:
           claude_args: |
             --model ${{ steps.target.outputs.hard == 'true' && 'claude-opus-5-6' || 'claude-sonnet-5-6' }}
             --effort ${{ steps.target.outputs.hard == 'true' && 'high' || 'medium' }}
-            --max-turns 100
             --allowedTools "Read,Edit,Write,Glob,Grep,Bash(uv:*),Bash(python3 tools/*),Bash(git:*),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh issue view:*),Bash(gh pr comment:*),Bash(npm ci:*),Bash(npm run:*),Bash(npm test:*)"
             --disallowedTools "Bash(git push --force:*),Bash(git push -f:*),Bash(git push --force-with-lease:*),Bash(git rebase:*),Bash(git reset --hard:*)"
           prompt: |

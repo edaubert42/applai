@@ -345,16 +345,26 @@ def test_what_the_candidate_undoes_takes_its_rows_away_and_leaves_the_others(
     assert left == {(other, "exchange"), *((inbox.app_id, kind) for kind in kept)}
 
 
-def test_a_refusal_marked_seen_in_the_header_is_seen_here_too(inbox: Inbox):
+def test_the_routes_of_the_header_s_old_notice_of_refusals_are_gone(inbox: Inbox):
     inbox.read("refusal", sure=False)
-    inbox.read("exchange")
-    [shown] = inbox.http.get("/api/refusals/unseen").json()
-
-    seen = {"received_at": shown["refusal_received_at"]}
+    seen = {"received_at": AT}
     url = f"/api/applications/{inbox.app_id}/refusal/seen"
-    assert inbox.http.post(url, json=seen).status_code == 204
 
-    assert inbox.kinds() == [("exchange", False), ("probable_refusal", True)]
+    assert inbox.http.get("/api/refusals/unseen").status_code == 404
+    assert inbox.http.post(url, json=seen).status_code == 404
+    assert inbox.kinds() == [("probable_refusal", False)]
+
+
+@pytest.mark.parametrize("status", ["cancelled", "done"])
+def test_an_interview_s_card_has_no_start_once_its_round_is_cancelled(inbox: Inbox, status: str):
+    inbox.read("interview", **SETS)
+    [round] = inbox.http.get(f"/api/applications/{inbox.app_id}/rounds").json()
+    url = f"/api/applications/{inbox.app_id}/rounds/{round['id']}"
+
+    assert inbox.http.patch(url, json={"status": status}).status_code == 204
+
+    starts = None if status == "cancelled" else START_UTC
+    assert [row["starts_at"] for row in inbox.replies()] == [starts]
 
 
 def test_the_migration_copies_the_refusals_not_seen_yet_and_changes_no_application(
@@ -375,14 +385,12 @@ def test_the_migration_copies_the_refusals_not_seen_yet_and_changes_no_applicati
     app = create_app(data_dir, frontend_dir=data_dir / "no-frontend")
     with TestClient(app, base_url="http://127.0.0.1") as client:
         found = client.get("/api/replies").json()
-        unseen = client.get("/api/refusals/unseen").json()
 
     assert [(r["application_id"], r["kind"], r["seen"]) for r in found] == [
         (ids[1], "probable_refusal", False),
         (ids[0], "refusal", False),
     ]
     assert {(row["quote"], row["received_at"]) for row in found} == {(QUOTE, AT)}
-    assert [row["id"] for row in unseen] == [ids[1], ids[0]]
     after = _applications(data_dir)  # with the columns of the migrations after it
     assert [{key: row[key] for key in before[0]} for row in after] == before
 

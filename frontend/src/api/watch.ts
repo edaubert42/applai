@@ -1,17 +1,21 @@
-/** The scan and the refusals read in the mailbox, as src/applai/api/watch.py serves them. */
+/** The scan and the replies read in the mailbox, as src/applai/api/watch.py serves them. */
 
 import { request, requestEmpty } from "./client";
 
-/** A refusal read in a mail that the candidate has not marked seen; on a sent application, a probable one. */
-export interface UnseenRefusal {
+/** A company's reply read in a mail that the candidate has not cleared. */
+export interface Reply {
   id: number;
+  application_id: number;
   company: string;
   title: string;
-  state: "sent" | "refused";
-  refusal_received_at: string | null;
-  quote: string;
   /** The company's logo file, as on its review card. */
   logo: string | null;
+  kind: "interview" | "exchange" | "refusal" | "probable_refusal";
+  quote: string;
+  received_at: string;
+  /** The start of its interview round, when known and not cancelled. */
+  starts_at: string | null;
+  seen: boolean;
 }
 
 export interface ScanStatus {
@@ -37,9 +41,9 @@ export interface ScanStatus {
 }
 
 export const watchApi = {
-  /** « Vu »: the refusal read in the mail received at that date (409 if it is no longer the stored one). */
-  refusalSeen: (id: number, received_at: string) => requestEmpty("POST", `/api/applications/${id}/refusal/seen`, { received_at }),
-  unseenRefusals: () => request<UnseenRefusal[]>("GET", "/api/refusals/unseen"),
+  replies: () => request<Reply[]>("GET", "/api/replies"),
+  seeReplies: (ids: number[]) => requestEmpty("POST", "/api/replies/seen", { ids }),
+  clearReplies: (ids: number[]) => requestEmpty("POST", "/api/replies/clear", { ids }),
   scanStatus: () => request<ScanStatus>("GET", "/api/scan"),
   startScan: () => request<unknown>("POST", "/api/scan"),
   stopScan: () => requestEmpty("POST", "/api/scan/stop"),

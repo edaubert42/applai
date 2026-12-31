@@ -32,6 +32,7 @@ from applai.bench.drafting import OfferCase, case_fields
 from applai.bench.triage import DEMO_DIR
 from applai.form.fill_files import SCREENSHOT
 from applai.form.filling import plan_in_background
+from applai.form.review_form import Review
 from applai.models import Application, Offer
 from applai.orchestrator import Actor, ApplicationState, move
 from applai.pipeline.review import review_in_background
@@ -95,16 +96,26 @@ def fill_key(plan: Plan) -> str:
     return hashlib.sha256(json.dumps(plan, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
 
 
-def fill_in_background(
-    engine: Engine, data_dir: Path, runner: AgentRunner, application_id: int, clock: Clock
+def fill_in_background(  # noqa: PLR0913 - as plan_in_background, and the Review after it
+    engine: Engine,
+    data_dir: Path,
+    runner: AgentRunner,
+    application_id: int,
+    clock: Clock,
+    review: Review = review_in_background,
 ) -> None:
-    """Plan the application's fill, then replay its recorded fill and review it."""
+    """Plan the application's fill, then replay its recorded fill and review it with review."""
     plan_in_background(engine, data_dir, runner, application_id, clock)
-    replay_fill(engine, data_dir, runner, application_id, clock)
+    replay_fill(engine, data_dir, runner, application_id, clock, review)
 
 
-def replay_fill(
-    engine: Engine, data_dir: Path, runner: AgentRunner, application_id: int, clock: Clock
+def replay_fill(  # noqa: PLR0913 - as fill_in_background
+    engine: Engine,
+    data_dir: Path,
+    runner: AgentRunner,
+    application_id: int,
+    clock: Clock,
+    review: Review = review_in_background,
 ) -> None:
     """Replay the recorded fill of an application whose fill is planned, then review it."""
     with Session(engine) as session, session.begin():
@@ -123,4 +134,4 @@ def replay_fill(
         directory.mkdir(parents=True, exist_ok=True)
         (directory / SCREENSHOT).write_bytes(screenshot)
         move(session, application, ApplicationState.FILLED, Actor.FILLING)
-    review_in_background(engine, data_dir, runner, application_id, clock)
+    review(engine, data_dir, runner, application_id, clock)
