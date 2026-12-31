@@ -115,10 +115,11 @@ def letter_problem(
 
 def letter_floor(field: dict[str, Any], low: int) -> tuple[int, int]:
     """The fewest words and paragraphs of a letter's body in its field: low and those of
-    LETTER_PARAGRAPHS, or one of each when its max_chars has no room for low words: Drafting is
-    then told the most characters alone (body_room), and any length within them passes."""
+    LETTER_PARAGRAPHS, or one of each when its max_chars has no room for a full letter
+    (LETTER_WORDS), whatever low is: a letter drafted there at any length is then written again,
+    shortened or changed by a passage at any length too, within the characters told (body_room)."""
     limit = field.get("max_chars")
-    if limit and limit < low * _ROOM_PER_WORD:
+    if limit and limit < LETTER_WORDS[0] * (1 - WORDS_MARGIN) * _ROOM_PER_WORD:
         return 1, 1
     return low, LETTER_PARAGRAPHS[0]
 

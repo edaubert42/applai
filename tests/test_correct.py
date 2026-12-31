@@ -645,6 +645,23 @@ def test_a_short_letter_over_its_fields_max_chars_is_refused_and_the_long_one_ke
     assert retried.status_code == 200 and [label.note for label in _labels(engine)] == ["short"]
 
 
+def test_a_short_letter_of_any_length_passes_in_a_box_too_small_for_a_full_one(
+    data_dir: Path, engine: Engine
+):
+    small = [[{"text": "Votre équipe m'intéresse.", "facts": ["F1"]}]]
+    application_id, _, letter_id = _drafted_with_letter(engine)
+    with Session(engine) as session, session.begin():
+        session.get_one(Application, application_id).form_fields = [
+            LETTER_FIELDS[0], {**LETTER_FIELDS[1], "max_chars": 2249},
+        ]  # fmt: skip
+
+    with client_with(data_dir, FakeBackend([_letter_result(small), _supported(1)])) as client:
+        res = client.post(f"/api/applications/{application_id}/draft/{letter_id}/short")
+
+    assert res.status_code == 200, res.text
+    assert "Votre équipe m'intéresse." in _answer(engine, letter_id).text
+
+
 def test_two_remarks_on_answer_1_draft_only_answer_1_once_with_both_remarks_and_instruction(
     data_dir: Path, engine: Engine
 ):
