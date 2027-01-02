@@ -296,7 +296,9 @@ test("agent stops the loop: nothing is typed, nothing is posted as filled", asyn
 });
 
 // A link of the page, as applyHref reads it, in a form or not; the offer's page, whose form is a step away.
-const link = (text, href, inForm = false) => ({ textContent: text, href, getAttribute: () => null, closest: () => (inForm ? {} : null) });
+const words = (data) => ({ nodeType: 3, data });
+const element = (localName, ...childNodes) => ({ nodeType: 1, localName, childNodes });
+const link = (text, href, inForm = false) => ({ ...element("a", words(text)), href, getAttribute: () => null, closest: () => (inForm ? {} : null) });
 const OFFER = "https://jobs.lever.co/pivoine-analytics/4f2a-data-engineer";
 const FOLLOW = (url) => ({ answer: "follow", actions: [], url });
 
@@ -385,12 +387,23 @@ test("a sentence with « interested » in it is not followed", () => {
 });
 
 test("« intéressé(e) » is followed, « intéresser », « intéressantes » and « intéressement » are not", () => {
-  for (const label of ["Je suis intéressé(e)", "Je suis intéressé·e", "Je suis intéressée", "Intéressé"]) {
+  for (const label of ["Je suis intéressé(e)", "Je suis intéressé·e", "Je suis intéressée", "Intéressé", "Intéressés ?", "Vous êtes intéressées ?",
+    "Intéressé·e·s"]) {
     assert.equal(followed(link(label, FORM)), FORM, label);
   }
   for (const label of ["Ces offres peuvent vous intéresser", "Offres intéressantes", "Intéressement et participation"]) {
     assert.equal(followed(link(label, FORM)), null, label);
   }
+});
+
+test("a link's label is its shown text: its <style> and SVG title are not read, slotted text in a shadow root is", () => {
+  const icon = element("svg", element("title", words("arrow")), element("style", words("path { fill: red }")));
+  const slot = { ...element("slot"), tagName: "SLOT", assignedNodes: () => [words("I'm interested")] };
+  const button = { ...element("x-button"), shadowRoot: { childNodes: [element("style", words(":host { display: block }")), slot] } };
+  for (const childNodes of [[element("style", words("a { color: red }")), words("I'm interested"), icon], [button, icon]]) {
+    assert.equal(followed({ ...link("", FORM), childNodes }), FORM);
+  }
+  assert.equal(followed({ ...link("", FORM), childNodes: [element("style", words(".apply {}")), words("Nos offres")] }), null);
 });
 
 test("« I'm interested » inside a form or off the web is left alone; after « You may also be interested in » it is followed", () => {

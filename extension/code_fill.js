@@ -75,10 +75,16 @@ export function googleSignIn(root, click) {
 // saying « intéressé(e) », or labelled only « I'm interested », which applAI may follow; else null.
 export function applyHref(root) {
   root ??= document;
-  const APPLY = /\b(postuler|candidater|apply)\b|\binteressee?\b|^i (m|am) interested$/;
+  const APPLY = /\b(postuler|candidater|apply)\b|\binteressee?s?\b|^i (m|am) interested$/;
   const fold = (text) => (text ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z]+/g, " ").trim();
+  const textOf = (node) => { // the label as shown, as send.js's; an SVG's title is a tooltip
+    if (node.nodeType === 3) return node.data;
+    if (["style", "script", "title"].includes(node.localName)) return "";
+    const slotted = node.tagName === "SLOT" ? node.assignedNodes() : [];
+    return [...(slotted.length ? slotted : (node.shadowRoot ?? node).childNodes)].map(textOf).join("");
+  };
   const link = [...root.querySelectorAll("a[href]")].find((a) => !a.closest("form") && /^https?:/.test(a.href) &&
-    [a.textContent, a.getAttribute("aria-label")].some((label) => APPLY.test(fold(label))));
+    [textOf(a), a.getAttribute("aria-label")].some((label) => APPLY.test(fold(label))));
   return link && link.href.length <= 2000 ? link.href : null;
 }
 
