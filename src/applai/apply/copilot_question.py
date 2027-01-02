@@ -32,6 +32,7 @@ from applai.form.fill_queue import page_keys
 from applai.models import LOCAL_USER_ID, Application, DraftAnswer, Offer
 from applai.orchestrator import ApplicationState
 from applai.profile import Profile
+from applai.refusal import Refusal
 from applai.texts import drafting
 from applai.texts.adjust import kept_error
 from applai.texts.draft.agent import AGENT as DRAFTING
@@ -52,11 +53,11 @@ class Question(BaseModel):
     instruction: str | None = Field(None, max_length=2000)
 
 
-class Refused(Exception):
+class Refused(Refusal):
     """The application takes no question now: why."""
 
 
-class BadField(Exception):
+class BadField(Refusal):
     """The box is no text or textarea of the page code fills: why."""
 
 
@@ -84,7 +85,8 @@ def ask(
         try:
             [row] = drafting.draft_items(runner, database, *ids, *asked)
             if row.missing is not None:
-                raise DraftingError(f"Drafting found no fact to answer field {question.field}.")
+                why = f"Drafting found no fact to answer field {question.field}."
+                raise DraftingError(why, "refused_no_fact")
             judge_answers(runner, database, *ids, [row], profile, fields, o.company)
             _store(database, application_id, (read, len(fields)), question.label, row)
         except Exception as error:  # these messages hold no candidate data
@@ -99,17 +101,18 @@ def _box(application: Application, n: int) -> int:
     aid, state = application.id, application.state
     copilot = application.copilot_at is not None and application.by_hand_at is None
     if not copilot or not application.code_read:
-        raise Refused(f"Application {aid}'s form was not read by code on copilot: write it there.")
+        why = f"Application {aid}'s form was not read by code on copilot: write it there."
+        raise Refused(why, "refused_unread_box")
     if not drafting.drafts_open(application, copilot=True):
-        raise Refused(f"Application {aid} is {state}: its texts are closed.")
+        raise Refused(f"Application {aid} is {state}: its texts are closed.", "refused_texts_closed")
     planning = application.fill_plan is None and application.fill_error is None
     if state == ApplicationState.ANSWERS_CHECKED and planning:
-        raise Refused(f"Application {aid}'s fill is being planned: ask after.")
+        raise Refused(f"Application {aid}'s fill is being planned: ask after.", "refused_planning")
     fields = application.fields_to_fill
     on = list(page_keys(fields))
     read = application.read_at.get(on[n]) if n < len(on) else None
     if read is None or fields[on[n]]["type"] not in ("text", "textarea"):
-        raise BadField(f"Field {n} is no text box applAI read in the page.")
+        raise BadField(f"Field {n} is no text box applAI read in the page.", "refused_unread_box")
     return read
 
 
@@ -139,8 +142,10 @@ def _store(
         refill(session, application, answer, before)  # past drafted: accepted, the page gets it
         moved = (application.state in EARLY) != early or not application.code_read
         moved = moved or len(application.form_fields or []) != seen
-        if moved or not drafting.drafts_open(application, copilot=True):
-            raise DraftingError(f"Application {application_id} moved while it was drafted.")
+        closed = not drafting.drafts_open(application, copilot=True)
+        if moved or closed:
+            why = f"Application {application_id} moved while it was drafted."
+            raise DraftingError(why, "refused_texts_closed" if closed else None)
         at = {r: i for i, r in application.read_at.items()}.get(read)
         application.form_fields = _asked(application.form_fields or [], read, words)
         if application.fill_fields is not None and at is not None:

@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from applai.models import AgentRun
 from applai.profile import Diffusion, FactStatus, Profile
+from applai.refusal import Refusal
 from applai.texts.draft.answer import (
     COVER_LETTER,
     LETTER_WORDS,
@@ -35,7 +36,7 @@ ANSWER_TOO_LONG = "answer_too_long"  # likewise, an answer over its max_chars or
 type Drafted = tuple[str, dict[str, Any], list[dict[str, Any]], str]
 
 
-class DraftingError(Exception):
+class DraftingError(Refusal):
     """An application not drafted. The message names facts by id, never their text."""
 
 

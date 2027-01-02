@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy.orm import Session
 
 from applai.models import Application
+from applai.refusal import Refusal
 from applai.texts.draft.answer import AnswerStatus
 
 
@@ -58,7 +59,7 @@ class NotFound(Exception):
     """No such application of the candidate, or no such answer of the application."""
 
 
-class GateRefused(Exception):
+class GateRefused(Refusal):
     """The application is not drafted, or an answer is not accepted nor edited yet."""
 
 

@@ -116,9 +116,8 @@ def rewrite(
             hold_write_lock(session)  # a tab posted now (copilot_tab) is read, or sees this run
             application = owned_application(session, user_id, application_id)
             if not drafts_open(application, copilot=True):  # drafted, by hand, or copilot
-                raise GateRefused(
-                    f"Application {application_id} is {application.state}, not drafted."
-                )
+                why = f"Application {application_id} is {application.state}, not drafted."
+                raise GateRefused(why, "refused_texts_closed")
             current = gate_answers(session, application)
             by_id = {answer.id: answer for answer in current}
             state = application.rewrite_state
@@ -147,7 +146,7 @@ def rewrite(
                 )  # fmt: skip
                 rules_saved = True
                 application.rewrite_state = {"key": key, "done": sorted(done), "rules_saved": True}
-        errors: list[str] = []
+        errors: list[AgentError | DraftingError] = []
         for aid in remaining:
             items = by_answer.get(aid, [])
             said = [{"passage": r.passage, "text": r.text} for r in items]
@@ -175,16 +174,18 @@ def rewrite(
                 redraft(runner, database, asked, profile, _record)
                 done.add(aid)
             except (AgentError, DraftingError) as error:
-                errors.append(str(error))
+                errors.append(error)
             except Exception as error:
                 _set_draft_error(
                     database, application_id, type(error).__name__, key, done, rules_saved
                 )
                 raise
         if errors:
-            message = "; ".join(errors)
+            message = "; ".join(map(str, errors))
             _set_draft_error(database, application_id, message, key, done, rules_saved)
-            raise DraftingError(message)
+            codes = {e.code if isinstance(e, DraftingError) else None for e in errors}
+            # One reason for all of them, else none to say.
+            raise DraftingError(message, codes.pop() if len(codes) == 1 else None)
         with Session(database) as session, session.begin():
             application = session.get_one(Application, application_id)
             if drafts_open(application, copilot=True):

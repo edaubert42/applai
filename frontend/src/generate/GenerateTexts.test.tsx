@@ -209,7 +209,7 @@ describe("the offer page's cover letter and answers", () => {
   it("keeps the text and the remark when the rewrite fails, and rewrites again", async () => {
     let attempt = 0;
     await openPage({
-      [REWRITE]: () => (++attempt === 1 ? new Response("bad gateway", { status: 502 }) : aDraft([{ ...letter, text: "Lettre réécrite." }])),
+      [REWRITE]: () => (++attempt === 1 ? Response.json({ detail: "refused_no_fact" }, { status: 502 }) : aDraft([{ ...letter, text: "Lettre réécrite." }])),
     }, "fr", aDraft([letter]));
     const area = await block(fr["generate.letter"]).findByRole("region", { name: fr["correct.highlight_area"].replace("{label}", "Lettre de motivation") });
     selectPassage(area, "quais");

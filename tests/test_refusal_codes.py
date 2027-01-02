@@ -1,5 +1,6 @@
 """The routes the extension words (copilot's start and preview, the scan of a page, Take over, the
-send recorded by hand) refuse with a code, and each code has a sentence where it shows."""
+send recorded by hand, a text's rewrite, variants, pick and new answer) refuse with a code, and
+each code has a sentence where it shows."""
 
 import json
 import re
@@ -31,6 +32,15 @@ MODULES = [
         "apply/by_hand",
         "apply/copilot_send",
         "api/apply",
+        "api/panel_route",
+        "api/texts",
+        "api/form",
+        "apply/code_refill",
+        "apply/copilot_question",
+        "texts/adjust",
+        "texts/drafting",
+        "texts/variants",
+        "texts/gate/rewrite",
     )
 ]
 EXTENSION_LOCALES = ROOT / "extension" / "locales"
@@ -42,6 +52,8 @@ CODES = (
     | {"tab_lost", "tab_gone", "other_tab", "tab_closed", "by_hand", "not_copilot"}
     | {"no_offer", "unreadable", "dropped_on", "demo", "watch_off", "added_meanwhile", "filling"}
     | {"language_chosen:fr", "language_chosen:en", "no_cv:fr", "no_cv:en"}
+    | {"drafting", "planning", "texts_closed", "changed", "no_fact", "unread_box"}  # a text's
+    | {"no_variant", "retry"}
 )
 
 
@@ -72,7 +84,11 @@ def test_every_refusal_code_has_a_sentence_wherever_it_shows():
 
 @pytest.mark.parametrize(
     ("folder", "file", "code"),
-    [("extension", "en.js", "refused_language_chosen.fr"), ("web", "fr.json", "refused_by_hand")],
+    [
+        ("extension", "en.js", "refused_language_chosen.fr"),
+        ("extension", "fr.js", "refused_no_variant"),
+        ("web", "fr.json", "refused_by_hand"),
+    ],
 )
 def test_a_code_removed_from_one_dictionary_is_named(
     tmp_path: Path, folder: str, file: str, code: str
