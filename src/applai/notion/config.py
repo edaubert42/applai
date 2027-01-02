@@ -13,7 +13,8 @@
     interview_status: Entretien  # optional, no default: without it an interview writes nothing
     exchange_status: Échange avec la société  # optional, no default: the same for an exchange
     keep_statuses: [Refusée, Entretien]  # optional: statuses never overwritten by sent_status
-    archived_statuses: [Abandonnée]  # optional: the scan reads no offer with one of these
+    archived_statuses: [Abandonnée]  # optional: the scan reads no offer with one of these, and an
+                                    # archived application's row takes the first
 
 Errors name the file or the property, never a value (ADR 0001).
 """
@@ -62,6 +63,11 @@ class NotionConfig(_Config):
     def fact_statuses(self) -> tuple[str, ...]:
         """The statuses of an interview and an exchange, those configured."""
         return tuple(s for s in (self.interview_status, self.exchange_status) if s)
+
+    @property
+    def archived_status(self) -> str | None:
+        """The status an archived application's row takes, none when none is configured."""
+        return next(iter(self.archived_statuses), None)
 
     def status_of(self, standing: tuple[str, ...]) -> str:
         """The status of the first key of standing() that has one; sent_status always does."""

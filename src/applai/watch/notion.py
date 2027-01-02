@@ -7,7 +7,8 @@ the candidate's (ADR 0003). An offer applAI found itself keeps its origin; only 
 company follow Notion, its logo its company. record_sent() writes a sent application to Notion,
 updating the matching offer row (by URL, or by company and role) or creating one;
 write_progress_in_background() then keeps its status at where the application stands: refused, else
-interview, else exchange, else sent. A refusal and its undo write over any status. An interview, an
+archived, else interview, else exchange, else sent. A refusal, an archive and their undos write over
+any status; without archived_statuses an archive and its undo write nothing. An interview, an
 exchange and their undo write only over sent_status, interview_status or exchange_status: a row the
 candidate moved elsewhere is left alone. A send's write keeps the last two, as refused_status,
 except that an interview moves a row on from exchange_status.
@@ -246,7 +247,11 @@ def standing(app: Application) -> tuple[str, ...]:
     """The keys of notion.yaml that say where a sent application stands, the furthest first."""
     if app.state == ApplicationState.REFUSED:
         return ("refused_status",)
-    dated = (("interview_status", app.interview_at), ("exchange_status", app.exchange_at))
+    dated = (
+        ("archived_status", app.archived_at),
+        ("interview_status", app.interview_at),
+        ("exchange_status", app.exchange_at),
+    )
     return (*(key for key, at in dated if at is not None), "sent_status")
 
 
@@ -254,13 +259,14 @@ def write_progress_in_background(
     database: Engine,
     data_dir: Path,
     application_id: int,
-    fact: Fact | None = None,
+    fact: Fact | Literal["archive"] | None = None,
     *,
     base_url: str | None = None,
 ) -> None:
     """Give the application's Notion row the status of where it stands now (standing). fact is
-    what was just recorded or undone, None for a refusal: without its key, or over a status that
-    is none of applAI's own for a sent application, nothing is written. No matching row: nothing is
+    what was just recorded or undone, None for a refusal: without its key, or for an interview or
+    an exchange over a status that is none of applAI's own for a sent application, nothing is
+    written. No matching row: nothing is
     written, no row is created. One write at a time, each reading the application as it starts, so
     two changes that overlap leave the status of the later one. No row, or one left alone, clears
     no earlier error. Never raises or rolls back."""
@@ -276,13 +282,14 @@ def write_progress_in_background(
                     return
                 title, company, url, stands = offer.title, offer.company, offer.url, standing(app)
             cfg = load_config(data_dir)
-            if fact is not None and getattr(cfg, f"{fact}_status") is None:
+            key = "archived_status" if fact == "archive" else f"{fact}_status"
+            if fact is not None and getattr(cfg, key) is None:
                 return
             name = cfg.properties.status
             page = _find_existing(base_url, cfg, token, url, company, title)
             if page is None:
                 return
-            if fact and client.text(page, name) not in (cfg.sent_status, *cfg.fact_statuses):
+            if fact in ("interview", "exchange") and client.text(page, name) not in (cfg.sent_status, *cfg.fact_statuses):
                 return
             status = client.status_value(page, name, cfg.status_of(stands))
             client.update_page(page, {"properties": {name: status}}, token, base_url)
