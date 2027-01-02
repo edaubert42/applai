@@ -150,6 +150,8 @@ export interface Row {
   archived_at: string | null;
   /** When it was sent, a refusal's undo aside; none when never sent, and for the old workflow's. */
   sent_at: string | null;
+  /** The day Notion says an old workflow's row was sent: changed_at then holds that day, its time means nothing. */
+  sent_on: string | null;
 }
 
 export type Applications = Record<Group, Row[]>;

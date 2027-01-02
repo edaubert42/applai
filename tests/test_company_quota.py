@@ -41,9 +41,10 @@ def _earlier(
     days_ago: int,
     company: str = "Norvane",
     notion_status: str | None = None,
+    sent_days_ago: int | None = None,
 ) -> None:
     """An applAI application in state, which reached it (or was accepted) days_ago, or an
-    old workflow offer with a Notion status, updated days_ago."""
+    old workflow offer with a Notion status, updated days_ago, sent sent_days_ago."""
     with Session(engine) as session, session.begin():
         offer = Offer(
             user_id=1,
@@ -53,6 +54,7 @@ def _earlier(
             state="accepted" if state else "new",
             origin="applai" if state else "old_workflow",
             notion_status=notion_status,
+            notion_sent_on=None if sent_days_ago is None else _ago(sent_days_ago).date(),
             updated_at=_ago(days_ago),
         )
         session.add(offer)
@@ -146,6 +148,17 @@ def test_an_old_workflow_offer_with_an_applied_status_counts_by_its_update_date(
     _earlier(engine, "applied", None, 20, notion_status="Candidature envoyée")
     _earlier(engine, "old-applied", None, 120, notion_status="Candidature envoyée")
     _earlier(engine, "to-apply", None, 2, notion_status="À postuler")
+    _to_review(engine)
+
+    assert _card(client)["quota"]["used"] == 1
+
+
+def test_an_old_workflow_offer_counts_from_the_day_notion_says_it_was_sent(
+    engine: Engine, client: TestClient, tmp_path: Path
+):
+    (tmp_path / "company_limits.yaml").write_text(LIMIT)
+    _earlier(engine, "refused-lately", None, 2, notion_status="Refus", sent_days_ago=120)
+    _earlier(engine, "applied", None, 2, notion_status="Candidature envoyée", sent_days_ago=20)
     _to_review(engine)
 
     assert _card(client)["quota"]["used"] == 1

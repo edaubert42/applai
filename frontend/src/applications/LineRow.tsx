@@ -73,7 +73,9 @@ export default function LineRow({
         ? round && time(round)
         : fact && noted
           ? t(fact === "interview" ? "applications.noted_on" : "applications.since", { day: formatDay(noted) })
-          : formatTime(row.changed_at);
+          : row.sent_on
+            ? formatDay(row.changed_at) // an old workflow row: Notion gives a day, no time
+            : formatTime(row.changed_at);
 
   return (
     <li

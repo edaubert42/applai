@@ -1,11 +1,11 @@
 """Offers handled by the old workflow, read from its Notion database (ADR 0006).
 
 sync_notion() reads every row of the database notion.yaml names and keeps one offer per row,
-keyed by its URL, with origin old_workflow and the row's Notion status copied as text. Read
-only. It creates no application and changes no state: it never calls move(), so the gates stay
-the candidate's (ADR 0003). An offer applAI found itself keeps its origin; only its title and
-company follow Notion, its logo its company. record_sent() writes a sent application to Notion,
-updating the matching offer row (by URL, or by company and role) or creating one;
+keyed by its URL, with origin old_workflow, the row's Notion status copied as text and the day it
+was sent. Read only. It creates no application and changes no state: it never calls move(), so the
+gates stay the candidate's (ADR 0003). An offer applAI found itself keeps its origin; only its
+title and company follow Notion, its logo its company. record_sent() writes a sent application to
+Notion, updating the matching offer row (by URL, or by company and role) or creating one;
 write_progress_in_background() then keeps its status at where the application stands: refused, else
 archived, else interview, else exchange, else sent. A refusal, an archive and their undos write over
 any status; without archived_statuses an archive and its undo write nothing. An interview, an
@@ -91,6 +91,7 @@ class _Row:
     title: str
     company: str
     status: str | None
+    sent_on: date | None
 
 
 def sync_notion(
@@ -134,13 +135,16 @@ def sync_notion(
                     company=row.company,
                     origin=OfferOrigin.OLD_WORKFLOW,
                     notion_status=row.status,
+                    notion_sent_on=row.sent_on,
                 )
             )
             created += 1
             continue
-        followed: dict[str, str | None] = {"title": row.title, "company": row.company}
+        followed: dict[str, str | date | None] = {"title": row.title, "company": row.company}
         if offer.origin == OfferOrigin.OLD_WORKFLOW:
             followed["notion_status"] = row.status
+            if row.sent_on is not None:  # a renamed column must not erase the days
+                followed["notion_sent_on"] = row.sent_on
         else:
             errors.append((row.position, _FOUND_BY_APPLAI))
         changed = {name: value for name, value in followed.items() if getattr(offer, name) != value}
@@ -378,7 +382,7 @@ def write_sent(
         behind = current_status == cfg.exchange_status and status == cfg.interview_status
         if current_status not in cfg.keep_statuses and (behind or current_status not in kept):
             props[n.status] = client.status_value(page, n.status, status)
-        if n.sent_date and not client.has_date(page, n.sent_date):
+        if n.sent_date and client.day(page, n.sent_date) is None:
             props[n.sent_date] = {"date": {"start": day}}
         icon, logo_error = (
             _try_upload_logo(base_url, token, data_dir, logo)
@@ -440,5 +444,8 @@ def _rows(
             elif url in rows:
                 errors.append((position, f"repeats the URL of row {rows[url].position}"))
             else:
-                rows[url] = _Row(position, url, title or "", company or "", values["status"])
+                sent_on = client.day(page, names.sent_date) if names.sent_date else None
+                rows[url] = _Row(
+                    position, url, title or "", company or "", values["status"], sent_on
+                )
     return list(rows.values()), errors

@@ -1,5 +1,5 @@
 import threading
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -78,7 +78,13 @@ def _application(
         return offer.id
 
 
-def _old_workflow_offer(engine: Engine, slug: str, status: str | None, updated_at: datetime) -> int:
+def _old_workflow_offer(
+    engine: Engine,
+    slug: str,
+    status: str | None,
+    updated_at: datetime,
+    sent_on: date | None = None,
+) -> int:
     with Session(engine) as session, session.begin():
         offer = Offer(
             user_id=1,
@@ -87,6 +93,7 @@ def _old_workflow_offer(engine: Engine, slug: str, status: str | None, updated_a
             company="Brindille Logistique",
             origin=OfferOrigin.OLD_WORKFLOW,
             notion_status=status,
+            notion_sent_on=sent_on,
             updated_at=updated_at,
         )
         session.add(offer)
@@ -226,6 +233,7 @@ def test_a_row_has_the_offers_company_title_link_and_the_last_change(
         "answer_late": None,
         "archived_at": None,
         "sent_at": None,
+        "sent_on": None,
     }
 
 
@@ -440,6 +448,7 @@ def test_an_old_workflow_offer_without_a_notion_status_is_archived_with_its_orig
             "answer_late": None,
             "archived_at": None,
             "sent_at": None,
+            "sent_on": None,
         }
     ]
     assert board["sent"] == []
@@ -456,6 +465,21 @@ def test_an_old_workflow_offer_sent_in_notion_is_sent_and_a_to_do_one_is_not_lis
     assert _titles(board, "sent") == ["Agent de transit"]
     assert board["archived"] == []  # « A postuler ASAP » is read and triaged: on review
     assert board["in_progress"] == []
+
+
+def test_an_old_workflow_row_is_dated_and_sorted_by_the_day_notion_says_it_was_sent(
+    engine: Engine, client: TestClient
+):
+    refused_on = datetime(2026, 11, 30, 9, 30)  # the sync that read its refusal
+    _old_workflow_offer(engine, "agent-de-transit", "Refus", refused_on, date(2026, 11, 7))
+    _old_workflow_offer(engine, "chef-de-quai", "Candidature envoyée", datetime(2026, 11, 9, 8))
+
+    rows = _board(client)["sent"]
+
+    assert [(row["title"], row["changed_at"], row["sent_on"]) for row in rows] == [
+        ("Chef de quai", "2026-11-09T08:00:00Z", None),  # no day in Notion: its last change
+        ("Agent de transit", "2026-11-07T12:00:00Z", "2026-11-07"),
+    ]
 
 
 def test_an_offer_found_by_applai_without_an_application_is_not_listed(

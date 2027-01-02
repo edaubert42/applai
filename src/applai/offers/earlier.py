@@ -50,7 +50,8 @@ def earlier_offers(session: Session, user_id: int, applied_statuses: Collection[
         for offer, changed_at in sent
     }
     for offer in old_workflow:
-        earlier.setdefault(offer.id, (offer.updated_at, offer.id, offer, offer.notion_status or ""))
+        entry = (offer.notion_sent_at, offer.id, offer, offer.notion_status or "")
+        earlier.setdefault(offer.id, entry)
     return earlier
 
 

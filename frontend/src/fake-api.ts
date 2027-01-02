@@ -132,6 +132,7 @@ export function aRow(overrides: Partial<Row> = {}): Row {
     answer_late: null,
     archived_at: null,
     sent_at: null,
+    sent_on: null,
     ...overrides,
   };
 }

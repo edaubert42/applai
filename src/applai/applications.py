@@ -180,6 +180,9 @@ class Row(BaseModel):
     archived_at: datetime | None = None
     # When it was sent, in UTC (offers.quota.became_sent); none for the old workflow's rows.
     sent_at: datetime | None = None
+    # The day Notion says an old workflow's row was sent: changed_at then holds that day, its time
+    # means nothing.
+    sent_on: date | None = None
 
     @field_serializer(
         "changed_at", "fast_apply_at", "copilot_at", "by_hand_at", "refusal_received_at",
@@ -461,7 +464,8 @@ def board(
                 company=offer.company,
                 state=offer.notion_status,
                 origin=OfferOrigin.OLD_WORKFLOW,
-                changed_at=offer.updated_at,
+                changed_at=offer.notion_sent_at,
+                sent_on=offer.notion_sent_on,
                 contract_type=offer.contract_type,
                 logo=offer.logo,
             ),

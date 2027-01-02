@@ -1,6 +1,6 @@
 """The tables of the offers: the offer itself, its Triage card and the candidate's labels."""
 
-from datetime import datetime
+from datetime import date, datetime, time
 from enum import StrEnum
 from typing import Any
 
@@ -88,8 +88,17 @@ class Offer(Base):
     origin: Mapped[str] = mapped_column(server_default=OfferOrigin.APPLAI)
     # The row's status in the old workflow's Notion database, as text: never a state.
     notion_status: Mapped[str | None]
+    notion_sent_on: Mapped[date | None]  # the day that row says it was sent
     created_at: Mapped[datetime] = mapped_column(default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(default=utc_now, onupdate=utc_now)
+
+    @property
+    def notion_sent_at(self) -> datetime:
+        """When an old workflow offer was sent: its Notion day, at noon UTC so that it is the same
+        day in the candidate's time zone; without one, its last change here."""
+        if self.notion_sent_on is None:
+            return self.updated_at
+        return datetime.combine(self.notion_sent_on, time(12))
 
 
 @event.listens_for(Offer, "before_insert")
