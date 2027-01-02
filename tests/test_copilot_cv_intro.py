@@ -117,7 +117,7 @@ def test_the_same_intro_posted_again_adds_no_label_and_renders_nothing(
     assert _pdf(data_dir, aid) == OLD_PDF
 
 
-@pytest.mark.parametrize(("text", "said"), [("  ", "empty"), (LONG, "over one page")])
+@pytest.mark.parametrize(("text", "said"), [("  ", "empty"), (LONG, "long")])
 def test_an_empty_intro_or_one_taking_the_cv_over_one_page_is_a_409_and_nothing_changes(
     engine: Engine, data_dir: Path, text: str, said: str
 ):
@@ -127,7 +127,7 @@ def test_an_empty_intro_or_one_taking_the_cv_over_one_page_is_a_409_and_nothing_
         refused = _edit(client, aid, text)
         assert _status(client, engine, aid)["cv_intro"] == INTRO
 
-    assert refused.status_code == 409 and said in refused.json()["detail"]
+    assert (refused.status_code, refused.json()["detail"]) == (409, f"refused_intro_{said}")
     assert _intro(engine, aid) == ([("accepted", None)], [])
     assert _pdf(data_dir, aid) == OLD_PDF
 
@@ -142,7 +142,7 @@ def test_an_intro_whose_cv_source_changed_since_is_refused_never_left_out(
     with filling_client(data_dir) as client:
         refused = _edit(client, aid, MINE)
 
-    assert refused.status_code == 409 and "no longer apply" in refused.json()["detail"]
+    assert (refused.status_code, refused.json()["detail"]) == (409, "refused_retry")
     assert _intro(engine, aid) == ([("accepted", None)], [])
     assert _pdf(data_dir, aid) == OLD_PDF
 
@@ -156,7 +156,7 @@ def test_a_failed_render_puts_the_intro_back_and_a_retry_renders_once(
 
     with filling_client(data_dir) as client:
         failed = _edit(client, aid, MINE)
-        assert failed.status_code == 409 and "cv_over_one_page" in failed.json()["detail"]
+        assert (failed.status_code, failed.json()["detail"]) == (409, "refused_retry")
         assert _intro(engine, aid) == ([], []) and _pdf(data_dir, aid) == OLD_PDF
         assert _status(client, engine, aid)["cv_intro"] == CONTRACT_INTRO
         with Session(engine) as session, session.begin():  # the candidate rejects the reword
@@ -206,7 +206,7 @@ def test_an_intro_posted_while_reopening_tailors_the_cv_is_refused_then_kept_wit
         edited = _edit(client, aid, MINE)
         status = _status(client, engine, aid)
 
-    assert refused.status_code == 409 and "being tailored" in refused.json()["detail"]
+    assert (refused.status_code, refused.json()["detail"]) == (409, "refused_drafting")
     assert refused_left == ([("pending", None)], [])  # the reopened tailoring's, no label
     assert edited.status_code == 200, edited.text
     assert (status["state"], status["cv_intro"], status["cv_title_line"]) == (
@@ -289,6 +289,6 @@ def test_an_intro_over_one_page_on_a_drafted_application_is_a_409_and_nothing_is
     with filling_client(data_dir) as client:
         refused = _edit(client, aid, LONG)
 
-    assert refused.status_code == 409 and "over one page" in refused.json()["detail"]
+    assert (refused.status_code, refused.json()["detail"]) == (409, "refused_intro_long")
     assert _intro(engine, aid)[1] == []
     assert all(edited is None for _, edited in _intro(engine, aid)[0])

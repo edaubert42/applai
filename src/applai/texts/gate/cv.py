@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from applai.headline import HEADLINE_CODES
 from applai.models import Application, CvChange, Label, Offer
 from applai.orchestrator import ApplicationState
 from applai.profile import Profile
@@ -86,9 +87,11 @@ def cv_draft(session: Session, user_id: int, aid: int, copilot: bool = False) ->
     if copilot and application.copilot_at is not None and drafts_open(application, copilot):
         return application
     if application.state != ApplicationState.DRAFTED:
-        raise GateRefused(f"Application {aid} is {application.state}, not drafted.")
+        why = f"Application {aid} is {application.state}, not drafted."
+        raise GateRefused(why, "refused_texts_closed")
     if gate_page(session, application) is not None:
-        raise GateRefused(f"Application {aid}'s CV was checked at an earlier gate.")
+        why = f"Application {aid}'s CV was checked at an earlier gate."
+        raise GateRefused(why, "refused_texts_closed")
     return application
 
 
@@ -147,7 +150,7 @@ def edit_cv_headline(
     if problem := headline_problem(text, offer.company) or title_line_problem(
         data_dir, profile, offer, application, text
     ):
-        raise GateRefused(f"The headline {problem}.")
+        raise GateRefused(f"The headline {problem}.", HEADLINE_CODES.get(problem))
     before = application.cv_headline or ""
     if application.cv_photo is None:
         application.cv_photo, application.cv_warning = "without", None

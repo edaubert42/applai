@@ -220,7 +220,7 @@ def test_a_source_cv_that_fails_its_checks_reaches_the_extension_panel_in_words(
         refused = client.post(f"/api/applications/{aid}/cv/headline", json={"text": "Data lead"})
 
     assert status.json()["cv_error"] == sentence
-    assert refused.json()["detail"] == f"The CV could not be rendered: {sentence}"
+    assert refused.json()["detail"] == "refused_retry"  # its sentence is in the log
     assert get_application(engine, aid).fill_error == "cv_checks_failed:cv_fr.yaml: cv_dashes:1"
 
 

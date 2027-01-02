@@ -251,12 +251,12 @@ def _labels(engine: Engine) -> int:
         return len(list(session.scalars(select(Label))))
 
 
-@pytest.mark.parametrize(("headline", "message"), [
-    (TITLE_46, "The headline over 45 characters."),
-    (WIDE, "The headline takes two lines on the CV's title line: shorten it."),
-])  # fmt: skip
-def test_an_edited_headline_over_45_characters_or_on_two_lines_is_refused_with_a_message(
-    engine: Engine, data_dir: Path, headline: str, message: str
+@pytest.mark.parametrize(
+    ("headline", "code"),
+    [(TITLE_46, "refused_headline_long"), (WIDE, "refused_headline_two_lines")],
+)
+def test_an_edited_headline_over_45_characters_or_on_two_lines_is_refused_with_its_code(
+    engine: Engine, data_dir: Path, headline: str, code: str
 ):
     application_id = drafted(engine, data_dir, tailored_cv(photo="with"), contract="Stage")
 
@@ -266,7 +266,7 @@ def test_an_edited_headline_over_45_characters_or_on_two_lines_is_refused_with_a
         )
         kept = client.post(application_url(application_id, "/cv/headline"), json={"text": TITLE_45})
 
-    assert (refused.status_code, refused.json()["detail"]) == (409, message)
+    assert (refused.status_code, refused.json()["detail"]) == (409, code)
     assert kept.status_code == 200 and kept.json()["cv_headline"] == TITLE_45
     assert _labels(engine) == 1  # the refused edit recorded nothing
 
@@ -291,6 +291,6 @@ def test_an_edited_headline_that_cannot_be_checked_is_refused_and_saving_again_i
         )
 
     assert refused.status_code == 409
-    assert refused.json()["detail"] == "The headline could not be checked on the CV: try again."
+    assert refused.json()["detail"] == "refused_retry"
     assert again.status_code == 200 and again.json()["cv_headline"] == "Data lead"
     assert _labels(engine) == 1

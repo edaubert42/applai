@@ -109,6 +109,54 @@ test.each(LANGUAGES)("in %s, the panel words each code of a refused new answer",
   }
 });
 
+const OF_THE_CV = (codes: string[]) => OF_A_TEXT.filter(([code]) => codes.includes(code));
+const OF_ANY_CV_CHANGE = OF_THE_CV(["refused_drafting", "refused_texts_closed", "refused_retry"]);
+const OF_A_TITLE: typeof SAID = [
+  ...OF_ANY_CV_CHANGE,
+  ["refused_headline_empty", "Le titre du CV est vide : écris-en un, puis clique sur « Modifier ».", "The CV's title line is empty: write one, then click “Edit”."],
+  ["refused_headline_contract", "Le titre du CV contient un type de contrat (stage, CDI, alternance…) : retire-le, puis clique sur « Modifier ».", "The CV's title line holds a contract word (internship, CDI…): remove it, then click “Edit”."],
+  ["refused_headline_company", "Le titre du CV contient le nom de l'entreprise : retire-le, puis clique sur « Modifier ».", "The CV's title line holds the company's name: remove it, then click “Edit”."],
+  ["refused_headline_long", "Le titre du CV dépasse 45 caractères : raccourcis-le, puis clique sur « Modifier ».", "The CV's title line is over 45 characters: shorten it, then click “Edit”."],
+  ["refused_headline_two_forms", "Le titre du CV contient « / », H/F, (e) ou un point médian : garde une seule forme, ou mets « & » entre deux mots, puis clique sur « Modifier ».", "The CV's title line holds “/”, H/F, (e) or a middle dot: keep one form, or put “&” between two words, then click “Edit”."],
+  ["refused_headline_ia", "Le titre du CV met « IA » à côté d'un mot anglais : écris « AI » à la place, puis clique sur « Modifier ».", "The CV's title line puts “IA” next to an English word: write “AI” instead, then click “Edit”."],
+  ["refused_headline_two_lines", "Le titre prend deux lignes sur le CV : raccourcis-le, puis clique sur « Modifier ».", "The title line takes two lines on the CV: shorten it, then click “Edit”."],
+];
+const OF_AN_INTRO: typeof SAID = [
+  ...OF_ANY_CV_CHANGE,
+  ["refused_intro_empty", "L'intro est vide : écris-la, puis clique sur « Modifier ».", "The intro is empty: write it, then click “Edit”."],
+  ["refused_intro_long", "Avec cette intro, le CV dépasse une page : raccourcis-la, puis clique sur « Modifier ».", "With this intro the CV is over one page: shorten it, then click “Edit”."],
+];
+
+test.each(LANGUAGES)("in %s, the CV's screen words each code of a refused title line, keep and intro, and the next click goes through", async (language, at) => {
+  const modify = language === "fr" ? "Modifier" : "Edit", keep = language === "fr" ? "Garder" : "Keep";
+  for (const [box, codes, press, done] of [
+    ["input.title", OF_A_TITLE, modify, ["Titre modifié", "Title changed"]],
+    ["input.title", OF_ANY_CV_CHANGE, keep, ["Titre gardé", "Title kept"]],
+    ["textarea.intro", OF_AN_INTRO, modify, ["Intro modifiée", "Intro changed"]],
+  ] as const) {
+    const tab = setup({ titles: codes.map(([code]) => ({ status: 409, body: { detail: code } })) });
+    await tab.chrome.storage.local.set({ language });
+    await openPanel(tab.view);
+    await drawn();
+    tab.view.querySelector<HTMLButtonElement>(".files .name button")?.click();
+    await drawn();
+    if (press === modify) {
+      const typed = tab.view.querySelector(box) as HTMLInputElement;
+      typed.value = "Chargée des flux";
+      typed.dispatchEvent(new Event("input"));
+    }
+    for (const said of codes) {
+      tab.pick(press);
+      await drawn();
+      expect(notes(tab.view)).toContain(said[at]);
+    }
+    tab.pick(press); // the next step each sentence names
+    await drawn();
+    expect(notes(tab.view).join()).toContain(done[at - 1]);
+    expect(tab.titled).toHaveLength(codes.length + 1);
+  }
+});
+
 test.each(LANGUAGES)("in %s, after a changed text the new one shows to be read, and asking again rewrites it", async (language, at) => {
   const NEW = "Northwind m'attire pour ses entrepôts.";
   let draft = DRAFT;

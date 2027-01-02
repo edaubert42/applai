@@ -387,7 +387,7 @@ def decide_cv_change(
         raise HTTPException(409, str(error)) from None
 
 
-@router.post("/applications/{application_id}/cv/headline")
+@panel.post("/applications/{application_id}/cv/headline")
 def edit_cv_headline(
     application_id: int, body: gate_cv.HeadlineRequest, session: _Session, profile: _Profile,
     request: Request,
@@ -400,7 +400,7 @@ def edit_cv_headline(
     except NotFound:
         raise HTTPException(404, "no such application") from None
     except GateRefused as error:
-        raise HTTPException(409, str(error)) from None
+        raise HTTPException(409, str(error)) from error
     with session.begin():
         return correct.draft(session, LOCAL_USER_ID, application_id, profile)
 

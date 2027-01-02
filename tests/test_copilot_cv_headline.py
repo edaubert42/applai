@@ -118,7 +118,7 @@ def test_a_headline_a_rule_refuses_is_a_409_and_nothing_changes(engine: Engine, 
     with filling_client(data_dir) as client:
         refused = _edit(client, aid, "Stage - Développeur IA")
 
-    assert refused.status_code == 409 and "contract word" in refused.json()["detail"]
+    assert (refused.status_code, refused.json()["detail"]) == (409, "refused_headline_contract")
     assert _kept(engine, aid) == (HEADLINE, [])
     assert _pdf(data_dir, aid) == OLD_PDF
 
@@ -130,7 +130,7 @@ def test_a_failed_render_keeps_the_headline_and_pdf_and_a_retry_renders_once(
 
     with filling_client(data_dir) as client:
         failed = _edit(client, aid, "Ingénieur IA")
-        assert failed.status_code == 409 and "cv_over_one_page" in failed.json()["detail"]
+        assert (failed.status_code, failed.json()["detail"]) == (409, "refused_retry")
         assert _kept(engine, aid) == (HEADLINE, []) and _pdf(data_dir, aid) == OLD_PDF
         with Session(engine) as session, session.begin():  # the candidate rejects the reword
             session.execute(update(CvChange).values(status="rejected"))
@@ -200,7 +200,7 @@ def test_outside_copilot_the_route_refuses_an_edit_past_drafted(engine: Engine, 
     with filling_client(data_dir) as client:
         refused = _edit(client, aid, "Ingénieur IA")
 
-    assert refused.status_code == 409 and "not drafted" in refused.json()["detail"]
+    assert (refused.status_code, refused.json()["detail"]) == (409, "refused_texts_closed")
     assert _kept(engine, aid) == (HEADLINE, []) and _pdf(data_dir, aid) == OLD_PDF
 
 

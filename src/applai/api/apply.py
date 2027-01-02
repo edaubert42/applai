@@ -16,7 +16,7 @@ from starlette.background import BackgroundTask
 
 from applai.agents import AgentError, AlreadyRunning
 from applai.api import browser
-from applai.api.deps import _MinScore, _Profile, _Session, _watch
+from applai.api.deps import _MinScore, _Profile, _Session, _watch, panel
 from applai.api.offers import NewOffer
 from applai.api.texts import _start_drafting, _start_reader, generated_cv
 from applai.apply import by_hand, by_hand_check, copilot, copilot_send, copilot_tab
@@ -338,7 +338,7 @@ def copilot_by_hand(application_id: int, session: _Session, request: Request) ->
         _run_copilot(session, copilot_send.finish_by_hand, application_id, now)
 
 
-@router.post("/applications/{application_id}/cv/headline/keep", status_code=204)
+@panel.post("/applications/{application_id}/cv/headline/keep", status_code=204)
 def keep_cv_headline(application_id: int, request: Request) -> None:
     """« Garder » in the side panel: the CV's title line accepted, one label, once."""
     s = request.app.state
@@ -347,10 +347,10 @@ def keep_cv_headline(application_id: int, request: Request) -> None:
     except NotFound:
         raise HTTPException(404, "no such application") from None
     except GateRefused as error:
-        raise HTTPException(409, str(error)) from None
+        raise HTTPException(409, str(error)) from error
 
 
-@router.post("/applications/{application_id}/cv/intro")
+@panel.post("/applications/{application_id}/cv/intro")
 def edit_cv_intro(
     application_id: int,
     body: cv_headline.IntroRequest,
@@ -365,7 +365,7 @@ def edit_cv_intro(
     except NotFound:
         raise HTTPException(404, "no such application") from None
     except GateRefused as error:
-        raise HTTPException(409, str(error)) from None
+        raise HTTPException(409, str(error)) from error
     return correct.draft(session, LOCAL_USER_ID, application_id, profile)  # a read, as read_draft
 
 
