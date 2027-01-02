@@ -296,7 +296,9 @@ test("agent stops the loop: nothing is typed, nothing is posted as filled", asyn
 });
 
 // A link of the page, as applyHref reads it, in a form or not; the offer's page, whose form is a step away.
-const link = (text, href, inForm = false) => ({ textContent: text, href, getAttribute: () => null, closest: () => (inForm ? {} : null) });
+const words = (data) => ({ nodeType: 3, data });
+const element = (localName, ...childNodes) => ({ nodeType: 1, localName, childNodes });
+const link = (text, href, inForm = false) => ({ ...element("a", words(text)), href, getAttribute: () => null, closest: () => (inForm ? {} : null) });
 const OFFER = "https://jobs.lever.co/pivoine-analytics/4f2a-data-engineer";
 const FOLLOW = (url) => ({ answer: "follow", actions: [], url });
 
@@ -363,6 +365,62 @@ test("a page's « Postuler » is its first web link outside any form labelled to
   assert.equal(applyHref(page(link("Postuler", FORM, true), link("Je suis intéressé(e)", step))), step);
   assert.equal(applyHref(page(link("Apply now", "javascript:void(0)"), link("Candidater", FORM))), FORM);
   assert.equal(applyHref(page(link("Nos offres", FORM))), null);
+});
+
+// The link applyHref gives on a page of these links.
+const followed = (...links) => applyHref({ querySelectorAll: () => links });
+const ariaLink = (label, href) => ({ ...link("", href), getAttribute: (name) => (name === "aria-label" ? label : null) });
+
+test("a link whose whole label is « I'm interested » or « I am interested », in its text or aria-label, is followed", () => {
+  for (const label of ["I'm interested", "I’m interested", "I'M INTERESTED", "\n  I'm\n interested  ", "I am interested"]) {
+    assert.equal(followed(link(label, FORM)), FORM, label);
+    assert.equal(followed(ariaLink(label, FORM)), FORM, label);
+  }
+});
+
+test("a sentence with « interested » in it is not followed", () => {
+  for (const label of ["You may also be interested in", "Interested in similar jobs?", "Not interested", "I'm not interested",
+    "I'm interested in other offers", "I am interested in other offers"]) {
+    assert.equal(followed(link(label, FORM)), null, label);
+    assert.equal(followed(ariaLink(label, FORM)), null, label);
+  }
+});
+
+test("« intéressé(e) » is followed, « intéresser », « intéressantes » and « intéressement » are not", () => {
+  for (const label of ["Je suis intéressé(e)", "Je suis intéressé·e", "Je suis intéressée", "Intéressé", "Intéressés ?", "Vous êtes intéressées ?",
+    "Intéressé·e·s"]) {
+    assert.equal(followed(link(label, FORM)), FORM, label);
+  }
+  for (const label of ["Ces offres peuvent vous intéresser", "Offres intéressantes", "Intéressement et participation"]) {
+    assert.equal(followed(link(label, FORM)), null, label);
+  }
+});
+
+test("a link's label is its shown text: its <style> and SVG title are not read, slotted text in a shadow root is", () => {
+  const icon = element("svg", element("title", words("arrow")), element("style", words("path { fill: red }")));
+  const slot = { ...element("slot"), tagName: "SLOT", assignedNodes: () => [words("I'm interested")] };
+  const button = { ...element("x-button"), shadowRoot: { childNodes: [element("style", words(":host { display: block }")), slot] } };
+  for (const childNodes of [[element("style", words("a { color: red }")), words("I'm interested"), icon], [button, icon]]) {
+    assert.equal(followed({ ...link("", FORM), childNodes }), FORM);
+  }
+  assert.equal(followed({ ...link("", FORM), childNodes: [element("style", words(".apply {}")), words("Nos offres")] }), null);
+});
+
+test("« I'm interested » inside a form or off the web is left alone; after « You may also be interested in » it is followed", () => {
+  const dead = [link("I'm interested", OFFER, true), link("I'm interested", "javascript:void(0)"), link("I'm interested", "mailto:jobs@example.org")];
+  assert.equal(followed(...dead), null);
+  assert.equal(followed(...dead, link("You may also be interested in", `${OFFER}#similar`), link("I'm interested", FORM)), FORM);
+});
+
+test("an offer page whose only way to the form is « I'm interested »: the form is read after one step, nothing clicked", async () => {
+  const fake = env({ answers: [FOLLOW(FORM), FILL(FIRST), DONE], url: OFFER, links: [link("I’m interested", FORM)] });
+  fake.state.onWait = () => { fake.tab.status = "complete"; };
+  await fake.run();
+
+  const posted = fake.of("/api/browser/code-fills/42").map(([, read]) => [read.url, read.apply_href]);
+  assert.deepEqual(posted.slice(0, 2), [[OFFER, FORM], [FORM, FORM]]);
+  assert.deepEqual(fake.of("update"), [["update", 7, { url: FORM }]]);
+  assert.deepEqual([fake.of("click"), fake.of("google").filter(([, click]) => click)], [[], []]);
 });
 
 test("two starts on one tab, the click then the tab's load: one loop runs", async () => {
