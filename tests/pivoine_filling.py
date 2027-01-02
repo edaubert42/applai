@@ -6,11 +6,10 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-import httpx2
 import pytest
 from demo_profile import profile_without_cv_sources
 from fastapi.testclient import TestClient
-from helpers import EXTENSION_ID
+from helpers import EXTENSION_ID, offline_client
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
@@ -53,7 +52,7 @@ def data_dir(tmp_path: Path) -> Path:
 
 def filling_client(data_dir: Path, *results: AgentResult) -> TestClient:
     runner = AgentRunner(FakeBackend(results))
-    watch = Watch(http=httpx2.Client(), runner=runner, ms_client_id=None)
+    watch = Watch(http=offline_client(), runner=runner, ms_client_id=None)
     app = create_app(data_dir, frontend_dir=data_dir / "none", watch=watch, clock=lambda: NOON)
     return TestClient(app, base_url="http://127.0.0.1")
 

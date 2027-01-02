@@ -7,10 +7,10 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-import httpx2
 import pytest
 from demo_profile import write_profile_without_cv_sources
 from fastapi.testclient import TestClient
+from helpers import offline_client
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
@@ -58,7 +58,7 @@ def backend() -> FakeBackend:
 
 @pytest.fixture
 def client(data_dir: Path, engine: Engine, backend: FakeBackend) -> Iterator[TestClient]:
-    watch = Watch(http=httpx2.Client(), runner=AgentRunner(backend), ms_client_id=None)
+    watch = Watch(http=offline_client(), runner=AgentRunner(backend), ms_client_id=None)
     app = create_app(data_dir, frontend_dir=data_dir / "none", watch=watch)
     with TestClient(app, base_url="http://127.0.0.1") as client:
         yield client

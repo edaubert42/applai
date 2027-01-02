@@ -7,9 +7,9 @@ import threading
 from pathlib import Path
 from typing import Any
 
-import httpx2
 import pytest
 from fastapi.testclient import TestClient
+from helpers import offline_client
 from letter_filling import ENGLISH, in_order
 from letters import padded
 from pivoine_filling import IDENTITY, NOON, answered_application, form_field
@@ -112,7 +112,7 @@ def test_a_letter_drafted_as_not_formal_keeps_the_usual_closing(
 
 def _client(data_dir: Path) -> tuple[TestClient, FakeBackend]:
     backend = FakeBackend([])
-    watch = Watch(http=httpx2.Client(), runner=AgentRunner(backend), ms_client_id=None)
+    watch = Watch(http=offline_client(), runner=AgentRunner(backend), ms_client_id=None)
     app = create_app(data_dir, frontend_dir=data_dir / "none", watch=watch, clock=lambda: NOON)
     return TestClient(app, base_url="http://127.0.0.1"), backend
 

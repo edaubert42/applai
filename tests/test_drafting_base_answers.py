@@ -5,10 +5,10 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-import httpx2
 import pytest
 from demo_profile import write_profile_without_cv_sources
 from fastapi.testclient import TestClient
+from helpers import offline_client
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
@@ -175,7 +175,7 @@ def test_corriger_shows_the_base_answer_marked_with_no_fact_and_the_candidate_ed
     draft_application(AgentRunner(FakeBackend([_why(1), _supported()])), engine, application_id,
                       profile)  # fmt: skip
     based = _answers(engine)[0].id
-    watch = Watch(http=httpx2.Client(), runner=AgentRunner(FakeBackend([])), ms_client_id=None)
+    watch = Watch(http=offline_client(), runner=AgentRunner(FakeBackend([])), ms_client_id=None)
     app = create_app(data_dir, frontend_dir=data_dir / "none", watch=watch)
     url = f"/api/applications/{application_id}/draft"
     edited = "Autour de 55 000 euros bruts par an."
@@ -251,7 +251,7 @@ def test_a_rejected_base_answer_drafted_again_by_the_agent_is_no_longer_marked(
     draft_application(AgentRunner(FakeBackend([])), engine, application_id, profile)
     [based] = _answers(engine)
     missing = _drafting({"0": {"missing": "Les faits ne donnent pas de préavis."}})
-    watch = Watch(http=httpx2.Client(), runner=AgentRunner(FakeBackend([missing])),
+    watch = Watch(http=offline_client(), runner=AgentRunner(FakeBackend([missing])),
                   ms_client_id=None)  # fmt: skip
     app = create_app(data_dir, frontend_dir=data_dir / "none", watch=watch)
 
@@ -273,7 +273,7 @@ def test_an_instruction_alone_rewrites_the_drafted_answers_not_the_base_answer(
     rewritten = "J'ai construit la prévision des délais de livraison de 120 entrepôts."
     backend = FakeBackend([_drafting({"1": [{"text": rewritten, "facts": ["F3"]}]}),
                            _supported()])  # fmt: skip
-    watch = Watch(http=httpx2.Client(), runner=AgentRunner(backend), ms_client_id=None)
+    watch = Watch(http=offline_client(), runner=AgentRunner(backend), ms_client_id=None)
     app = create_app(data_dir, frontend_dir=data_dir / "none", watch=watch)
 
     with TestClient(app, base_url="http://127.0.0.1") as client:

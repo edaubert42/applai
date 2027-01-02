@@ -1,12 +1,15 @@
 import fcntl
 import os
 import shutil
+import socket
 import sqlite3
 import subprocess
 from collections.abc import Callable, Iterator
 from contextlib import closing
 from datetime import UTC, datetime
+from ipaddress import ip_address
 from pathlib import Path
+from typing import Any
 
 import pytest
 from demo_profile import write_profile_without_cv_sources
@@ -97,6 +100,55 @@ def migrated_database(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return build_once(tmp_path_factory, "migrated_db", _build) / "data" / _database.DATABASE_FILE
 
 
+def refuse_network(patch: pytest.MonkeyPatch, allowed: Callable[[object], bool]) -> list[object]:
+    """Refuses to resolve or connect to every host `allowed` rejects. Returns the addresses
+    refused: each one stays there when the code under test catches the error."""
+    refused: list[object] = []
+    resolve = socket.getaddrinfo
+
+    def resolve_allowed(host: Any, port: Any, *args: Any, **kwargs: Any) -> Any:
+        if not allowed(host):
+            refused.append((host, port))
+            raise socket.gaierror(socket.EAI_NONAME, "a test reaches no network")
+        return resolve(host, port, *args, **kwargs)
+
+    def guarded(real: Callable[..., Any]) -> Callable[..., Any]:
+        def connect_allowed(out: socket.socket, address: Any) -> Any:
+            if out.family in (socket.AF_INET, socket.AF_INET6) and not allowed(address[0]):
+                refused.append(address)
+                raise OSError("a test reaches no network")
+            return real(out, address)
+
+        return connect_allowed
+
+    patch.setattr(socket, "getaddrinfo", resolve_allowed)
+    for method in ("connect", "connect_ex"):
+        patch.setattr(socket.socket, method, guarded(getattr(socket.socket, method)))
+    return refused
+
+
+def _this_machine(host: object) -> bool:
+    name = host.decode() if isinstance(host, bytes) else host
+    if name is None or name == "localhost":
+        return True
+    try:
+        return ip_address(str(name)).is_loopback
+    except ValueError:  # a name to look up
+        return False
+
+
+@pytest.fixture(autouse=True)
+def no_network() -> Iterator[None]:
+    """Fails a test that reaches past this machine and names where, even when the code under test
+    caught the refusal. A process the test starts (Chromium, `applai serve`) is not guarded."""
+    # Not the test's monkeypatch: its undo() must leave the guard in place.
+    with pytest.MonkeyPatch.context() as patch:
+        refused = refuse_network(patch, _this_machine)
+        yield
+    if refused:
+        pytest.fail(f"the test reached the network: {refused}")
+
+
 @pytest.fixture(autouse=True)
 def fast_database(
     request: pytest.FixtureRequest,
@@ -136,6 +188,8 @@ def no_real_services(monkeypatch: pytest.MonkeyPatch) -> None:
 def backup_dir(
     request: pytest.FixtureRequest,
     tmp_path_factory: pytest.TempPathFactory,
+    # Before monkeypatch: torn down after it, so a test's patch over the guard's never outlives it.
+    no_network: None,
     monkeypatch: pytest.MonkeyPatch,
 ) -> Path:
     """A backup directory outside every test's data directory, named by APPLAI_BACKUP_DIR.

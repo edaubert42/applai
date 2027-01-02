@@ -6,10 +6,10 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-import httpx2
 import pytest
 from demo_profile import write_profile_without_cv_sources
 from fastapi.testclient import TestClient
+from helpers import offline_client
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
@@ -69,7 +69,7 @@ def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Env]:
 
     monkeypatch.setattr(validation, "write_sent_in_background", _record_notion)
     engine = open_database(tmp_path)
-    with httpx2.Client() as http:
+    with offline_client() as http:
         watch = Watch(http=http, runner=AgentRunner(FakeBackend([])), ms_client_id=None)
         app = create_app(tmp_path, frontend_dir=tmp_path / "none", watch=watch, clock=lambda: NOON)
         with TestClient(app, base_url="http://127.0.0.1", headers=EXT) as client:

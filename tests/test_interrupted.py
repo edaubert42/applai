@@ -10,11 +10,11 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-import httpx2
 import pytest
 from demo_cv import demo_cv_sources
 from demo_profile import profile_without_cv_sources
 from fastapi.testclient import TestClient
+from helpers import offline_client
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
@@ -73,7 +73,7 @@ def data_dir(tmp_path: Path) -> Path:
 
 def _client(data_dir: Path, backend: FakeBackend) -> TestClient:
     """applAI started on the database in data_dir, its agents on backend."""
-    watch = Watch(http=httpx2.Client(), runner=AgentRunner(backend), ms_client_id=None)
+    watch = Watch(http=offline_client(), runner=AgentRunner(backend), ms_client_id=None)
     app = create_app(data_dir, frontend_dir=data_dir / "none", watch=watch)
     return TestClient(app, base_url="http://127.0.0.1")
 
