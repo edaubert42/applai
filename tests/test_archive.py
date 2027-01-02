@@ -176,7 +176,9 @@ def test_an_archived_application_records_no_interview_exchange_or_round(
         client.put(_url(app_id, one), json=round | {"status": "done"}),
         client.patch(_url(app_id, one), json={"status": "done"}),
         client.delete(_url(app_id, one)),
-        client.post(_url(app_id, f"{one}/training/questions"), json={"text": "Pourquoi ?", "language": "fr"}),
+        client.post(
+            _url(app_id, f"{one}/training/questions"), json={"text": "Pourquoi ?", "language": "fr"}
+        ),
     ]
 
     assert [(r.status_code, r.json()["detail"]) for r in refused] == [
@@ -186,7 +188,8 @@ def test_an_archived_application_records_no_interview_exchange_or_round(
     row = board_row(client, app_id)[1]
     assert (row["process"], row["exchange_at"]) == (None, None)
     # Its debrief is saved, as a refused one's, with no next step.
-    debrief = {"version": 0, "questions": [], "went_well": "Clair.", "was_hard": "", "next": None}
+    debrief: dict[str, Any] = {"version": 0, "questions": [], "was_hard": "", "next": None}
+    debrief["went_well"] = "Clair."
     url = _url(app_id, f"{one}/debrief")
     assert client.put(url, json=debrief).status_code == 200
     following = debrief | {"version": 1, "next": {"step": "round", "pick": "new"}}
@@ -204,9 +207,13 @@ def _status(notion: FakeNotion) -> str:
     [({}, "Candidature envoyée"), ({"interview_at": NOON}, "Entretien")],
 )
 def test_notion_takes_the_first_archived_status_and_the_undo_writes_where_it_stands(
-    data_dir: Path, engine: Engine, client: TestClient, notion: FakeNotion,
-    facts: dict[str, Any], back: str,
-):  # fmt: skip
+    data_dir: Path,
+    engine: Engine,
+    client: TestClient,
+    notion: FakeNotion,
+    facts: dict[str, Any],
+    back: str,
+):
     (data_dir / "notion.yaml").write_text(ARCHIVED_YAML)
     app_id = sent_notion_application(engine, "Data Engineer", DATA_ENGINEER)
     _set(engine, app_id, **facts)

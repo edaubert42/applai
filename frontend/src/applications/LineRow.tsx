@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { api, type Row } from "../api";
-import ArchiveButton from "../shared/ArchiveButton";
+import ArchiveButton from "./ArchiveButton";
 import ArchivePanel from "./ArchivePanel";
 import ConfirmPanel from "./ConfirmPanel";
 import ExchangeButton from "../shared/ExchangeButton";

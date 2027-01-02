@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { api, type FormReview, type ReviewedField, type Row } from "../api";
-import ArchiveButton from "../shared/ArchiveButton";
+import ArchiveButton from "../applications/ArchiveButton";
 import ArchivePanel from "../applications/ArchivePanel";
 import ExchangeButton from "../shared/ExchangeButton";
 import FastApplyMark from "../shared/FastApplyMark";

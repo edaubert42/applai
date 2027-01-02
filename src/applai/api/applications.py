@@ -385,9 +385,16 @@ def archive(
         if application.archived_at is not None:
             raise HTTPException(409, f"Application {application_id} is archived already.")
         application.archived_at = utc(s.clock())
-        label = Label(user_id=LOCAL_USER_ID, offer_id=application.offer_id,
-                      application_id=application_id, level="application", decision="archived",
-                      reasons=list(body.reasons), note=body.note, correction=False)  # fmt: skip
+        label = Label(
+            user_id=LOCAL_USER_ID,
+            offer_id=application.offer_id,
+            application_id=application_id,
+            level="application",
+            decision="archived",
+            reasons=list(body.reasons),
+            note=body.note,
+            correction=False,
+        )
         session.add(label)
     later.add_task(
         notion.write_progress_in_background, s.engine, s.data_dir, application_id, "archive"

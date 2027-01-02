@@ -1,7 +1,7 @@
 import { api } from "../api";
-import OneClickButton from "./OneClickButton";
-import { useSettings } from "./lib/settings";
-import { button } from "./lib/styles";
+import OneClickButton from "../shared/OneClickButton";
+import { useSettings } from "../shared/lib/settings";
+import { button } from "../shared/lib/styles";
 
 /** « Archiver » on a sent application, which opens the panel that asks why and leaves while it is open;
  * on an archived one, the undo in one click. */

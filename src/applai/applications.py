@@ -54,9 +54,7 @@ SIGN_IN = ("form_agent_sign_in", "fill_sign_in_needed", "form_sign_in_needed")
 _FILLED_FORM = (_S.FILLED, _S.REVIEWED, _S.FORM_CHECKED, _S.VALIDATED)
 _OUTSIDE_APPLAI = "outside_applai"  # applai.form.validation.OUTSIDE_APPLAI
 AgentState = Literal["waiting", "running", "to_validate"]
-ArchiveReason = Literal[
-    "company", "mission", "salary", "location", "exchange", "no_news", "other"
-]  # fmt: skip
+ArchiveReason = Literal["company", "mission", "salary", "location", "exchange", "no_news", "other"]
 
 
 def _by_hand_texts(application: Application, offer: Offer) -> dict[str, Any]:
