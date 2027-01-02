@@ -4,12 +4,12 @@
 A rewrite opens where drafts_open(application, copilot=True) holds; past drafted, on copilot, its
 caller hands the page the new text. An answer's remarks with only_passage (all of its remarks
 or none; their passages apart) have Drafting write each passage alone again, one run each,
-given the whole text; once every passage has its new words, code puts each in its passage's
-place, the rest of the text the same byte for byte. Their sentences take the place of those
-each passage holds whole, for the facts they cite; each run's citations pass ADR 0008, and the
-final text the checks every drafted text passes: the whole text's length, and a letter's
-structure unless the candidate edited it; the judge reads it once. One passage failing leaves
-the text as it was.
+given the whole text, and the room it leaves in a box with a max_chars (_passage_spec); once
+every passage has its new words, code puts each in its passage's place, the rest of the text the
+same byte for byte. Their sentences take the place of those each passage holds whole, for the
+facts they cite; each run's citations pass ADR 0008, and the final text the checks every drafted
+text passes: the whole text's length, and a letter's structure unless the candidate edited it;
+the judge reads it once. One passage failing leaves the text as it was.
 
 A new text that passed its checks goes to Asked.ready before it is judged or stored, with no
 session held: a letter the page takes as a file is rendered there (Refill), or refused.
@@ -26,7 +26,7 @@ from pydantic import BaseModel
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
-from applai.agents import AgentError, AgentRunner
+from applai.agents import AgentError, AgentRunner, AgentSpec
 from applai.models import Application, DraftAnswer, Offer
 from applai.orchestrator import ApplicationState
 from applai.profile import Profile
@@ -173,7 +173,7 @@ def redraft_passage(
         spec = drafting_spec(
             sent, fields, [index], None, profile, rejected, None, rules, edits, lang, None, *opens
         )
-        spec = spec.model_copy(update={"system_prompt": spec.system_prompt + PASSAGE_PROMPT})
+        spec = _passage_spec(spec, fields[index], shown, passage, len(asked.remarks))
         try:
             result = runner.run_agent(
                 spec, database=database, offer_id=ids[0], application_id=ids[1]
@@ -193,7 +193,7 @@ def redraft_passage(
     text, sentences = _placed(shown, old, replaced)
     _check_length(database, run_id, kind, fields[index], text)
     if kind == COVER_LETTER and before[1] is None:  # the letter drafted, not the candidate's
-        _check_structure(database, run_id, sentences, ADJUSTED_LETTER_WORDS)
+        _check_structure(database, run_id, fields[index], sentences, ADJUSTED_LETTER_WORDS)
     asked.ready(aid, text)
     judged = DraftAnswer(sentences=sentences, kind=kind, field_index=index)
     judge_answers(runner, database, *ids, [judged], profile, fields, sent["company"] or "")
@@ -208,6 +208,19 @@ def redraft_passage(
         answer.judge_issues = judged.judge_issues
         on_replace(session, application, answer, shown)
         flag_opening(session, answer, profile)  # it writes: after on_replace, which may lock
+
+
+def _passage_spec(
+    spec: AgentSpec, field: dict[str, Any], text: str, passage: str, passages: int
+) -> AgentSpec:
+    """Drafting's spec for the text, asking for one of its passages alone; in a field with a
+    max_chars, given its length and its share of the characters the text leaves, not them all."""
+    update = {"system_prompt": spec.system_prompt + PASSAGE_PROMPT}
+    if limit := field.get("max_chars"):
+        sent, free = json.loads(spec.input), (limit - len(text)) // passages
+        sent["questions"][0]["max_chars"] = max(len(passage.strip()) + free, 1)
+        update["input"] = json.dumps(sent, ensure_ascii=False, indent=2)
+    return spec.model_copy(update=update)
 
 
 def kept_error(application: Application) -> str | None:

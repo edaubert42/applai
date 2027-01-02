@@ -20,6 +20,7 @@ from applai.texts.draft.answer import (
     LETTER_WORDS,
     WORDS_MARGIN,
     length_problem,
+    letter_floor,
     letter_problem,
 )
 from applai.texts.draft.company import company_facts
@@ -51,9 +52,9 @@ def check(
     run_id = _run_id(run_id)
     cited = [(kind, sentences) for kind, _, sentences, _ in answers]
     _check_citations(database, run_id, cited, profile)
-    for kind, _, sentences, _ in answers:
+    for kind, field, sentences, _ in answers:
         if kind == COVER_LETTER:
-            _check_structure(database, run_id, sentences, words)
+            _check_structure(database, run_id, field, sentences, words)
     for kind, field, _, text in answers:
         _check_length(database, run_id, kind, field, text)
     return run_id
@@ -110,13 +111,18 @@ def _check_citations(
 
 
 def _check_structure(
-    database: Engine, run_id: int, letter: list[dict[str, Any]], words: tuple[int, int]
+    database: Engine,
+    run_id: int,
+    field: dict[str, Any],
+    letter: list[dict[str, Any]],
+    words: tuple[int, int],
 ) -> None:
     """Refuse the run if its letter's body misses its structure (letter_problem), its words
-    given WORDS_MARGIN on each side but none over LETTER_WORDS; the bench keeps the range
-    itself."""
+    given WORDS_MARGIN on each side but none over LETTER_WORDS, and fewer in a box too short
+    for them (letter_floor); the bench keeps the range itself."""
     low, high = round(words[0] * (1 - WORDS_MARGIN)), round(words[1] * (1 + WORDS_MARGIN))
-    if problem := letter_problem(letter, (low, min(high, LETTER_WORDS[1]))):
+    low, fewest = letter_floor(field, low)
+    if problem := letter_problem(letter, (low, min(high, LETTER_WORDS[1])), fewest):
         _refuse(database, run_id, LETTER_STRUCTURE, problem)
 
 

@@ -9,8 +9,8 @@
 // by its block's heading; never a button whose own label holds a send word, and any submit the click
 // starts is cancelled, as the lock does (ADR 0003, 0011).
 // A section's add button is clicked as these are, once, to read one add-another block's fields.
-// A file input taking several files is multiple. With values, each field also gives what it shows: its
-// value, a file input its files' names; read before a send (background.js), with open false: no click.
+// A file input taking several files is multiple; a text box's maxlength is its max_chars.
+// With values, each field also gives what it shows: its value, a file input its files' names; read before a send (background.js), with open false: no click.
 // Without values, a field whose label is only its control's type, not drawn yet or never, is unnamed.
 // Open shadow roots are read as shown; no script reads a closed one.
 // Chrome sends its source alone into the page, so everything it uses is inside it. Tested on fictional
@@ -258,6 +258,7 @@ export async function readForm(root, open = true, values = false) {
         : type === "select" ? [...control.options].filter((o) => o.value).map(words) : [];
       fields.push({ label: clean(label, control), type, required, options: options.slice(0, MAX_OPTIONS),
         section: sectionOf(control), ...(type === "file" && control.multiple ? { multiple: true } : {}),
+        ...(["text", "textarea"].includes(type) && control.maxLength > 0 ? { max_chars: control.maxLength } : {}),
         ...(values ? shownValue(control, widget, type, clean(label, control))
           : nameOfField(label, control) ? {} : { unnamed: true }) });
       continue;

@@ -29,7 +29,7 @@ from applai.form.review.problems import (
     merged_fields,
 )
 from applai.form.unread_fields import join, joining
-from applai.models import REVIEW_STOPPED, Application, DraftAnswer, Offer
+from applai.models import NO_FIELD, REVIEW_STOPPED, Application, DraftAnswer, Offer
 from applai.offers.triage import prompt_facts
 from applai.orchestrator import SENT_STATES, Actor, ApplicationState, move
 from applai.profile import Profile
@@ -100,6 +100,7 @@ def _review(
         offer = session.get_one(Offer, app.offer_id)
         checked = session.scalars(select(DraftAnswer).where(
             DraftAnswer.application_id == application_id,
+            DraftAnswer.field_index != NO_FIELD,
             DraftAnswer.status.in_([AnswerStatus.ACCEPTED, AnswerStatus.EDITED]),
         ).order_by(DraftAnswer.field_index))  # fmt: skip
         page = joining(app)
@@ -124,11 +125,11 @@ def _review(
         unread, letter_at = app.unread_fields or [], drafted_fields(form)[1]
         sent_offer = (offer.company, offer.title, offer.description, offer.contract, offer.url)
         letter = next((a["text"] for a in answers if a["kind"] == COVER_LETTER), None)
-        language, cv_date = app.copilot_language, app.fill_cv_date
+        language, cv_date, cv_contract = app.copilot_language, app.fill_cv_date, app.cv_contract
 
     try:
         attached = attachments(data_dir, profile, fields, sent_offer, cv_headline, letter,
-                               language)  # fmt: skip
+                               language, cv_contract)  # fmt: skip
         payload["attachments"] = attached
         found = code_problems(fields, answers, attached, profile.cv_sources is not None, choices,
                               cv_date, [f for f in unread if f not in page], letter_at)  # fmt: skip

@@ -398,9 +398,10 @@ def _plan_failed(app: Application) -> bool:
 
 def _stored_page(fields: list[dict[str, Any]], read: PageRead) -> int | None:
     """The stored page whose fields are the read's, their question aside (1 at once), if any."""
-    dumped = [field.model_dump(exclude_none=True) for field in read.fields]
+    aside = {"page", "question", "max_chars"}  # no max_chars on a page stored before it was read
+    dumped = [field.model_dump(exclude_none=True, exclude=aside) for field in read.fields]
     for page, on in groupby(fields, key=lambda field: field.get("page", 1)):
-        if [{k: v for k, v in f.items() if k not in ("page", "question")} for f in on] == dumped:
+        if [{k: v for k, v in f.items() if k not in aside} for f in on] == dumped:
             return page
     return None
 

@@ -169,7 +169,7 @@ The candidate has applAI go on with an application that stopped, or bring back i
 _Avoid_: Restart, continue
 
 **By hand** (« À la main »):
-The path where the candidate adds an offer by its URL to apply to it themselves, outside applAI, which only generates the texts; no agent runs on the application. Distinct from copilot, which fills the candidate's tab.
+The path where the candidate adds an offer by its URL to apply to it themselves, outside applAI, which only generates the texts; no agent runs on the application. It holds until the candidate resumes the application, which is then copilot's for good and keeps its texts. Distinct from copilot, which fills the candidate's tab.
 _Avoid_: Self-apply, offline application
 
 **Autosend**:

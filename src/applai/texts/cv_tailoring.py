@@ -170,10 +170,11 @@ class Tailored:
 
 def chosen_source(
     data_dir: Path, profile: Profile, title: str, description: str | None, contract: str | None,
-    language: str | None = None,
+    language: str | None = None, checked_contract: str | None = None,
 ) -> Chosen:  # fmt: skip
     """The CV source Filling attaches for an offer: its language, its file, the contract.
-    language is the one the candidate chose in the extension, if any (offer_language)."""
+    language is the one the candidate chose in the extension, if any (offer_language);
+    checked_contract, the application's cv_contract, wins over the offer's."""
     assert profile.cv_sources is not None
     sources = cast(list[Lang], list(profile.cv_sources.paths()))
     lang = offer_language(title, description, sources, language)
@@ -182,7 +183,8 @@ def chosen_source(
         raise CvError(f"The CV source in {lang} is not a file inside the data directory.")
     headlines = source_headlines(data_dir, source)
     contracts = profile.targets.contracts
-    return lang, source, offer_contract(title, contract, headlines, contracts, description)
+    found = checked_contract or offer_contract(title, contract, headlines, contracts, description)
+    return lang, source, found
 
 
 _TOKEN = re.compile(r"\w+")
@@ -317,7 +319,8 @@ def ask(
         title, company, description = offer.title, offer.company, offer.description
         offer_id, contract = offer.id, offer.contract
         language, photo = application.copilot_language, application.copilot_photo
-    chosen = chosen_source(data_dir, profile, title, description, contract, language)
+        kept = application.cv_contract
+    chosen = chosen_source(data_dir, profile, title, description, contract, language, kept)
     lang, source, contract = chosen
     data = source_dump(data_dir, source)
     intro = contract_intro(data, contract)
@@ -438,7 +441,7 @@ def title_line_problem(
     tailored = Tailored(headline, application.cv_photo or "without", "")
     try:
         chosen = chosen_source(data_dir, profile, offer.title, offer.description, offer.contract,
-                               application.copilot_language)  # fmt: skip
+                               application.copilot_language, application.cv_contract)  # fmt: skip
         rendered, _ = _render(data_dir, chosen, tailored)
     except Exception:  # the source or the renderer failed: nothing is kept, saving again is safe
         rendered = None

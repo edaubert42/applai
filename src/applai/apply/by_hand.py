@@ -20,6 +20,9 @@ Drafting's rules (applai.texts.drafting.draft_items), each a field of its form_f
 read, a question's within its max_chars, DEFAULT_CHARS when the candidate gives none. Each is
 sent the application's other texts, not to retell them (applai.texts.draft.agent). Its
 DraftAnswer, the last version only, is rewritten as in Correct. No state moves.
+
+It is by hand until the candidate resumes it (applai.apply.copilot_tab): once its tab is given,
+hand_over() makes it copilot's for good, its texts kept for its form.
 """
 
 import re
@@ -35,8 +38,9 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from applai.agents import AgentError, AgentRunner
+from applai.database import hold_write_lock
 from applai.headline import CONTRACT_WORD, headline_problem
-from applai.models import Application, DraftAnswer, Offer, OfferOrigin, OfferState
+from applai.models import NO_FIELD, Application, DraftAnswer, Offer, OfferOrigin, OfferState
 from applai.orchestrator import Actor, ApplicationState, move
 from applai.profile import Profile
 from applai.text import GENDER_MARKER, names_company, slugify, without_gender_marker
@@ -45,7 +49,7 @@ from applai.texts.capture import ATS_HOSTS, BOARD_HOSTS
 from applai.texts.cv import Lang, offer_language
 from applai.texts.draft.agent import AGENT as DRAFTING
 from applai.texts.draft.agent import prompt_edits, prompt_writing_rules, prompt_written
-from applai.texts.draft.answer import COVER_LETTER, QUESTION, AnswerStatus
+from applai.texts.draft.answer import COVER_LETTER, QUESTION, AnswerStatus, greeting_language
 from applai.texts.draft.checks import DraftingError
 from applai.texts.draft.judge import judge_answers
 from applai.texts.draft.opening import flag_opening
@@ -181,13 +185,15 @@ def _site_logo(offer: Offer, data_dir: Path, http: httpx2.Client | None) -> None
 
 def _taken_over(session: Session, application: Application, now: datetime) -> bool:
     """Mark by hand at now an application applAI created and never got further with: created,
-    no form read, not by hand. One conditional UPDATE, so a take-over or a form stored
-    meanwhile wins; then the application is read again for Taken to name its state."""
+    no form read, not by hand, nor resumed since it was. One conditional UPDATE, so a take-over or
+    a form stored meanwhile wins; then the application is read again for Taken to name its state.
+    A tab asked for before (applai.apply.copilot_tab) is asked no more."""
     result = session.execute(
         update(Application)
         .where(Application.id == application.id, Application.state == ApplicationState.CREATED,
-               Application.by_hand_at.is_(None), Application.form_fields.is_(None))
-        .values(by_hand_at=now)
+               Application.by_hand_at.is_(None), Application.form_fields.is_(None),
+               Application.by_hand_until.is_(None))
+        .ordered_values((Application.by_hand_at, now), (Application.resume_asked_at, None))
         .execution_options(synchronize_session=False)
     )  # fmt: skip
     session.refresh(application)
@@ -300,6 +306,7 @@ def generate(
     while the agents run."""
     with runner.lock(DRAFTING, application_id=application_id):
         with Session(database) as session:
+            hold_write_lock(session)  # a tab posted now (copilot_tab) is read, or sees this run
             application = session.get(Application, application_id)
             if application is None or application.user_id != user_id:
                 raise NotFound(application_id)
@@ -349,6 +356,30 @@ def take_draft(answer: DraftAnswer, row: DraftAnswer) -> None:
     answer.status, answer.edited_text = row.status or AnswerStatus.PENDING, None
 
 
+def hand_over(session: Session, application: Application, now: datetime) -> None:
+    """Make an application by hand copilot's for good, the tab it was resumed in given
+    (applai.apply.copilot_tab), in the caller's transaction, which holds the database's write lock.
+
+    Its texts stay as they are, in no field until its form is read
+    (applai.texts.draft.kept_texts): the fields they were written for are no form's. A tab and an
+    error from before are forgotten."""
+    application.copilot_language = resumed_language(session, application)
+    application.by_hand_at, application.by_hand_until = None, now
+    application.form_fields = application.draft_error = None
+    application.copilot_tab_id = application.lock_tab = application.lock_set_at = None
+    texts = update(DraftAnswer).where(DraftAnswer.application_id == application.id)
+    session.execute(texts.values(field_index=NO_FIELD))
+
+
+def resumed_language(session: Session, application: Application) -> Lang:
+    """The language an application by hand goes on in: the one its letter was drafted in, whatever
+    a question generated since was, else its last text's, else the offer's."""
+    offer, letter = session.get_one(Offer, application.offer_id), _letter(session, application)
+    drafted = greeting_language(letter.text) if letter is not None else None
+    chosen = drafted or application.copilot_language
+    return offer_language(offer.title, offer.description, ("fr", "en"), chosen)
+
+
 def letter_pdf(
     session: Session, application: Application, profile: Profile, day: date
 ) -> RenderedCv | None:
@@ -372,12 +403,16 @@ def letter_pdf(
 def letter_made(session: Session, application: Application) -> tuple[str, Lang] | None:
     """What its letter is laid out from: its last version's text and its language; none before
     a letter. The profile and the day are not part of it."""
-    query = select(DraftAnswer).where(DraftAnswer.application_id == application.id,
-                                      DraftAnswer.kind == COVER_LETTER)  # fmt: skip
-    letter = session.scalar(query)
+    letter = _letter(session, application)
     if letter is None:
         return None
     offer = session.get_one(Offer, application.offer_id)
     chosen = application.copilot_language
     lang = offer_language(offer.title, offer.description, ("fr", "en"), chosen)
     return letter.edited_text or letter.text, lang
+
+
+def _letter(session: Session, application: Application) -> DraftAnswer | None:
+    query = select(DraftAnswer).where(DraftAnswer.application_id == application.id,
+                                      DraftAnswer.kind == COVER_LETTER)  # fmt: skip
+    return session.scalar(query)

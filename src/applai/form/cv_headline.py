@@ -65,13 +65,17 @@ class Edit[T]:
 
 
 def source_line(
-    data_dir: Path, profile: Profile, offer: OfferText, language: str | None
+    data_dir: Path,
+    profile: Profile,
+    offer: OfferText,
+    language: str | None,
+    checked_contract: str | None,
 ) -> tuple[str, str] | None:
     """The CV source's title line for the offer (applai.texts.cv_tailoring.chosen_source), and the
     suffix a tailored headline takes; none for a fixed CV, with no cv_sources. Raises CvError."""
     if not profile.cv_sources:
         return None
-    lang, source, chosen = chosen_source(data_dir, profile, *offer, language)
+    lang, source, chosen = chosen_source(data_dir, profile, *offer, language, checked_contract)
     line = source_dump(data_dir, source)["headlines"][chosen]
     return line, HEADLINE_SUFFIXES.get((chosen, lang), "")
 
@@ -82,8 +86,9 @@ def title_line(data_dir: Path, application: Application, offer: Offer) -> str | 
     if application.cv_headline is not None:
         return application.cv_headline
     text = (offer.title, offer.description, offer.contract)
+    language, kept = application.copilot_language, application.cv_contract
     try:
-        line = source_line(data_dir, load_profile(data_dir), text, application.copilot_language)
+        line = source_line(data_dir, load_profile(data_dir), text, language, kept)
     except CvError:
         return None
     return line[0] if line else None
@@ -179,10 +184,11 @@ def _held_intro(change: CvChange, warning: str | None) -> str:
     return change.new_text or change.old_text
 
 
-def _contract_intro(data_dir: Path, profile: Profile, offer: Offer, language: str | None) -> str:
+def _contract_intro(data_dir: Path, profile: Profile, offer: Offer, app: Application) -> str:
     """The contract's intro in the CV source for the offer. Raises CvError."""
     text = (offer.title, offer.description, offer.contract)
-    _, source, contract = chosen_source(data_dir, profile, *text, language)
+    chosen = chosen_source(data_dir, profile, *text, app.copilot_language, app.cv_contract)
+    _, source, contract = chosen
     return contract_intro(source_dump(data_dir, source), contract)
 
 
@@ -197,7 +203,7 @@ def shown_intro(
     if (change := _intro_change(session, application.id)) is not None:
         return _held_intro(change, application.cv_warning)
     try:
-        return _contract_intro(data_dir, profile, offer, application.copilot_language)
+        return _contract_intro(data_dir, profile, offer, application)
     except CvError:
         return None
 
@@ -268,7 +274,7 @@ class _Undo:
 def _made_intro(data_dir: Path, profile: Profile, app: Application, offer: Offer) -> CvChange:
     """A new intro change, from the contract's intro. Raises GateRefused."""
     try:
-        contract = _contract_intro(data_dir, profile, offer, app.copilot_language)
+        contract = _contract_intro(data_dir, profile, offer, app)
     except CvError as error:
         raise GateRefused(f"The CV source could not be read: {error}") from None
     where = {"user_id": app.user_id, "application_id": app.id, "op": "intro", "path": INTRO_PATH}

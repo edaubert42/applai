@@ -124,7 +124,9 @@ def write_cv(
     contract to the application's cv.pdf: the one the candidate's choices tailored, else the
     source's, no photo. A CV that fails its checks is a failure, never a fallback to another CV;
     strict, never a fallback to the untailored CV or the contract's intro either (tailored_pdf)."""
-    chosen = chosen_source(data_dir, profile, *offer, language)
+    with Session(database) as session:
+        contract_kept = session.get_one(Application, application_id).cv_contract
+    chosen = chosen_source(data_dir, profile, *offer, language, contract_kept)
     pdf = tailored_pdf(database, data_dir, application_id, chosen, strict)
     if pdf is None:
         lang, source, contract = chosen

@@ -70,6 +70,7 @@ from applai.texts.draft.checks import Drafted, DraftingError, check
 from applai.texts.draft.company import prompt_company_facts, read_company
 from applai.texts.draft.fields import drafted_fields, last_page, page_range
 from applai.texts.draft.judge import judge_answers
+from applai.texts.draft.kept_texts import field_of, in_fields, place
 from applai.texts.draft.opening import flag_opening, prompt_openings
 
 # What a salary question on a traineeship leaves the candidate: their salary expected is a job's.
@@ -129,15 +130,15 @@ def draft_application(
     Any failure, a failed run, a fact it may not cite or a gate that raises, is raised and
     kept as the application's draft_error; nothing is stored. Given the data directory, CV
     tailoring runs after the answers and is stored with them, except on copilot, which starts it
-    at the click; it never fails Drafting. gate,
-    if handed in, runs in the transaction of the move to drafted; nothing else follows. No
-    session is held open while the agents run: move() refuses the application if another
-    session moved it meanwhile.
+    at the click; it never fails Drafting. gate, if handed in, runs in the transaction of the move
+    to drafted; nothing else follows. No session is held open while the agents run: move() refuses
+    the application if another session moved it meanwhile.
 
     While Drafting runs on the application, another draft of it raises AlreadyRunning
     without calling the agent. lock is the caller's lock of Drafting on it, released at
     the end; without it, this takes one. A field answered already keeps its answer: a question
-    the candidate pointed at after a failed Drafting (applai.apply.copilot_question).
+    the candidate pointed at after a failed Drafting (applai.apply.copilot_question), or a text
+    from when the application was by hand (applai.texts.draft.kept_texts).
     """
     if lock is None:
         lock = runner.lock(AGENT, application_id=application_id)
@@ -155,7 +156,7 @@ def _draft_application(
     data_dir: Path | None,
     gate: Gate | None,
 ) -> list[DraftAnswer]:
-    with Session(database) as session:
+    with Session(database) as session, session.begin():
         application = session.get_one(Application, application_id)
         if application.state != ApplicationState.FORM_CAPTURED:
             raise DraftingError(f"application {application_id} is {application.state}")
@@ -165,8 +166,8 @@ def _draft_application(
         sent = {"title": offer.title, "company": offer.company, "description": offer.description}
         offer_id, fields = offer.id, application.form_fields or []
         page = gate_page(session, application)
-        kinds = select(DraftAnswer.field_index, DraftAnswer.kind)  # each answer's, a letter's
-        answered = dict(session.execute(kinds.filter_by(application_id=application_id)).all())
+        place(session, application, page)  # its texts from when it was by hand, if it was
+        answered = {a.field_index: a.kind for a in session.scalars(in_fields(application_id))}
         rules = prompt_writing_rules(session, application.user_id)
         edits = prompt_edits(session, application.user_id)
         language, copilot = application.copilot_language, application.copilot_at is not None
@@ -365,7 +366,7 @@ def redraft_answer(
         application = session.get_one(Application, answer.application_id)
         offer = session.get_one(Offer, application.offer_id)
         sent = {"title": offer.title, "company": offer.company, "description": offer.description}
-        fields, index = application.form_fields or [], answer.field_index
+        fields, index = application.form_fields or [], field_of(answer)
         shown = answer.text if require_rejected else (answer.edited_text or answer.text)
         before = (answer.text, answer.edited_text, answer.status)
         rejected: dict[str, Any] = {"field": index, "text": shown}

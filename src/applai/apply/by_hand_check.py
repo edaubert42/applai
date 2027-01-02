@@ -29,6 +29,7 @@ from applai.models import Application, Offer
 from applai.profile import Profile
 from applai.texts.cv import Lang, cv_name
 from applai.texts.cv_generate import Contract, generate_cv
+from applai.texts.cv_tailoring import store
 from applai.texts.draft.answer import COVER_LETTER
 from applai.texts.drafting import drafts_open
 from applai.texts.gate.decision import NotFound
@@ -113,6 +114,23 @@ def kept_file(
     if entry is None or entry["made"] != made or entry["sha256"] != file_hash(content):
         return None
     return content
+
+
+def keep_cv(session: Session, application: Application, data_dir: Path) -> None:
+    """Give an application resumed (by_hand.hand_over) the CV its last check kept, by its title,
+    contract and photo, in place of one tailored before: no other is tailored. Nothing without one,
+    or in another language than the application's."""
+    try:
+        made = json.loads((checked_dir(data_dir, application.id) / MADE).read_bytes())[CV]["made"]
+    except (OSError, ValueError, KeyError):
+        return
+    kept = kept_file(data_dir, application.id, CV, made) is not None
+    cv = CvChoice.model_validate(made)
+    if kept and cv.lang == application.copilot_language:
+        store(session, application, None)  # an earlier tailoring's changes are not on it
+        application.cv_headline, application.cv_error = cv.title.strip(), None
+        application.cv_contract = cv.contract
+        application.cv_photo = application.copilot_photo = "with" if cv.photo else "without"
 
 
 def kept_letter(session: Session, data_dir: Path, application: Application) -> bytes | None:

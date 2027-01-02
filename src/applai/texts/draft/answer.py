@@ -5,12 +5,14 @@ message) for a note to the company; any other open question for about 150 words,
 200, or over a lower limit in words its label states, as one over its field's max_chars is
 (length_problem). The cover letter's body comes in 4 paragraphs of cited sentences (Vous, Moi,
 Parcours, Nous), or 3 with no Parcours to tell, 250 to 300 words, 10 % under at most and never
-over, or is refused the same way (letter_problem). A very formal company's letter gets the
+over, or is refused the same way (letter_problem); a box whose max_chars is too short for that
+takes any shorter one (letter_floor). A very formal company's letter gets the
 formal closing, which the candidate may switch in Review (applai.texts.correct.set_formal)
 without drafting it again; a redraft keeps it. Code adds its greeting and sign-off, and a
 message's, which cite no fact, in the offer's language, or the one the candidate chose in the
-extension (copilot). Code (applai.texts.draft.checks) refuses a run that misses a limit: nothing
-here reads or writes the database.
+extension (copilot); Drafting is told the room they leave in the box (body_room). Code
+(applai.texts.draft.checks) refuses a run that misses a limit: nothing here reads or writes the
+database.
 """
 
 import re
@@ -32,6 +34,8 @@ SHORT_LETTER_WORDS = (150, 200)  # likewise, in a short cover letter's body
 ADJUSTED_LETTER_WORDS = (SHORT_LETTER_WORDS[0], LETTER_WORDS[1])
 # A letter this much shorter or longer than its range still passes, never one over LETTER_WORDS.
 WORDS_MARGIN = 0.1
+# The characters a letter's box needs per word of its body, its greeting and sign-off counted in.
+_ROOM_PER_WORD = 10
 # The greeting and the sign-off code adds to a letter, in the offer's language.
 _LETTER_ENDS = {"fr": ("Madame, Monsieur,", "Cordialement,"),
                 "en": ("Dear Hiring Team,", "Kind regards,")}  # fmt: skip
@@ -94,17 +98,30 @@ _CITED_IDS = re.compile(
 
 
 def letter_problem(
-    letter: list[dict[str, Any]], words: tuple[int, int] = LETTER_WORDS
+    letter: list[dict[str, Any]],
+    words: tuple[int, int] = LETTER_WORDS,
+    fewest: int = LETTER_PARAGRAPHS[0],
 ) -> str | None:
-    """Why a letter's body (paragraphed) misses its structure, or None: LETTER_PARAGRAPHS
-    paragraphs, of words words in all, from and to."""
-    fewest, most = LETTER_PARAGRAPHS
+    """Why a letter's body (paragraphed) misses its structure, or None: from fewest
+    paragraphs to the most of LETTER_PARAGRAPHS, of words words in all, from and to."""
+    most = LETTER_PARAGRAPHS[1]
     if not fewest <= (paragraphs := len({s.get("paragraph", 0) for s in letter})) <= most:
         return f"the cover letter has {paragraphs} paragraphs, not {fewest} to {most}"
     low, high = words
     if not low <= (count := len(rendered(letter).split())) <= high:
         return f"the cover letter has {count} words, not {low} to {high}"
     return None
+
+
+def letter_floor(field: dict[str, Any], low: int) -> tuple[int, int]:
+    """The fewest words and paragraphs of a letter's body in its field: low and those of
+    LETTER_PARAGRAPHS, or one of each when its max_chars has no room for a full letter
+    (LETTER_WORDS), whatever low is: a letter drafted there at any length is then written again,
+    shortened or changed by a passage at any length too, within the characters told (body_room)."""
+    limit = field.get("max_chars")
+    if limit and limit < LETTER_WORDS[0] * (1 - WORDS_MARGIN) * _ROOM_PER_WORD:
+        return 1, 1
+    return low, LETTER_PARAGRAPHS[0]
 
 
 def words_limit(kind: str, field: dict[str, Any]) -> int | None:
@@ -180,6 +197,11 @@ def letter_closing(language: str, formal: bool) -> str:
     return _FORMAL_CLOSINGS[language] if formal else _LETTER_ENDS[language][1]
 
 
+def greeting_language(letter: str) -> str | None:
+    """The language a letter was drafted in, by the greeting code gave it; none for another text."""
+    return next((lang for lang, ends in _LETTER_ENDS.items() if letter.startswith(ends[0])), None)
+
+
 def answer_text(  # noqa: PLR0913 - each argument a part of the text, as its callers hold them
     kind: str,
     field: dict[str, Any],
@@ -191,12 +213,38 @@ def answer_text(  # noqa: PLR0913 - each argument a part of the text, as its cal
 ) -> str:
     """An answer's text; a letter's or a message's body between its greeting and its sign-off,
     in the language chosen, else the offer's, signed with the candidate's name; a formal
-    letter's sign-off is the formal closing. Neither states a fact: neither cites one (ADR 0008)."""
+    letter's sign-off is the formal closing. Neither states a fact: neither cites one (ADR 0008).
+    A box they would take over half of gets the body alone."""
     if kind != COVER_LETTER and not is_message(field):
         return rendered(sentences)
+    longest = "".join(_ends(kind, offer, profile, chosen, formal=True))  # whether formal or not
+    if (limit := field.get("max_chars")) and 2 * len(longest) > limit:
+        return rendered(sentences)
+    before, after = _ends(kind, offer, profile, chosen, formal)
+    return f"{before}{rendered(sentences)}{after}"
+
+
+def body_room(
+    kind: str,
+    field: dict[str, Any],
+    offer: dict[str, str | None],
+    profile: Profile,
+    chosen: str | None = None,
+) -> int | None:
+    """The most characters of an answer's sentences in its field, or None when it has no
+    max_chars: what answer_text adds to them is off, a letter's formal closing counted."""
+    if not (limit := field.get("max_chars")):
+        return None
+    return limit - len(answer_text(kind, field, [], offer, profile, chosen, formal=True))
+
+
+def _ends(
+    kind: str, offer: dict[str, str | None], profile: Profile, chosen: str | None, formal: bool
+) -> tuple[str, str]:
+    """What answer_text puts before and after a letter's or a message's body."""
     language = offer_language(offer["title"] or "", offer["description"], ("fr", "en"), chosen)
     greeting, sign_off = (_LETTER_ENDS if kind == COVER_LETTER else _MESSAGE_ENDS)[language]
     if kind == COVER_LETTER:
         sign_off = letter_closing(language, formal)
     name = f"{profile.identity.first_name} {profile.identity.last_name}"
-    return f"{greeting}\n\n{rendered(sentences)}\n\n{sign_off}\n{name}"
+    return f"{greeting}\n\n", f"\n\n{sign_off}\n{name}"

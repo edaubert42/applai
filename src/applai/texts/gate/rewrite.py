@@ -13,6 +13,7 @@ from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
 from applai.agents import AgentError, AgentRunner
+from applai.database import hold_write_lock
 from applai.models import Application, DraftAnswer, Label, WritingRule
 from applai.profile import Profile
 from applai.texts.adjust import Asked, Refill, kept_error, passage_problem, redraft, rewrite_key
@@ -112,6 +113,7 @@ def rewrite(
     with runner.lock(DRAFTING, application_id=application_id):
         key = rewrite_key(request)
         with Session(database) as session, session.begin():
+            hold_write_lock(session)  # a tab posted now (copilot_tab) is read, or sees this run
             application = owned_application(session, user_id, application_id)
             if not drafts_open(application, copilot=True):  # drafted, by hand, or copilot
                 raise GateRefused(

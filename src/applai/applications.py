@@ -23,6 +23,7 @@ from applai.control.supervisor import Blocked
 from applai.form.fill_queue import FORM_FILLER, TO_VALIDATE, FillWait, waiting
 from applai.form.review.problems import lists_without_choices
 from applai.models import (
+    NO_FIELD,
     REVIEW_STOPPED,
     Application,
     DraftAnswer,
@@ -359,6 +360,7 @@ def board(
         select(DraftAnswer)
         .join(Application, Application.id == DraftAnswer.application_id)
         .where(Application.user_id == user_id, Application.state == _S.DRAFTED)
+        .where(DraftAnswer.field_index != NO_FIELD)
     ):
         answers.setdefault(answer.application_id, []).append(answer)
     rows = [

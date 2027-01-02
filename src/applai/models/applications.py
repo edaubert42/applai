@@ -94,6 +94,8 @@ class Application(Base):
     cv_photo_reason: Mapped[str | None]
     cv_warning: Mapped[str | None]
     cv_error: Mapped[str | None]
+    # The CV's contract as checked by hand (apply.by_hand_check.keep_cv); none for the offer's.
+    cv_contract: Mapped[str | None]
     # Copilot (ADR 0014, applai.apply.copilot): when the candidate's click in the extension took the
     # application, the tab it came from, and the language (fr, en) and photo (auto, with,
     # without) they chose; none for an application copilot never took.
@@ -131,6 +133,9 @@ class Application(Base):
     company_contact_checked_at: Mapped[datetime | None]
     # By hand (apply.by_hand): when the candidate added it to apply themselves; no agent runs.
     by_hand_at: Mapped[datetime | None]
+    # Until when it was by hand: the candidate resumed it, its tab was given, and it is copilot's
+    # for good (apply.by_hand.hand_over); none for an application never by hand, or still so.
+    by_hand_until: Mapped[datetime | None]
     # The application kept when applAI dropped this one as its duplicate, their form being one
     # (applai.offers.duplicates): its id; none for any other drop, and once rescued.
     duplicate_of_id: Mapped[int | None]
@@ -248,6 +253,11 @@ class CvChange(Base):
     created_at: Mapped[datetime] = mapped_column(default=utc_now)
 
 
+# A draft answer's field_index while no field takes it: a text from when its application was by
+# hand, kept (applai.texts.draft.kept_texts). No screen, gate, fill nor send reads it.
+NO_FIELD = -1
+
+
 class DraftAnswer(Base):
     """One answer, or the cover letter, the Drafting agent wrote for a field of a form.
 
@@ -269,7 +279,7 @@ class DraftAnswer(Base):
     application_id: Mapped[int] = mapped_column(ForeignKey("applications.id"), index=True)
     agent_run_id: Mapped[int | None] = mapped_column(ForeignKey("agent_runs.id"))
     kind: Mapped[str]  # question or cover_letter
-    field_index: Mapped[int]  # the field of applications.form_fields it fills
+    field_index: Mapped[int]  # the field of applications.form_fields it fills, or NO_FIELD
     label: Mapped[str]  # the field's
     sentences: Mapped[list[dict[str, Any]]] = mapped_column(JSON)
     text: Mapped[str]
