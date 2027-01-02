@@ -217,7 +217,7 @@ export default function FinalValidationScreen({
                 <button
                   type="button" disabled={busy} className={button}
                   // The poll above loads the new problems, or the new error.
-                  onClick={() => run(() => api.retryStage(id, "review"), () => setReview((old) => old && { ...old, review_error: null }))}
+                  onClick={() => run(() => api.retryReview(id), () => setReview((old) => old && { ...old, review_error: null }))}
                 >
                   {t("validation.review_retry")}
                 </button>

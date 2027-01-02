@@ -121,7 +121,8 @@ def ask_for_tab(application_id: int, session: _Session, request: Request) -> Non
     s = request.app.state
     if s.demo:
         raise HTTPException(403, DEMO)
-    _watch(request)  # without it no tab is taken
+    if s.watch is None:  # without it no tab is taken
+        raise HTTPException(503, WATCH_OFF)
     _run_copilot(session, copilot_tab.ask_unfinished, application_id, s.data_dir, utc(s.clock()))
 
 

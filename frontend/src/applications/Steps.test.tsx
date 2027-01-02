@@ -35,18 +35,17 @@ async function openScreen(
   return calls;
 }
 
-describe("the steps line of a card", () => {
-  it("joins the dots by a line filled up to the current step", async () => {
+describe("the gauge of a row", () => {
+  it("names the step it is at", async () => {
     await openScreen();
-    const lines = (title: string) =>
-      Array.from((screen.getAllByText(title)[0]!.closest("li") as HTMLElement).querySelectorAll<HTMLElement>('[data-line="done"], [data-line="next"]'))
-        .map((line) => line.dataset.line);
+    const gauge = (title: string) =>
+      within(screen.getByText(title).closest("li") as HTMLElement).getByRole("img").getAttribute("aria-label");
 
-    expect(lines("Chef de quai")).toEqual(["done", "next", "next", "next"]); // drafted: step 2
-    expect(lines("Analyste logistique")).toEqual(["done", "done", "done", "next"]); // form_checked: step 4
+    expect(gauge("Chef de quai")).toBe("Étape 2 sur 4 : Textes"); // drafted
+    expect(gauge("Analyste logistique")).toBe("Étape 4 sur 4 : Envoi"); // form_checked
   });
 
-  it("shows no line on a sent application, a dropped one or an old-workflow one", async () => {
+  it("shows no gauge on a sent application, a dropped one or an old-workflow one", async () => {
     const old = aRow({ id: null, offer_id: 9, title: "Gestionnaire de flotte", state: "sent", origin: "old_workflow" });
     const dropped = aRow({ id: 5, offer_id: 5, title: "Offre abandonnée", state: "dropped", reasons: ["salary"] });
     await openScreen(applicationsRoutes({ in_progress: [old], sent: groups.sent, dropped: [dropped] }));
