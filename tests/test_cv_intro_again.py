@@ -143,10 +143,7 @@ def test_a_second_run_without_a_right_intro_keeps_the_contracts_and_the_rest_of_
 
 
 def test_a_second_intro_over_one_page_is_refused_and_said(engine: Engine, data_dir: Path):
-    path = data_dir / "cv" / "cv_fr.yaml"
-    source = yaml.safe_load(path.read_text(encoding="utf-8"))
-    source["summary"] = " ".join(["données"] * 330) + "."  # one page with it, two with 20 % more
-    path.write_text(yaml.safe_dump(source, allow_unicode=True), encoding="utf-8")
+    _long_contract_intro(data_dir)
     second = _with_intro(" ".join(["données"] * 392) + ".")
 
     application_id = drafted(engine, data_dir, _with_intro("Ortie."), second)
@@ -154,6 +151,25 @@ def test_a_second_intro_over_one_page_is_refused_and_said(engine: Engine, data_d
     assert _outcomes(engine)[1] == "refused: intro: the CV would be over one page"
     assert _kept(engine) == []
     assert cv_application(engine, application_id).cv_warning == WARNING
+
+
+def _long_contract_intro(data_dir: Path) -> None:
+    """One page with it, two with 20 % more."""
+    path = data_dir / "cv" / "cv_fr.yaml"
+    source = yaml.safe_load(path.read_text(encoding="utf-8"))
+    source["summary"] = " ".join(["données"] * 330) + "."
+    path.write_text(yaml.safe_dump(source, allow_unicode=True), encoding="utf-8")
+
+
+def test_a_first_intro_over_one_page_is_not_asked_again(engine: Engine, data_dir: Path):
+    _long_contract_intro(data_dir)
+    backend = FakeBackend([_with_intro(" ".join(["données"] * 392) + "."), RIGHT])
+
+    application_id = drafted(engine, data_dir, backend=backend)
+
+    assert len(backend.specs) == 1 and _kept(engine) == []
+    assert _outcomes(engine) == ["refused: intro: the CV would be over one page"]
+    assert cv_application(engine, application_id).cv_warning is None
 
 
 @pytest.mark.parametrize(
