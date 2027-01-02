@@ -1,14 +1,14 @@
 import { useState } from "react";
-import { ApiError, api, type Cause, type RetryStage, type Row } from "../api";
+import { ApiError, api, type Cause, type Row } from "../api";
 import ConfirmPanel from "./ConfirmPanel";
 import DropPanel from "./DropPanel";
-import FastApplyMark from "../shared/FastApplyMark";
 import FormUrlPaste from "./FormUrlPaste";
 import Mark from "../shared/Mark";
 import MoreMenu from "./MoreMenu";
 import { reloadExtension } from "../shared/ReloadExtension";
-import { Logo, RowCompany } from "../shared/ReviewCard";
-import { DuplicateLine, RowLinks } from "./RowParts";
+import { Logo } from "../shared/ReviewCard";
+import { RowLinks } from "./RowParts";
+import { useDemo } from "../shared/lib/demo";
 import { useSettings } from "../shared/lib/settings";
 import { serverMessage } from "../shared/lib/server-message";
 import Steps from "./Steps";
@@ -17,10 +17,12 @@ import { button } from "../shared/lib/styles";
 const CHECKABLE = ["reviewed", "form_checked", "validated"];
 // The states whose form can be read again (applai.orchestrator.READ_AGAIN_STATES).
 const READ_AGAIN = ["drafted", "answers_checked", "filled", "reviewed"];
+// The states a row words its own way (applications.where.*); any other keeps the state's words.
+const WHERE: Record<string, string> = { created: "created", drafted: "drafted", filled: "filled", reviewed: "filled", form_checked: "filled" };
 
+/** An application to finalize on one row: where it stands and « Reprendre », the rest behind « ⋯ ». */
 export default function ApplicationRow({
   row,
-  yourTurn,
   extensionConnected,
   onCorrect,
   onValidate,
@@ -32,7 +34,6 @@ export default function ApplicationRow({
   onDropEnd,
 }: {
   row: Row;
-  yourTurn: boolean;
   extensionConnected: boolean;
   onCorrect: (row: Row) => void;
   onValidate: (row: Row) => void;
@@ -46,62 +47,25 @@ export default function ApplicationRow({
   onDropEnd: (dropped: boolean) => void;
 }) {
   const { t, lookup, formatTime } = useSettings();
+  const demo = useDemo();
   const notionOnly = row.id === null;
-  // An application's state is translated; a Notion status stays as written.
-  const state = notionOnly ? row.state : row.state && (lookup(`applications.state.${row.state}`) ?? row.state);
-  const method =
-    row.by_hand_at !== null
-      ? "by_hand"
-      : notionOnly || row.sent_outside
-      ? "outside"
-      : row.copilot_at !== null
-        ? "copilot"
-        : row.fast_apply_at !== null
-          ? "fast_apply"
-          : "applai";
-  const pill = "rounded-pill bg-raised px-3 py-1 text-sm";
   // The form's URL the finder recorded, or the one the candidate pasted since.
   const [savedFormUrl, setSavedFormUrl] = useState<string | null>(null);
   const formUrl = savedFormUrl ?? row.form_url;
   // The error is the row's until the row shows the pasted URL: its own read may then fail, and say so.
   const pastedUrl = savedFormUrl !== null && savedFormUrl !== row.form_url;
-  const formError = pastedUrl ? null : row.form_url_error;
   const id = row.id;
-  // A form on a site outside the extension's list: keep its URL and offer manual steps.
-  const notAllowed = row.state === "created" && formError === "form_not_allowed";
   // A send that failed: the gate is the candidate's again, with the failure in its place.
   const sendError = row.state === "validated" ? row.send_error : null;
-  // The one thing that blocks the row: the Chrome line of a fill whose extension is not there, else the
-  // server's cause (the first of the table's), none once a URL was pasted. It shows instead of the spinner
-  // and of the gate, and no error code of the row: the Trace has them.
-  const cause: Cause | "chrome" | null =
-    row.state === "answers_checked" && !extensionConnected ? "chrome" : pastedUrl ? null : (row.cause?.code ?? null);
-  const hasError = cause !== null;
-  // The form and « J’ai postulé » sit on the row, not behind « ⋯ », for a candidate who goes on by hand.
-  const byHand = notAllowed || sendError !== null;
-  // The stage the candidate can start again: the one whose error the row has; none by hand, as no agent runs on it.
-  const retry: RetryStage | null =
-    row.by_hand_at !== null
-      ? null
-      : row.state === "created" && (row.form_agent_error === "form_agent_sign_in" || row.form_agent_error === "form_agent_captcha")
-      ? "resume" // the candidate is through: the reader goes on in its tab
-      : row.state === "created" && row.form_agent_error !== null
-        ? "capture"
-        : row.state === "form_captured" && (row.draft_error !== null || (cause === "step_failed" && (row.fill_error !== null || formError !== null)))
-          ? "draft" // an old fill or page error is no stage of its own here: the next one is drafting
-          : row.state === "answers_checked" && (row.fill_error !== null || (cause === "step_failed" && formError !== null))
-            ? "fill"
-            : row.state === "filled" && row.review_error !== null
-              ? "review"
-              : null;
-  // A sign-in page: « Ouvrir l'onglet » takes the candidate to the site, then « Reprendre » goes on.
-  const [tabOpened, setTabOpened] = useState(false);
-  const openTab = cause === "sign_in" && (retry === null || !tabOpened);
-  // A copilot tab that left its site, or that Chrome never listed for the reader: « Réessayer » runs the agent
-  // again in that tab. The reader's reason closes a row too: the page may have shown a passing error, so the read can run
-  // again; a site that closed its offer is final.
-  const retried = cause === "step_failed" || cause === "tab_left" || cause === "tab_unusable" || (cause === "closed" && !row.offer_closed && retry === "capture");
-  const canRetry = retry !== null && (retried || cause === "captcha" || (cause === "sign_in" && tabOpened));
+  // The one thing that blocks the row: a closed offer, whatever else; the Chrome line of a fill whose extension is
+  // not there; else the server's cause (the first of the table's), none once a URL was pasted.
+  const cause: Cause | "chrome" | null = row.offer_closed
+    ? "closed"
+    : row.state === "answers_checked" && !extensionConnected
+      ? "chrome"
+      : pastedUrl
+        ? null
+        : (row.cause?.code ?? null);
   const causeLine =
     cause === "questions_missing" || cause === "sentences_flagged"
       ? t(`applications.cause.${cause}.${row.cause?.count === 1 ? "one" : "other"}`, { n: row.cause?.count ?? 0 })
@@ -110,9 +74,6 @@ export default function ApplicationRow({
         : cause === "cap"
           ? row.waiting_on && t(`applications.agent.waiting_on.${row.waiting_on.cap}`, { n: row.waiting_on.count, max: row.waiting_on.max })
           : cause && t(`applications.cause.${cause}`);
-  // The gate the candidate is at, for an application whose next move is theirs.
-  const next = !notionOnly && row.state ? lookup(`applications.next.${row.state}`) : undefined;
-  const showsNext = !hasError && !row.running && next !== undefined; // its "À vous : …" says whose turn
   // A created card offers it while nothing else blocks it: a URL kept may be the offer's page, not its form.
   // The reader's reason closes a row too (no form behind « Postuler »): only an offer the site closed is final.
   // Never by hand: no agent reads its form.
@@ -123,10 +84,10 @@ export default function ApplicationRow({
     (cause === null || cause === "no_form" || cause === "step_failed" || (cause === "closed" && !row.offer_closed));
   const sent = row.state === "sent" || row.state === "refused"; // a refusal does not unsend it
   const canDrop = id !== null && !sent && row.state !== "dropped";
-  const [retryBusy, setRetryBusy] = useState(false);
-  const [retryFailed, setRetryFailed] = useState(false);
-  // The detail of a 409 on « Reprendre »: why the API refused, shown instead of the generic failure.
-  const [refusal, setRefusal] = useState<string | null>(null);
+  const canResume = canDrop && !row.offer_closed && row.state !== "validated";
+  const [resuming, setResuming] = useState(false);
+  // Why the last « Reprendre » did not go through: the extension not there, a refusal's code, or "".
+  const [notResumed, setNotResumed] = useState<"offline" | { code: string } | null>(null);
   // « J'ai postulé »: asked first, as a send cannot be taken back (ADR 0003).
   const [confirmSent, setConfirmSent] = useState(false);
   // « Relire le formulaire »: asked first, never on copilot, by hand, or while an agent works on it.
@@ -146,6 +107,19 @@ export default function ApplicationRow({
   const [cancelBusy, setCancelBusy] = useState(false);
   const [cancelFailed, setCancelFailed] = useState(false);
 
+  // What takes the step's place: why it is blocked, else the agent at work, else where it stands.
+  const line = notResumed === "offline" ? t("applications.extension_off") : causeLine;
+  const working =
+    row.agent_state === "running" ? t("applications.agent.running") : row.running && (lookup(`applications.running.${row.running}`) ?? row.running);
+  const showsWorking = working && (!line || reading);
+  // A Notion status stays as written.
+  const where =
+    notionOnly || !row.state
+      ? row.state
+      : row.state === "validated" && row.send_authorized
+        ? t("applications.where.send_queued")
+        : (lookup(`applications.where.${WHERE[row.state]}`) ?? lookup(`applications.state.${row.state}`) ?? row.state);
+
   function cancelFastApply(id: number) {
     if (cancelBusy) return; // clicked again while the call is on its way
     setCancelBusy(true);
@@ -164,87 +138,130 @@ export default function ApplicationRow({
     );
   }
 
-  function retryStage(id: number, stage: RetryStage) {
-    if (retryBusy) return; // clicked again while the retry is on its way
-    setRetryBusy(true);
-    setRetryFailed(false);
-    setRefusal(null);
-    api.retryStage(id, stage).then(
-      () => {
-        setRetryBusy(false);
-        onStale(); // 202: the board shows the agent running
-      },
-      (error: unknown) => {
-        setRetryBusy(false);
-        // 409: the application moved on meanwhile; the board shows where it stands.
-        if (error instanceof ApiError && error.status === 409) {
-          if (stage === "resume" && typeof error.detail === "string") setRefusal(error.detail);
-          onStale();
-        } else setRetryFailed(true);
-      },
-    );
+  async function resume(id: number) {
+    if (resuming) return; // clicked again while the ask is on its way
+    window.postMessage({ type: "applai-panel" }, window.location.origin); // before any await
+    setResuming(true);
+    setNotResumed(null);
+    try {
+      // Asked at the click: the board's own answer may be old. The demo has no extension; the API refuses there.
+      if (!demo && !(await api.browserStatus()).connected) {
+        setNotResumed("offline");
+        return;
+      }
+      await api.resume(id);
+      window.postMessage({ type: "applai-wake" }, window.location.origin); // the tab opens now
+      onStale();
+    } catch (error) {
+      const detail = error instanceof ApiError && typeof error.detail === "string" ? error.detail : "";
+      setNotResumed({ code: detail.startsWith("refused_") ? detail : "" });
+      if (error instanceof ApiError && error.status === 409) onStale(); // it may have moved on meanwhile
+    } finally {
+      setResuming(false);
+    }
   }
 
   return (
-    <li id={id === null ? undefined : `application-${id}`} className="flex flex-wrap items-center gap-4 rounded-block bg-surface p-4">
-      <Logo card={row} className="size-10 shrink-0 rounded-xl" />
-      <div className="min-w-0 flex-1 basis-60">
-        <RowCompany company={row.company} glassdoor={row.glassdoor} />
-        <h3 className="mt-0.5 font-semibold [overflow-wrap:anywhere]">{row.title}</h3>
+    <li id={id === null ? undefined : `application-${id}`} className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-block bg-surface px-3 py-2">
+      <div className="flex min-w-0 basis-full flex-wrap items-center gap-3">
+        <Logo card={row} className="size-9 shrink-0 rounded-xl" />
+        <span title={row.company} className="w-36 min-w-12 truncate text-sm font-semibold text-link">{row.company}</span>
+        <div className="min-w-40 flex-1">
+          <h3 className="font-semibold [overflow-wrap:anywhere]">{row.title}</h3>
+          <time dateTime={row.changed_at} className="text-sm text-muted">
+            {formatTime(row.changed_at)}
+          </time>
+        </div>
+        <div className="w-56 space-y-1 text-sm">
+          {showsWorking && (
+            <p role="status" className="flex items-center gap-2">
+              {/* motion-safe: the spin stops with prefers-reduced-motion */}
+              <Mark className="size-4 shrink-0 motion-safe:animate-spin" />
+              {working}
+            </p>
+          )}
+          {line ? (
+            <p role={notResumed !== "offline" && cause === "cap" ? "status" : "alert"} className="text-minus">
+              {line}
+            </p>
+          ) : (
+            !showsWorking && <p>{where}</p>
+          )}
+          {!notionOnly && row.state && <Steps state={row.state} started={row.state !== "created" || Boolean(line || working)} blocked={Boolean(line)} />}
+        </div>
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          {id !== null && canResume && (
+            <button type="button" disabled={resuming} onClick={() => resume(id)} className={button}>
+              {t("applications.resume")}
+            </button>
+          )}
+          {sendError && formUrl && (
+            <a href={formUrl} target="_blank" rel="noopener noreferrer" className={button}>
+              {t("applications.form")}
+            </a>
+          )}
+          {sendError && canDrop && !confirmSent && (
+            <button type="button" onClick={() => setConfirmSent(true)} className={button}>
+              {t("applications.sent_outside.open")}
+            </button>
+          )}
+          {row.offer_closed && canDrop && !dropping && (
+            <button type="button" onClick={onDrop} className={button}>
+              {t("validation.drop")}
+            </button>
+          )}
+          {(cause === "chrome" || notResumed === "offline") && (
+            <button
+              type="button"
+              onClick={() => {
+                reloadExtension();
+                setNotResumed(null); // the next click asks again whether it is there
+              }}
+              className={button}
+            >
+              {t("services.reload")}
+            </button>
+          )}
+          <MoreMenu label={t("applications.more")}>
+            {id !== null && row.copilot_at === null && row.state === "drafted" && (
+              <button type="button" onClick={() => onCorrect(row)} className={button}>
+                {t("correct.open")}
+              </button>
+            )}
+            {id !== null && row.copilot_at === null && row.state !== null && CHECKABLE.includes(row.state) && (
+              <button type="button" onClick={() => onValidate(row)} className={button}>
+                {t("validation.open")}
+              </button>
+            )}
+            <RowLinks row={row} formUrl={sendError ? null : formUrl} onTrace={onTrace} />
+            {canReadAgain && !confirmRead && (
+              <button type="button" onClick={() => setConfirmRead(true)} className={button}>
+                {t("applications.read_again.open")}
+              </button>
+            )}
+            {canDrop && !confirmSent && !sendError && (
+              <button type="button" onClick={() => setConfirmSent(true)} className={button}>
+                {t("applications.sent_outside.open")}
+              </button>
+            )}
+            {id !== null && canCancelFastApply && (
+              <button type="button" disabled={cancelBusy} onClick={() => cancelFastApply(id)} className={button}>
+                {t("applications.fast_apply.cancel")}
+              </button>
+            )}
+            {canDrop && !dropping && !row.offer_closed && (
+              <button type="button" onClick={onDrop} className={button}>
+                {t("validation.drop")}
+              </button>
+            )}
+          </MoreMenu>
+        </div>
       </div>
-      {yourTurn && !showsNext && <span className={`${pill} font-semibold text-link`}>{t("applications.your_turn")}</span>}
-      {row.contract_type && <span className={pill}>{t(`contract.${row.contract_type}`)}</span>}
-      {method === "fast_apply" ? (
-        <span className={`${pill} flex items-center gap-1.5 text-link`}>
-          <FastApplyMark />
-          {t("applications.fast_apply.mark")}
-        </span>
-      ) : (
-        <span className={`${pill} text-muted`}>{t(`applications.method.${method}`)}</span>
-      )}
-      {state && <span className={pill}>{state}</span>}
-      {(!hasError || reading) && row.running && row.agent_state !== "running" && (
-        <span role="status" className={`${pill} flex items-center gap-2`}>
-          {/* motion-safe: the spin stops with prefers-reduced-motion */}
-          <Mark className="size-5 motion-safe:animate-spin" />
-          {lookup(`applications.running.${row.running}`) ?? row.running}
-        </span>
-      )}
-      {/* The agent filling in Chrome: its state replaces the spinner's words while it runs. */}
-      {!hasError && row.agent_state && (
-        <span role={row.agent_state === "running" ? "status" : undefined} className={`${pill} flex items-center gap-2`}>
-          {row.agent_state === "running" && <Mark className="size-5 motion-safe:animate-spin" />}
-          {row.agent_state === "waiting" && row.waiting_on
-            ? t(`applications.agent.waiting_on.${row.waiting_on.cap}`, { n: row.waiting_on.count, max: row.waiting_on.max })
-            : t(`applications.agent.${row.agent_state}`)}
-        </span>
-      )}
-      {showsNext && <span className={`${pill} text-link`}>{next}</span>}
-      {row.reasons.map((reason) => (
-        <span key={reason} className={`${pill} text-muted`}>
-          {lookup(`reason.${reason}`) ?? reason}
-        </span>
-      ))}
-      {row.tab_open !== null && (
-        <span className={`${pill} ${row.tab_open ? "text-plus" : "text-muted"}`}>
-          {t(row.tab_open ? "applications.tab.open" : "applications.tab.closed")}
-        </span>
-      )}
-      <time dateTime={row.changed_at} className="text-sm text-muted">
-        {formatTime(row.changed_at)}
-      </time>
-      {!notionOnly && row.state && !sent && <Steps state={row.state} />}
       {row.fast_apply_stopped && (
         <p role="note" className="basis-full rounded-block border border-unknown-border bg-unknown-bg px-3 py-2 text-sm text-unknown">
           {t("applications.fast_apply.stopped", {
             reason: lookup(`fast_apply.stopped.${row.fast_apply_stopped}`) ?? row.fast_apply_stopped,
           })}
-        </p>
-      )}
-      <DuplicateLine row={row} />
-      {causeLine && (
-        <p role={cause === "cap" ? "status" : "alert"} className={`basis-full text-sm ${cause === "cap" ? "text-muted" : "text-minus"}`}>
-          {causeLine}
         </p>
       )}
       {readErrorLine && (
@@ -257,72 +274,6 @@ export default function ApplicationRow({
           {t(`applications.read_again.lists.${row.lists_without_choices === 1 ? "one" : "other"}`, { n: row.lists_without_choices })}
         </p>
       )}
-      {/* One row of buttons on every card: the current step's actions, then « ⋯ » at its right end. */}
-      <div className="flex basis-full flex-wrap items-center gap-3">
-        {row.id !== null && row.state === "drafted" && (
-          <button type="button" onClick={() => onCorrect(row)} className={button}>
-            {t("correct.open")}
-          </button>
-        )}
-        {row.id !== null && row.state !== null && CHECKABLE.includes(row.state) && (
-          <button type="button" onClick={() => onValidate(row)} className={button}>
-            {t("validation.open")}
-          </button>
-        )}
-        {id !== null && canCancelFastApply && (
-          <button type="button" disabled={cancelBusy} onClick={() => cancelFastApply(id)} className={button}>
-            {t("applications.fast_apply.cancel")}
-          </button>
-        )}
-        {byHand && formUrl && (
-          <a href={formUrl} target="_blank" rel="noopener noreferrer" className={button}>
-            {t("applications.form")}
-          </a>
-        )}
-        {byHand && canDrop && !confirmSent && (
-          <button type="button" onClick={() => setConfirmSent(true)} className={button}>
-            {t("applications.sent_outside.open")}
-          </button>
-        )}
-        {openTab && (
-          <a href={formUrl ?? row.url} target="_blank" rel="noopener noreferrer" onClick={() => setTabOpened(true)} className={button}>
-            {t("applications.cause.open_tab")}
-          </a>
-        )}
-        {id !== null && retry && canRetry && (
-          <button type="button" disabled={retryBusy} onClick={() => retryStage(id, retry)} className={button}>
-            {t(retried && retry !== "resume" ? "applications.retry" : "applications.resume")}
-          </button>
-        )}
-        {cause === "closed" && canDrop && !dropping && (
-          <button type="button" onClick={onDrop} className={button}>
-            {t("validation.drop")}
-          </button>
-        )}
-        {cause === "chrome" && (
-          <button type="button" onClick={reloadExtension} className={button}>
-            {t("services.reload")}
-          </button>
-        )}
-        <MoreMenu label={t("applications.more")}>
-          <RowLinks row={row} formUrl={byHand ? null : formUrl} onTrace={onTrace} />
-          {canReadAgain && !confirmRead && (
-            <button type="button" onClick={() => setConfirmRead(true)} className={button}>
-              {t("applications.read_again.open")}
-            </button>
-          )}
-          {canDrop && !confirmSent && !byHand && (
-            <button type="button" onClick={() => setConfirmSent(true)} className={button}>
-              {t("applications.sent_outside.open")}
-            </button>
-          )}
-          {canDrop && !dropping && cause !== "closed" && (
-            <button type="button" onClick={onDrop} className={button}>
-              {t("validation.drop")}
-            </button>
-          )}
-        </MoreMenu>
-      </div>
       {canDrop && dropping && <DropPanel id={id} offerClosed={row.offer_closed} away={away} onEnd={onDropEnd} />}
       {cancelFailed && (
         <p role="alert" className="basis-full text-sm text-minus">
@@ -343,9 +294,9 @@ export default function ApplicationRow({
           onCancel={() => setConfirmRead(false)}
         />
       )}
-      {(retryFailed || refusal !== null) && (
+      {notResumed !== null && notResumed !== "offline" && (
         <p role="alert" className="basis-full text-sm text-minus">
-          {refusal === null ? t("applications.retry_failed") : serverMessage(refusal, lookup)}
+          {notResumed.code ? serverMessage(notResumed.code, lookup) : t("applications.resume_failed")}
         </p>
       )}
       {id !== null && <FormUrlPaste id={id} open={canPaste} onSaved={setSavedFormUrl} onStale={onStale} />}

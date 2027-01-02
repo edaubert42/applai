@@ -20,6 +20,7 @@ from collections.abc import Callable, Sequence
 from contextlib import nullcontext
 from functools import partial
 from pathlib import Path
+from re import Pattern
 from tempfile import TemporaryDirectory
 from typing import Any, cast
 
@@ -83,6 +84,17 @@ def _open_panel(rows: Locator) -> None:
     rows.get_by_role("heading").get_by_role("button").first.click()
 
 
+def _row_action(page: Page, name: Pattern[str]) -> None:
+    """Click an action of the first row that has it: on the row, or behind its « ⋯ »."""
+    has = page.get_by_role("button", name=name, include_hidden=True)
+    row = page.get_by_role("listitem").filter(has=has).first
+    row.wait_for()
+    button = row.get_by_role("button", name=name)
+    if not button.is_visible():
+        row.get_by_label(LABELS["more"]).click()
+    button.click()
+
+
 def _open_round_screen(page: Page, screen: str) -> None:
     """From the board, the panel of the application with an interview round, then the screen."""
     page.get_by_role("button", name=LABELS["in_process_toggle"]).click()
@@ -118,10 +130,10 @@ def _open_screen(page: Page, base: str, screen: str) -> None:
             back.click()
         board.wait_for()
     if screen == "correct":
-        page.get_by_role("button", name=LABELS["correct"]).first.click()
+        _row_action(page, LABELS["correct"])
         page.get_by_role("button", name=LABELS["validate_answers"]).wait_for()
     elif screen == "validation":
-        page.get_by_role("button", name=LABELS["check"]).first.click()
+        _row_action(page, LABELS["check"])
         page.get_by_role("heading", name=LABELS["problems"]).wait_for()
     elif screen == "sent":
         page.get_by_role("button", name=LABELS["sent_toggle"]).click()

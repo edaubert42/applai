@@ -35,7 +35,7 @@ describe("the line of an application waiting on answers to correct", () => {
 
     expect(rowOf("Chef de quai").getByRole("alert").textContent).toBe(line);
     expect(rowOf("Chef de quai").getAllByRole("button", { name: words["correct.open"] })).toHaveLength(1);
-    expect(rowOf("Chef de quai").queryByText(words["applications.next.drafted"])).toBeNull();
+    expect(rowOf("Chef de quai").queryByText(words["applications.where.drafted"])).toBeNull();
   });
 
   it("opens the Correct screen with its button, and the line goes once the answers are corrected", async () => {
@@ -54,7 +54,7 @@ describe("the line of an application waiting on answers to correct", () => {
 
     await screen.findAllByRole("region");
     await waitFor(() => expect(screen.queryByText(/à compléter/)).toBeNull());
-    expect(screen.getByText(fr["applications.next.drafted"])).toBeTruthy();
+    expect(screen.getByText(fr["applications.where.drafted"])).toBeTruthy();
   });
 });
 
@@ -71,7 +71,6 @@ describe("one line per row", () => {
       fill_error: "fill_not_loaded",
       review_error: "review_failed",
       send_error: "send_not_confirmed",
-      offer_closed: true,
       running: "form_reader",
       cause: { code: "no_form", count: null },
     });
@@ -121,19 +120,14 @@ describe("one line per row", () => {
     expect(rowOf("Chef de quai").queryByText(fr["applications.cause.chrome"])).toBeNull();
   });
 
-  it("says the reader could not use its tab, not the hook's words, and Retry reads it again once", async () => {
+  it("says the reader could not use its tab, not the hook's words, and offers Resume", async () => {
     const reason = "Your tab 812 is not in the group yet: wait, then call tabs_context_mcp.";
     const error = { form_agent_error: "form_agent_tab", form_agent_reason: reason };
     const row = aRow({ id: 4, offer_id: 4, state: "created", ...error, cause: { code: "tab_unusable", count: null } });
-    const calls = await openBoard(applicationsRoutes({ in_progress: [row] }));
+    await openBoard(applicationsRoutes({ in_progress: [row] }));
 
     expect(rowOf("Chef de quai").getByRole("alert").textContent).toBe(fr["applications.cause.tab_unusable"]);
     expect(rowOf("Chef de quai").queryByText(reason)).toBeNull(); // the owner's, in the row's data
-    fireEvent.click(rowOf("Chef de quai").getByRole("button", { name: fr["applications.retry"] }));
-    await waitFor(() =>
-      expect(calls.filter((call) => call.method === "POST")).toEqual([
-        { method: "POST", path: "/api/applications/4/retry-capture", body: undefined },
-      ]),
-    );
+    expect(rowOf("Chef de quai").getByRole("button", { name: fr["applications.resume"] })).toBeTruthy();
   });
 });

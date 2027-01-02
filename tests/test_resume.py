@@ -162,10 +162,10 @@ def test_an_unknown_ask_one_in_the_demo_and_one_without_the_watch_are_refused(
     aid, foreign = _application(engine, "drafted"), _application(engine, "drafted", user_id=2)
     with code_fill_client(tmp_path, Chrome()) as client:
         assert [_ask(client, i)[0] for i in (999, foreign)] == [404, 404]
-    for demo, status in ((True, 403), (False, 503)):
+    for demo, answer in ((True, (403, "refused_demo")), (False, (503, "refused_watch_off"))):
         app = create_app(tmp_path, frontend_dir=tmp_path / "none", demo=demo)
         with TestClient(app, base_url="http://127.0.0.1") as other:
-            assert _ask(other, aid)[0] == status
+            assert _ask(other, aid) == answer
     assert _row(engine, aid)["resume_asked_at"] is None
 
 

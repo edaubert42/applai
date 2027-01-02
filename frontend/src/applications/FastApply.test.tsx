@@ -106,7 +106,7 @@ describe("Candidature express on an offer", () => {
 });
 
 describe("a fast-apply application's card", () => {
-  it("shows the mark and « Annuler l’express », which turns fast apply off", async () => {
+  it("holds « Annuler l’express » in its menu, which turns fast apply off", async () => {
     const row = aRow({ fast_apply_at: "2026-12-03T09:30:00Z" });
     let off = false;
     const board = () => applicationsRoutes({ waiting: [off ? { ...row, fast_apply_at: null } : row] })["GET /api/applications"];
@@ -117,14 +117,13 @@ describe("a fast-apply application's card", () => {
       },
       "GET /api/applications": board,
     });
-    const mark = card.getByText(fr["applications.fast_apply.mark"]).closest("span");
-    expect(mark?.querySelector("svg[data-icon='lightning']")).toBeTruthy();
+    const cancel = card.getByRole("button", { name: fr["applications.fast_apply.cancel"] });
+    expect(cancel.closest("details")).not.toBeNull();
 
-    fireEvent.click(card.getByRole("button", { name: fr["applications.fast_apply.cancel"] }));
+    fireEvent.click(cancel);
 
-    await waitFor(() => expect(screen.queryByText(fr["applications.fast_apply.mark"])).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("button", { name: fr["applications.fast_apply.cancel"] })).toBeNull());
     expect(cancels(calls)).toHaveLength(1);
-    expect(screen.queryByRole("button", { name: fr["applications.fast_apply.cancel"] })).toBeNull();
   });
 
   it.each([
@@ -138,7 +137,6 @@ describe("a fast-apply application's card", () => {
     fireEvent.click(screen.getByRole("button", { name: fr["nav.applications"] }));
     const card = within(await screen.findByRole("listitem"));
 
-    expect(card.queryByText(fr["applications.fast_apply.mark"]) === null).toBe(row.state === "sent"); // a line has no mark
     expect(card.queryByRole("button", { name: fr["applications.fast_apply.cancel"] })).toBeNull();
   });
 
@@ -147,9 +145,8 @@ describe("a fast-apply application's card", () => {
     expect(card.getByRole("button", { name: fr["applications.fast_apply.cancel"] })).toBeTruthy();
   });
 
-  it("shows no mark nor cancel without fast apply", async () => {
+  it("offers no cancel without fast apply", async () => {
     const { card } = await openBoard(aRow());
-    expect(card.queryByText(fr["applications.fast_apply.mark"])).toBeNull();
     expect(card.queryByRole("button", { name: fr["applications.fast_apply.cancel"] })).toBeNull();
   });
 
@@ -161,7 +158,6 @@ describe("a fast-apply application's card", () => {
     fireEvent.click(card.getByRole("button", { name: fr["applications.fast_apply.cancel"] }));
 
     expect((await card.findByRole("alert")).textContent).toBe(fr["decision.error"]);
-    expect(card.getByText(fr["applications.fast_apply.mark"])).toBeTruthy();
     expect(card.getByRole("button", { name: fr["applications.fast_apply.cancel"] })).toBeTruthy();
 
     refuse = false;

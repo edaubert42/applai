@@ -229,7 +229,7 @@ function Board({
                     {t(`applications.group.${heading}`, { n: list.length })}
                   </h2>
                 )}
-                <ul className={name === "to_finalize" ? "space-y-3" : "space-y-2"}>
+                <ul className="space-y-2">
                   {list.map((row) => name !== "to_finalize" ? (
                     <LineRow
                       key={row.offer_id}
@@ -244,7 +244,6 @@ function Board({
                     <ApplicationRow
                       key={row.offer_id}
                       row={row}
-                      yourTurn={groups.waiting.includes(row)}
                       extensionConnected={extensionConnected || demo}
                       onCorrect={onCorrect}
                       onValidate={onValidate}

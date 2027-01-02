@@ -3,11 +3,6 @@
 import { requestEmpty, request } from "./client";
 import type { Card, DropReason } from "./offers";
 
-/** The stages whose failure the board retries: the end of their endpoint's path, but for "capture",
- * the form read in Chrome, whose path is retry-capture, and "resume", the same read after a stop at a
- * sign-in page or a captcha, whose path is resume-capture. */
-export type RetryStage = "draft" | "fill" | "review" | "capture" | "resume";
-
 /** What blocks a row, as the server names it (applai.applications.Cause). */
 export type Cause = "questions_missing" | "sentences_flagged" | "sign_in" | "captcha" | "closed" | "no_form" | "cap" | "tab_left" | "tab_unusable" | "step_failed";
 
@@ -211,15 +206,8 @@ export const applicationsApi = {
   prepareAgain: (id: number, roundId: number) => requestEmpty("POST", `/api/applications/${id}/rounds/${roundId}/prep-sheet`),
   /** Read the form again in Chrome, in the background (202), of an application drafted to reviewed. */
   readAgain: (id: number) => requestEmpty("POST", `/api/applications/${id}/read-again`),
-  /** Start a failed stage again:Drafting, Filling, Review or the form read in Chrome runs in the background (202). */
-  retryStage: (id: number, stage: RetryStage) =>
-    stage === "capture"
-      ? requestEmpty("POST", `/api/applications/${id}/retry-capture`)
-      : stage === "resume"
-        ? requestEmpty("POST", `/api/applications/${id}/resume-capture`)
-        : stage === "draft"
-          ? requestEmpty("POST", `/api/applications/${id}/draft`)
-          : stage === "fill"
-            ? requestEmpty("POST", `/api/applications/${id}/fill`)
-            : requestEmpty("POST", `/api/applications/${id}/review`),
+  /** Start a failed Review again, in the background (202). */
+  retryReview: (id: number) => requestEmpty("POST", `/api/applications/${id}/review`),
+  /** Ask the extension for the tab of an unfinished application, where copilot goes on (202; 403, 409, 503: a code). */
+  resume: (id: number) => requestEmpty("POST", `/api/applications/${id}/resume`),
 };

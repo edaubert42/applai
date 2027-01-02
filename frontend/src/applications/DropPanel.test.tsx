@@ -129,7 +129,7 @@ describe("dropping an application", () => {
     fireEvent.keyDown(document, { key: "Enter" });
     expect((await screen.findByRole("alert")).textContent).toBe(fr["applications.drop_failed"]);
     expect(screen.getByText(fr["drop.title"])).toBeTruthy();
-    expect(screen.getByText(fr["applications.state.drafted"])).toBeTruthy();
+    expect(screen.getByText(fr["applications.where.drafted"])).toBeTruthy();
 
     fails = false;
     fireEvent.keyDown(document, { key: "Enter" });

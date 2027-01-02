@@ -42,17 +42,16 @@ const titles = () => screen.queryAllByRole("heading", { level: 3 }).map((heading
 
 describe("the contract filter of the Applications dashboard", () => {
   it.each([
-    ["fr", fr, "Stage"],
-    ["en", en, "Internship"],
-  ] as const)("shows each row's contract type, and none for an offer without one, in %s", async (language, words, internship) => {
+    ["fr", fr],
+    ["en", en],
+  ] as const)("shows no contract type on a row of To finalize, in %s", async (language, words) => {
     await openScreen(language);
 
     const rowOf = (title: string) => within(screen.getByRole("heading", { name: title }).closest("li") as HTMLElement);
-    expect(rowOf("Assistant douane").getByText(internship)).toBeTruthy();
-    expect(rowOf("Chef de quai").getByText(words["contract.permanent"])).toBeTruthy();
-    expect(rowOf("Analyste logistique").getByText(words["contract.fixed_term"])).toBeTruthy();
-    for (const type of ["permanent", "fixed_term", "internship", "apprenticeship"] as const) {
-      expect(rowOf("Gestionnaire de flotte").queryByText(words[`contract.${type}`])).toBeNull();
+    for (const title of ["Assistant douane", "Chef de quai", "Analyste logistique"]) {
+      for (const type of ["permanent", "fixed_term", "internship", "apprenticeship"] as const) {
+        expect(rowOf(title).queryByText(words[`contract.${type}`])).toBeNull();
+      }
     }
   });
 

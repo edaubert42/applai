@@ -42,7 +42,7 @@ describe("a pasted form URL that fails", () => {
     const { calls, row } = await paste(new Response("{}", { status: 409 }), language, aRow({ id: 7, offer_id: 7, state: "drafted" }));
 
     expect((await row.findByRole("alert")).textContent).toBe(words["applications.form_url.past"]);
-    expect(await row.findByText(words["applications.state.drafted"])).toBeTruthy();
+    expect(await row.findByText(words["applications.where.drafted"])).toBeTruthy();
     expect(calls.filter((call) => call.method === "GET" && call.path === "/api/applications")).toHaveLength(2);
   });
 

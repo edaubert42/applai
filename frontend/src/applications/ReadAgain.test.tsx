@@ -109,7 +109,7 @@ describe("reading a form again", () => {
 
     status = 409;
     yes();
-    expect(await screen.findByText(fr["applications.state.form_checked"])).toBeTruthy();
+    expect(await screen.findByText(fr["applications.where.filled"])).toBeTruthy();
     expect(screen.queryByRole("alert")).toBeNull();
     expect(posts(calls)).toEqual([PATH, PATH]);
   });
