@@ -425,7 +425,7 @@ def test_a_word_known_in_lowercase_is_refused_capitalized_inside_a_sentence(
     assert "intro: holds a capitalized word" in _run(engine).outcome
 
 
-LONG_SOURCE_INTRO_WORDS = 330 # the CV holds one page with it, two with 20 % more (392 words)
+LONG_SOURCE_INTRO_WORDS = 330  # the CV holds one page with it, two with 20 % more (392 words)
 
 
 def _long_intro(data_dir: Path, words: int) -> str:
