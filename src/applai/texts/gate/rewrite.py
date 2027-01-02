@@ -21,13 +21,14 @@ from applai.texts.correct import ANSWERS_LEVEL, Draft, draft, gate_answers, refu
 from applai.texts.draft.agent import AGENT as DRAFTING
 from applai.texts.draft.answer import AnswerStatus
 from applai.texts.draft.checks import DraftingError
+from applai.texts.draft.refusal import Refusal
 from applai.texts.drafting import drafts_open
 from applai.texts.gate.decision import GateRefused, NotFound, owned_application
 
 REMARK_DECISION = "remark"
 
 
-class InvalidPassage(Exception):
+class InvalidPassage(Refusal):
     """A remark's passage does not appear in the answer's text."""
 
 
@@ -137,7 +138,9 @@ def rewrite(
             for aid in remaining:
                 shown = by_id[aid].edited_text or by_id[aid].text
                 if problem := passage_problem(shown, by_answer.get(aid, [])):
-                    raise InvalidPassage(f"{problem} in answer {aid}.")
+                    # a passage gone: the text was edited since the panel read it
+                    code = "refused_changed" if problem == "Passage not found" else None
+                    raise InvalidPassage(f"{problem} in answer {aid}.", code)
             kept = [r for r in request.remarks if r.keep]
             if kept and not rules_saved:
                 session.add_all(

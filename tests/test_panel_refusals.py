@@ -245,6 +245,21 @@ def test_a_text_changed_while_it_was_drafted_again_is_refused_with_its_code(
         assert session.query(Label).count() == 0
 
 
+def test_a_passage_edited_away_since_the_panel_read_it_is_refused_as_changed(
+    engine: Engine, data_dir: Path
+):
+    aid = _filled(engine)
+    with Session(engine) as session, session.begin():
+        session.scalars(select(DraftAnswer)).one().edited_text = AGAIN
+    before = _dump(data_dir)
+
+    with client_with(data_dir, FakeBackend([])) as client:
+        answers = [_post(client, aid, "rewrite") for _ in range(2)]
+
+    assert answers == [(422, "refused_changed")] * 2
+    assert _dump(data_dir) == before
+
+
 def test_a_text_changed_while_its_variant_was_picked_is_refused_with_its_code(
     engine: Engine, data_dir: Path, monkeypatch: pytest.MonkeyPatch
 ):
@@ -353,10 +368,10 @@ def test_a_rewrite_of_two_texts_says_a_reason_only_when_both_have_it(
         ),
         (
             "rewrite",
-            {"remarks": [REMARK | {"passage": "absent"}]},
+            {"remarks": [REMARK | {"only_passage": True}] * 2},
             [],
             422,
-            "Passage not found",
+            "Passages overlap",
         ),
         ("questions", None, [AgentError("drafting", FailureKind.OVERLOADED)], 502, "failed"),
         ("answers/1/variants", None, [AgentError("drafting", FailureKind.TIMEOUT)], 502, "failed"),
