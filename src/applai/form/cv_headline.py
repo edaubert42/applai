@@ -104,7 +104,8 @@ def _held(
         lock = runner.lock(agent, application_id=application_id) if runner else nullcontext()
     except AlreadyRunning:
         what = " is being drafted" if agent == DRAFTING else "'s CV is being tailored"
-        raise GateRefused(f"Application {application_id}{what}.") from None
+        why = f"Application {application_id}{what}."
+        raise GateRefused(why, "refused_drafting") from None
     with lock:
         yield
 
@@ -133,7 +134,7 @@ def edit(
                 and runner
                 and runner.held(CV_TAILORING, locked_subject(application_id=aid))
             ):
-                raise GateRefused(f"Application {aid}'s CV is being tailored.")
+                raise GateRefused(f"Application {aid}'s CV is being tailored.", "refused_drafting")
         if drafted or profile.cv_sources is None:  # the plan renders it, or a fixed CV
             return
         try:
@@ -218,7 +219,7 @@ def _intro_editable(session: Session, profile: Profile, asked: Edit[str]) -> App
     if not profile.cv_sources:
         raise GateRefused(f"Application {aid}'s CV has no source.")
     if not asked.request.strip():
-        raise GateRefused("The intro is empty.")
+        raise GateRefused("The intro is empty.", "refused_intro_empty")
     return app
 
 
@@ -256,7 +257,8 @@ def edit_intro(
         except Exception as error:
             _put_back(database, aid, ids, undo)
             if isinstance(error, CvError) and str(error) == INTRO_OVER_ONE_PAGE:
-                raise GateRefused("The intro takes the CV over one page.") from None
+                why = "The intro takes the CV over one page."
+                raise GateRefused(why, "refused_intro_long") from None
             if not isinstance(error, CvError | FillingError | ProfileError):
                 raise
             raise GateRefused(f"The CV could not be rendered: {error}") from None

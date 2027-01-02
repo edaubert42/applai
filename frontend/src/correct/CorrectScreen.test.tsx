@@ -681,6 +681,16 @@ describe("the CV block", () => {
     ]);
   });
 
+  it("says a refused title line in its own words, never the code", async () => {
+    const refused = () => Response.json({ detail: "refused_headline_long" }, { status: 409 });
+    await openCorrect({ "POST /api/applications/1/cv/headline": refused }, "fr", tailored());
+    fireEvent.click(block().getByRole("button", { name: fr["cv.headline_edit"] }));
+    fireEvent.change(block().getByLabelText(fr["cv.headline"]), { target: { value: "Data lead" } });
+    fireEvent.click(block().getByRole("button", { name: fr["correct.save"] }));
+    expect((await block().findByRole("alert")).textContent).toBe(fr["correct.decision_failed"]);
+    expect(document.body.textContent).not.toContain("refused_");
+  });
+
   it("shows the intro before and after with its facts, and goes back to the original intro", async () => {
     const intro = aCvChange({
       id: 13,
@@ -892,7 +902,7 @@ describe("highlight remarks and rewrite", () => {
     const { calls, words } = await openCorrect({
       [REWRITE]: () =>
         ++attempt === 1
-          ? new Promise<Response>((resolve) => (rejectCall = () => resolve(new Response("bad gateway", { status: 502 }))))
+          ? new Promise<Response>((resolve) => (rejectCall = () => resolve(Response.json({ detail: "refused_retry" }, { status: 502 }))))
           : rewritten,
     });
 

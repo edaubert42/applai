@@ -7,9 +7,9 @@ import { button } from "../shared/lib/styles";
 const field = "min-h-11 w-full min-w-0 rounded-block border border-outline bg-raised px-4 py-2";
 
 /** The form of a round, to add (round: null) or to change: only the values typed are sent. A failed
- * save keeps them and says why; the board loads again either way. refused: nothing can be saved. */
-export default function RoundForm({ id, round, refused, onClose, onChanged }: {
-  id: number; round: Round | null; refused: boolean; onClose: () => void; onChanged: () => void;
+ * save keeps them and says why; the board loads again either way. closed: why nothing can be saved. */
+export default function RoundForm({ id, round, closed, onClose, onChanged }: {
+  id: number; round: Round | null; closed: "refused" | "archived" | null; onClose: () => void; onChanged: () => void;
 }) {
   const { t } = useSettings();
   const [before] = useState(() => ({
@@ -22,7 +22,7 @@ export default function RoundForm({ id, round, refused, onClose, onChanged }: {
   const first = useRef<HTMLSelectElement>(null);
   useEffect(() => first.current?.focus(), []);
   const type = (values: Partial<typeof typed>) => setTyped((old) => ({ ...old, ...values }));
-  const said = refused ? "refused" : failed;
+  const said = closed ?? failed;
 
   function save(event: FormEvent) {
     event.preventDefault();
@@ -42,7 +42,7 @@ export default function RoundForm({ id, round, refused, onClose, onChanged }: {
       (error: unknown) => {
         setBusy(false);
         const status = error instanceof ApiError ? error.status : null;
-        // A 409: the application is refused, which the board loaded again says (refused). An add whose
+        // A 409: the application is refused or archived, which the board loaded again says (closed). An add whose
         // answer was lost may be saved: tried again, it would be there twice; a change would not.
         setFailed(status === null && !round ? "unreachable" : status === 422 ? "invalid" : status === 404 ? "gone" : "failed");
         onChanged();
@@ -78,7 +78,7 @@ export default function RoundForm({ id, round, refused, onClose, onChanged }: {
       ))}
       {said && <p role="alert" className="text-sm text-minus">{t(`rounds.${said}`)}</p>}
       <div className="flex flex-wrap gap-3">
-        <button type="submit" disabled={busy || refused} className={button}>{t("correct.save")}</button>
+        <button type="submit" disabled={busy || closed !== null} className={button}>{t("correct.save")}</button>
         <button type="button" disabled={busy} onClick={onClose} className={button}>{t("decline.cancel")}</button>
       </div>
     </form>

@@ -252,7 +252,13 @@ export function answersSection({ applicationId: id, tabId, call, redraw, current
         done(answered.data);
         edits++;
         if (wake && putBy(status()) === "applai") chrome.runtime.sendMessage({ type: START, applicationId: id, tabId }).catch(() => {});
-      } else message = refusalOf(answered);
+      } else {
+        if (answered.data?.detail === "refused_changed") { // it says to read the text: the one applAI has now
+          const fresh = await call(`/api/applications/${id}/draft`);
+          if (fresh.ok) await refresh(fresh.data);
+        }
+        message = refusalOf(answered);
+      }
     } catch {
       message = down;
     }

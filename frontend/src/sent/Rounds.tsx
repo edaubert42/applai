@@ -26,8 +26,8 @@ const CIRCLES = {
   cancelled: "border-border text-muted",
 };
 
-/** The interview rounds of an application, in order, to add, change, close or delete one; once refused,
- * only their debriefs can change. debrief: the round whose debrief takes the place of the list, by its id.
+/** The interview rounds of an application, in order, to add, change, close or delete one; once refused
+ * or archived, only their debriefs can change. debrief: the round whose debrief takes the place of the list, by its id.
  * onChanged: the board loads again, and row with it. */
 export default function Rounds({ row, debrief, onDebrief, onChanged }: {
   row: Row; debrief: number | null; onDebrief: (round: number | null) => void; onChanged: () => void;
@@ -35,7 +35,7 @@ export default function Rounds({ row, debrief, onDebrief, onChanged }: {
   const { t } = useSettings();
   const time = useRoundTime();
   const id = row.id as number;
-  const open = row.state === "sent";
+  const open = row.state === "sent" && row.archived_at === null;
   const [editing, setEditing] = useState<Round | "new" | null>(null);
   const [deleting, setDeleting] = useState<number | null>(null);
   const [training, setTraining] = useState<number | null>(null); // the round trained on, in place of the list
@@ -79,7 +79,7 @@ export default function Rounds({ row, debrief, onDebrief, onChanged }: {
       {row.rounds.length === 0 && <p className="text-muted">{t("rounds.none")}</p>}
       <ol className="space-y-5">
         {row.rounds.map((round, at) => {
-          // Refused, no round is the current one: the process is over.
+          // Refused or archived, no round is the current one: the process is over.
           const drawn = round.position === null ? "cancelled" : stage(round, open ? currentRound(row) : undefined);
           return (
           <li key={round.id} className="relative space-y-2 pl-10">
@@ -139,7 +139,7 @@ export default function Rounds({ row, debrief, onDebrief, onChanged }: {
           {t("rounds.add")}
         </button>
       )}
-      {editing && <RoundForm id={id} round={editing === "new" ? null : editing} refused={!open} onClose={close} onChanged={onChanged} />}
+      {editing && <RoundForm id={id} round={editing === "new" ? null : editing} closed={open ? null : row.state === "sent" ? "archived" : "refused"} onClose={close} onChanged={onChanged} />}
     </div>
     </>
   );

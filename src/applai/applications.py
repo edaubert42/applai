@@ -3,7 +3,8 @@
 An application is in progress while its next move is an agent's, waiting while its next
 move is the candidate's (a gate), then sent, refused (the company said no) or dropped. A
 sent application with an interview recorded is in interviews instead of sent, and one
-with an exchange with the company and no interview is in exchanges. An
+with an exchange with the company and no interview is in exchanges; one the candidate
+archived is in archived instead of all three. An
 offer the old workflow handles has no application: the Notion sync only reads it (ADR 0006).
 It is a row of its own, in progress, with its Notion status as written; no status is guessed
 to mean sent or dropped.
@@ -53,6 +54,7 @@ SIGN_IN = ("form_agent_sign_in", "fill_sign_in_needed", "form_sign_in_needed")
 _FILLED_FORM = (_S.FILLED, _S.REVIEWED, _S.FORM_CHECKED, _S.VALIDATED)
 _OUTSIDE_APPLAI = "outside_applai"  # applai.form.validation.OUTSIDE_APPLAI
 AgentState = Literal["waiting", "running", "to_validate"]
+ArchiveReason = Literal["company", "mission", "salary", "location", "exchange", "no_news", "other"]
 
 
 def _by_hand_texts(application: Application, offer: Offer) -> dict[str, Any]:
@@ -131,8 +133,10 @@ class Row(BaseModel):
     )
     blocked: Blocked | None = None  # marked blocked by the supervisor, its error still there
     cause: Cause | None = None  # what blocks it, the first of the Applications table's causes
-    # why the candidate dropped it (applai.form.validation), or duplicate, when applAI did
+    # why the candidate dropped it (applai.form.validation) or archived it, or duplicate, when
+    # applAI dropped it
     reasons: list[str] = []
+    note: str | None = None  # what the candidate added to why they archived it
     duplicate_of: DuplicateOf | None = None
     # Whether the filled form's tab is open; none: not asked, or the extension has not said lately.
     tab_open: bool | None = None
@@ -172,12 +176,17 @@ class Row(BaseModel):
     round_count: int = 0
     rounds: list[Listed] = []
     answer_late: date | None = None
+    # When the candidate archived it, in UTC; a refusal keeps it.
+    archived_at: datetime | None = None
     # When it was sent, in UTC (offers.quota.became_sent); none for the old workflow's rows.
     sent_at: datetime | None = None
+    # The day Notion says an old workflow's row was sent: changed_at then holds that day, its time
+    # means nothing.
+    sent_on: date | None = None
 
     @field_serializer(
         "changed_at", "fast_apply_at", "copilot_at", "by_hand_at", "refusal_received_at",
-        "acknowledged_at", "interview_at", "exchange_at", "sent_at",
+        "acknowledged_at", "interview_at", "exchange_at", "archived_at", "sent_at",
     )  # fmt: skip
     def _utc(self, value: datetime | None) -> str | None:
         return None if value is None else value.replace(tzinfo=UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -191,7 +200,8 @@ class Board(BaseModel):
     sent: list[Row]
     refused: list[Row]  # sent, and the company said no
     dropped: list[Row]
-    archived: list[Row]  # old workflow offers without a Notion status
+    # sent and archived by the candidate, and old workflow offers without a Notion status
+    archived: list[Row]
 
 
 def _tab_open(application: Application, open_tabs: list[str] | None) -> bool | None:
@@ -203,7 +213,10 @@ def _tab_open(application: Application, open_tabs: list[str] | None) -> bool | N
 
 
 def _group(application: Application) -> str:
-    """The furthest a sent application went, interviews then exchanges, else its state."""
+    """Archived for a sent one the candidate archived, else the furthest a sent application went,
+    interviews then exchanges, else its state."""
+    if application.state == _S.SENT and application.archived_at is not None:
+        return "archived"
     if application.state == _S.SENT and application.interview_at is not None:
         return "interviews"
     if application.state == _S.SENT and application.exchange_at is not None:
@@ -222,6 +235,13 @@ def _dropped(
     kept = offers[application.duplicate_of_id]
     of = DuplicateOf(id=application.duplicate_of_id, title=kept.title, company=kept.company)
     return {"reasons": ["duplicate"], "duplicate_of": of}
+
+
+def _archived(application: Application, why: tuple[list[str], str | None]) -> dict[str, Any]:
+    """Why an archived application was, and its note; none for any other."""
+    if application.state != _S.SENT or application.archived_at is None:
+        return {}
+    return {"reasons": why[0], "note": why[1]}
 
 
 def _cause(
@@ -335,24 +355,27 @@ def board(
         .where(Application.user_id == user_id)
     ).all()
     offers = {application.id: offer for application, offer, _, _ in applications}
-    # A send is terminal: one label at most. A rescued drop is followed by any later one: the
-    # latest gives the reasons a dropped row shows.
+    # A send is terminal: one label at most. A rescued drop, or an archive undone, is followed by
+    # any later one: the latest gives the reasons a row shows.
     terminal_labels = session.execute(
-        select(Label.application_id, Label.decision, Label.reasons)
+        select(Label.application_id, Label.decision, Label.reasons, Label.note)
         .where(
             Label.user_id == user_id,
             Label.level == "application",
-            Label.decision.in_(("dropped", "sent")),
+            Label.decision.in_(("dropped", "sent", "archived")),
         )
         .order_by(Label.id)
     )
     drop_reasons: dict[int, list[str]] = {}
+    archives: dict[int, tuple[list[str], str | None]] = {}
     sent_outside: set[int] = set()
-    for application_id, decision, reasons in terminal_labels:
+    for application_id, decision, reasons, note in terminal_labels:
         if application_id is None:
             continue
         if decision == "dropped":
             drop_reasons[application_id] = list(reasons or [])
+        elif decision == "archived":
+            archives[application_id] = (list(reasons or []), note)
         elif _OUTSIDE_APPLAI in (reasons or ()):
             sent_outside.add(application_id)
     answers: dict[int, list[DraftAnswer]] = {}
@@ -397,6 +420,7 @@ def board(
                     (running or {}).get(application.id) == "form_reader",
                 ),
                 **_dropped(application, drop_reasons.get(application.id, []), offers),
+                **_archived(application, archives.get(application.id, ([], None))),
                 tab_open=_tab_open(application, open_tabs),
                 contract_type=offer.contract_type,
                 logo=offer.logo,
@@ -412,6 +436,7 @@ def board(
                 acknowledged_at=application.acknowledged_at,
                 interview_at=application.interview_at,
                 exchange_at=application.exchange_at,
+                archived_at=application.archived_at,
                 sent_at=sent_at,
             ),
         )
@@ -440,6 +465,7 @@ def board(
                 state=offer.notion_status,
                 origin=OfferOrigin.OLD_WORKFLOW,
                 changed_at=offer.notion_sent_at,
+                sent_on=offer.notion_sent_on,
                 contract_type=offer.contract_type,
                 logo=offer.logo,
             ),

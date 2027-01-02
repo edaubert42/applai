@@ -5,8 +5,8 @@ added; the agent: applai.texts.prep_sheet).
 Each round has its own lock: two starts that overlap make one sheet, and two rounds of one
 application do not wait for each other. From its start the round's prep_error is interrupted, which
 a restart meanwhile leaves; the run's end replaces it by the sheet or by why there is none, and an
-older sheet stays until then. A round no longer planned, or of an application no longer sent, gets
-neither. Nothing tries again by itself.
+older sheet stays until then. A round no longer planned, or of an application no longer sent or
+archived, gets neither. Nothing tries again by itself.
 """
 
 from pathlib import Path
@@ -93,8 +93,9 @@ def _write(
         round = session.get(InterviewRound, round_id)
         if round is None:  # deleted
             return False
-        sent = session.get_one(Application, round.application_id).state == ApplicationState.SENT
-        gets_one = sent and round.status == "planned"
+        application = session.get_one(Application, round.application_id)
+        going = application.state == ApplicationState.SENT and application.archived_at is None
+        gets_one = going and round.status == "planned"
         round.prep_error = error if gets_one else None
         if gets_one and sheet is not None:
             round.prep_sheet = sheet

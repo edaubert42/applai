@@ -97,6 +97,17 @@ function Board({
   // The application whose drop panel is open: one at a time, as the panel listens to the keys.
   const [dropping, setDropping] = useState<number | null>(null);
   const [viewing, setViewing] = useState<Viewing | null>(null);
+  // The application whose archive panel is open, on its row or in the side panel: one at a time, as for a drop.
+  const [archiving, setArchiving] = useState<{ id: number; at: "row" | "panel" } | null>(null);
+  const endArchive = useCallback((moved: boolean) => {
+    setArchiving(null);
+    if (moved) reload();
+  }, [reload]);
+  // The question goes once its application moved on (refused meanwhile), or its side panel closed.
+  const asked = archiving && groups && GROUPS.flatMap((group) => groups[group]).find((row) => row.id === archiving.id);
+  if (archiving && (asked?.state !== "sent" || asked.archived_at !== null || (archiving.at === "panel" && viewing?.row.id !== archiving.id))) {
+    setArchiving(null);
+  }
   const opener = useRef<HTMLElement | null>(null); // the button to give the focus back to
   const view = useCallback((row: Row, from: HTMLElement) => {
     opener.current = from;
@@ -239,6 +250,9 @@ function Board({
                       selected={row.id !== null && row.id === viewing?.row.id}
                       onTrace={onTrace}
                       onStale={reload}
+                      archiving={archiving?.at === "row" && archiving.id === row.id}
+                      onArchive={() => row.id !== null && setArchiving({ id: row.id, at: "row" })}
+                      onArchiveEnd={endArchive}
                     />
                   ) : (
                     <ApplicationRow
@@ -268,7 +282,14 @@ function Board({
         </div>
       )}
     </div>
-    {viewing && <SentPanel key={`${viewing.row.id}-${viewing.opened}`} row={viewing.row} debrief={viewing.debrief} onDebrief={setDebrief} onClose={closeView} onChanged={reload} />}
+    {viewing && (
+      <SentPanel
+        key={`${viewing.row.id}-${viewing.opened}`} row={viewing.row} debrief={viewing.debrief} onDebrief={setDebrief} onClose={closeView} onChanged={reload}
+        archiving={archiving?.at === "panel" && archiving.id === viewing.row.id}
+        onArchive={() => viewing.row.id !== null && setArchiving({ id: viewing.row.id, at: "panel" })}
+        onArchiveEnd={endArchive}
+      />
+    )}
     </div>
   );
 }

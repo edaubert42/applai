@@ -21,13 +21,14 @@ from applai.texts.correct import ANSWERS_LEVEL, Draft, draft, gate_answers, refu
 from applai.texts.draft.agent import AGENT as DRAFTING
 from applai.texts.draft.answer import AnswerStatus
 from applai.texts.draft.checks import DraftingError
+from applai.texts.draft.refusal import Refusal
 from applai.texts.drafting import drafts_open
 from applai.texts.gate.decision import GateRefused, NotFound, owned_application
 
 REMARK_DECISION = "remark"
 
 
-class InvalidPassage(Exception):
+class InvalidPassage(Refusal):
     """A remark's passage does not appear in the answer's text."""
 
 
@@ -116,9 +117,8 @@ def rewrite(
             hold_write_lock(session)  # a tab posted now (copilot_tab) is read, or sees this run
             application = owned_application(session, user_id, application_id)
             if not drafts_open(application, copilot=True):  # drafted, by hand, or copilot
-                raise GateRefused(
-                    f"Application {application_id} is {application.state}, not drafted."
-                )
+                why = f"Application {application_id} is {application.state}, not drafted."
+                raise GateRefused(why, "refused_texts_closed")
             current = gate_answers(session, application)
             by_id = {answer.id: answer for answer in current}
             state = application.rewrite_state
@@ -138,7 +138,9 @@ def rewrite(
             for aid in remaining:
                 shown = by_id[aid].edited_text or by_id[aid].text
                 if problem := passage_problem(shown, by_answer.get(aid, [])):
-                    raise InvalidPassage(f"{problem} in answer {aid}.")
+                    # a passage gone: the text was edited since the panel read it
+                    code = "refused_changed" if problem == "Passage not found" else None
+                    raise InvalidPassage(f"{problem} in answer {aid}.", code)
             kept = [r for r in request.remarks if r.keep]
             if kept and not rules_saved:
                 session.add_all(
@@ -147,7 +149,7 @@ def rewrite(
                 )  # fmt: skip
                 rules_saved = True
                 application.rewrite_state = {"key": key, "done": sorted(done), "rules_saved": True}
-        errors: list[str] = []
+        errors: list[AgentError | DraftingError] = []
         for aid in remaining:
             items = by_answer.get(aid, [])
             said = [{"passage": r.passage, "text": r.text} for r in items]
@@ -175,16 +177,21 @@ def rewrite(
                 redraft(runner, database, asked, profile, _record)
                 done.add(aid)
             except (AgentError, DraftingError) as error:
-                errors.append(str(error))
+                errors.append(error)
             except Exception as error:
                 _set_draft_error(
                     database, application_id, type(error).__name__, key, done, rules_saved
                 )
                 raise
         if errors:
-            message = "; ".join(errors)
+            message = "; ".join(map(str, errors))
             _set_draft_error(database, application_id, message, key, done, rules_saved)
-            raise DraftingError(message)
+            codes = {e.code if isinstance(e, DraftingError) else None for e in errors}
+            code = codes.pop() if len(codes) == 1 else None  # one reason for all, else none
+            with Session(database) as session:  # closed meanwhile: that is the reason
+                if not drafts_open(session.get_one(Application, application_id), copilot=True):
+                    code = "refused_texts_closed"
+            raise DraftingError(message, code)
         with Session(database) as session, session.begin():
             application = session.get_one(Application, application_id)
             if drafts_open(application, copilot=True):

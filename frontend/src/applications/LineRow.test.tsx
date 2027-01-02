@@ -53,10 +53,13 @@ describe("a line of Sent, In process or Ended", () => {
     expect(menu(title)).toBeTruthy();
   });
 
-  it("dates an old workflow row by its day alone: Notion gives no time", async () => {
-    await open("sent", { sent: [app({ id: null, origin: "old_workflow", state: "Refus", contract_type: null, logo: "brindille.png", changed_at: "2026-11-07T12:00:00Z" })] });
+  it.each([
+    ["by its Notion day alone, which has no time", "2026-11-07T12:00:00Z", "2026-11-07", "7 nov."],
+    ["with no Notion day, by its last change and its time", "2026-11-07T09:30:00Z", null, "7 nov., 10:30"],
+  ])("dates an old workflow row %s", async (_, changed_at, sent_on, shown) => {
+    await open("sent", { sent: [app({ id: null, origin: "old_workflow", state: "Refus", contract_type: null, logo: "brindille.png", changed_at, sent_on })] });
 
-    expect(line()).toBe(`Brindille Logistique${TITLE}7 nov.`);
+    expect(line()).toBe(`Brindille Logistique${TITLE}${shown}`);
   });
 
   it("opens the panel from its title, which takes the focus back; a row with no panel has a plain title", async () => {
@@ -90,9 +93,9 @@ describe("a line of Sent, In process or Ended", () => {
 
   it.each([
     ["a sent one", "sent", { sent: [app({ form_url: "https://example.org/f" })] },
-      ["applications.interview", "applications.exchange", "applications.refuse", "applications.offer", "applications.form", "trace.open"]],
+      ["applications.interview", "applications.exchange", "applications.refuse", "applications.archive", "applications.offer", "applications.form", "trace.open"]],
     ["one with an interview and an exchange", "in_process", { interviews: [app({ interview_at: AT, exchange_at: AT })] },
-      ["applications.interview_undo", "applications.refuse", "applications.offer", "trace.open"]],
+      ["applications.interview_undo", "applications.refuse", "applications.archive", "applications.offer", "trace.open"]],
     ["a refused one", "ended", { refused: [app({ state: "refused" })] }, ["applications.refuse_undo", "applications.offer", "trace.open"]],
     ["a dropped one", "ended", { dropped: [app({ state: "dropped" })] }, ["applications.rescue.open", "applications.offer", "trace.open"]],
     ["an archived one", "ended", { archived: [app({ id: null, state: null })] }, ["applications.offer"]],

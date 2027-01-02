@@ -416,19 +416,20 @@ def test_a_round_not_planned_gets_no_sheet_until_it_is_planned(
         assert _prep(client, app_id) == (STORED, None, False)
 
 
-@pytest.mark.parametrize("meanwhile", ["done", "cancelled", "refused", "deleted"])
+@pytest.mark.parametrize("meanwhile", ["done", "cancelled", "refused", "archived", "deleted"])
 @pytest.mark.parametrize("result", [_result(SHEET), TIMEOUT], ids=["ready", "failed"])
 def test_a_run_that_ends_after_its_round_or_application_stores_nothing(
     data_dir: Path, app_id: int, meanwhile: str, result: AgentResult | Exception
 ):
     hold = threading.Event()
-    refusal = f"/api/applications/{app_id}/refusal"
+    end = "archive" if meanwhile == "archived" else "refusal"
+    closing = f"/api/applications/{app_id}/{end}"
     backend = FakeBackend([result, _result(SHEET)], hold)
     with client_with(data_dir, backend) as client:
         with _held(backend, hold, lambda: _add(client, app_id)) as going:
             id = _rounds(client, app_id)[0]["id"]
-            if meanwhile == "refused":
-                assert client.post(refusal).status_code == 204
+            if meanwhile in ("refused", "archived"):
+                assert client.post(closing, json={"reasons": []}).status_code == 204
             elif meanwhile == "deleted":
                 assert client.delete(_url(app_id, id)).status_code == 204
             else:
@@ -442,9 +443,9 @@ def test_a_run_that_ends_after_its_round_or_application_stores_nothing(
         assert _prep(client, app_id) == (None, None, False)
         assert _again(client, app_id, id) == 409
         assert len(backend.specs) == 1
-        # Back to planned, the round gets its first sheet; a refusal undone leaves it to the click.
-        if meanwhile == "refused":
-            assert client.delete(refusal).status_code == 204
+        # Back to planned, the round gets its first sheet; an undo leaves it to the click.
+        if meanwhile in ("refused", "archived"):
+            assert client.delete(closing).status_code == 204
             assert _prep(client, app_id) == (None, None, False)
             assert _again(client, app_id, id) == 202
         else:
@@ -608,3 +609,17 @@ def test_a_mails_round_of_an_application_not_marked_sent_gets_its_sheet_from_the
         assert _prep(client, app_id) == (None, None, False)
         assert _again(client, app_id, _rounds(client, app_id)[0]["id"]) == 202
         assert _prep(client, app_id) == (FROM_MAIL, None, False)
+
+
+def test_a_mails_round_on_an_archived_application_is_recorded_with_no_sheet(mailbox: Mailbox):
+    app_id = mailbox.app_id
+    backend = FakeBackend([mailbox.says("sets", starts=DAY)])
+    mailbox.receive()
+    with mailbox.app(backend) as client:
+        archive = client.post(f"/api/applications/{app_id}/archive", json={"reasons": []})
+        assert archive.status_code == 204
+
+        assert mailbox.scan() == []
+
+        assert _prep(client, app_id) == (None, None, False)
+        assert (board_row(client, app_id)[0], len(backend.specs)) == ("archived", 1)

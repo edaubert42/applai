@@ -9,6 +9,10 @@ export type Cause = "questions_missing" | "sentences_flagged" | "sign_in" | "cap
 export const GROUPS = ["in_progress", "waiting", "interviews", "exchanges", "sent", "refused", "dropped", "archived"] as const;
 export type Group = (typeof GROUPS)[number];
 
+/** Why the candidate may archive a sent application (applai.applications.ArchiveReason). */
+export const ARCHIVE_REASONS = ["company", "mission", "salary", "location", "exchange", "no_news", "other"] as const;
+export type ArchiveReason = (typeof ARCHIVE_REASONS)[number];
+
 export const ROUND_KINDS = ["first_call", "team", "technical", "exercise", "final", "other"] as const;
 
 /** What the candidate writes of an interview round (applai.rounds.Written), its dates in UTC. */
@@ -97,8 +101,10 @@ export interface Row {
   waiting_on: { cap: "filling_agents_max" | "final_validation_max"; count: number; max: number } | null;
   /** The one thing that blocks it, in the table's order; count: the questions or sentences, else null. */
   cause: { code: Cause; count: number | null } | null;
-  /** Why the candidate dropped it, or duplicate when applAI did; empty for any other application. */
-  reasons: (DropReason | "duplicate")[];
+  /** Why the candidate dropped or archived it, or duplicate when applAI dropped it; else empty. */
+  reasons: (DropReason | ArchiveReason | "duplicate")[];
+  /** What they added to why they archived it. */
+  note: string | null;
   /** The application kept, whose form a duplicate applAI dropped has. */
   duplicate_of: { id: number; title: string; company: string } | null;
   /** Whether the filled form's tab is open; null: unknown, or no tab to wait for. */
@@ -140,8 +146,12 @@ export interface Row {
   rounds: Round[];
   /** The day (YYYY-MM-DD) the company gave for its answer, once passed while the process waits for it. */
   answer_late: string | null;
+  /** When the candidate archived it, still sent; a refusal keeps it. */
+  archived_at: string | null;
   /** When it was sent, a refusal's undo aside; none when never sent, and for the old workflow's. */
   sent_at: string | null;
+  /** The day Notion says an old workflow's row was sent: changed_at then holds that day, its time means nothing. */
+  sent_on: string | null;
 }
 
 export type Applications = Record<Group, Row[]>;
@@ -193,6 +203,10 @@ export const applicationsApi = {
   /** The company is in touch with the candidate, or the candidate undoes it (409 as for an interview). */
   recordExchange: (id: number) => requestEmpty("POST", `/api/applications/${id}/exchange`),
   undoExchange: (id: number) => requestEmpty("DELETE", `/api/applications/${id}/exchange`),
+  /** Archive a sent application, or undo it (409 outside sent, or twice). */
+  archive: (id: number, reasons: ArchiveReason[], note?: string) =>
+    requestEmpty("POST", `/api/applications/${id}/archive`, note ? { reasons, note } : { reasons }),
+  undoArchive: (id: number) => requestEmpty("DELETE", `/api/applications/${id}/archive`),
   /** Add, change or delete an interview round (409 once the application is not sent, 404 once the round is gone). */
   addRound: (id: number, values: RoundValues) => requestEmpty("POST", `/api/applications/${id}/rounds`, values),
   /** Only these values: the server keeps the others, even changed elsewhere meanwhile. */

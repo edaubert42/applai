@@ -14,7 +14,7 @@ from sqlalchemy import CursorResult, true, update
 from sqlalchemy.orm import Session
 
 from applai.agents import AgentError, AlreadyRunning, locked_subject
-from applai.api.deps import _for_agents, _Profile, _Session, _watch
+from applai.api.deps import _for_agents, _Profile, _Session, _watch, panel
 from applai.apply import by_hand, by_hand_check, copilot, copilot_question
 from applai.form import choice_answers, street_answers, validation
 from applai.form.fill_files import CV, LETTER_PREFIX, Slot, file_path, letter_language
@@ -41,7 +41,7 @@ from applai.watch.scan import Watch
 router = APIRouter(prefix="/api")
 
 
-@router.post("/applications/{application_id}/questions")
+@panel.post("/applications/{application_id}/questions")
 def ask_question(
     application_id: int, body: copilot_question.Question, profile: _Profile, request: Request
 ) -> correct.Draft:
@@ -54,11 +54,11 @@ def ask_question(
     except NotFound:
         raise HTTPException(404, "no such application") from None
     except (copilot_question.Refused, AlreadyRunning) as error:
-        raise HTTPException(409, str(error)) from None
+        raise HTTPException(409, str(error)) from error
     except copilot_question.BadField as error:
-        raise HTTPException(422, str(error)) from None
+        raise HTTPException(422, str(error)) from error
     except (AgentError, DraftingError) as error:  # these messages hold no candidate data
-        raise HTTPException(502, str(error)) from None
+        raise HTTPException(502, str(error)) from error
     with Session(engine) as session:
         return correct.draft(session, LOCAL_USER_ID, application_id, profile)
 

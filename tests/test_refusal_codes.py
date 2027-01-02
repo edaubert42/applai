@@ -1,5 +1,6 @@
 """The routes the extension words (copilot's start and preview, the scan of a page, Take over, the
-send recorded by hand) refuse with a code, and each code has a sentence where it shows."""
+send recorded by hand, a text's rewrite, variants, pick and new answer, the CV's title line and
+intro) refuse with a code, and each code has a sentence where it shows."""
 
 import json
 import re
@@ -16,6 +17,7 @@ from pivoine_filling import IDENTITY, filling_client
 from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 
+from applai import headline
 from applai.agents import AgentRunner
 from applai.app import create_app
 from applai.apply import copilot as copilot_apply
@@ -31,6 +33,18 @@ MODULES = [
         "apply/by_hand",
         "apply/copilot_send",
         "api/apply",
+        "api/deps",
+        "api/texts",
+        "api/form",
+        "apply/code_refill",
+        "apply/copilot_question",
+        "texts/adjust",
+        "texts/drafting",
+        "texts/variants",
+        "texts/gate/rewrite",
+        "texts/gate/cv",
+        "form/cv_headline",
+        "headline",
     )
 ]
 EXTENSION_LOCALES = ROOT / "extension" / "locales"
@@ -42,6 +56,10 @@ CODES = (
     | {"tab_lost", "tab_gone", "other_tab", "tab_closed", "by_hand", "not_copilot"}
     | {"no_offer", "unreadable", "dropped_on", "demo", "watch_off", "added_meanwhile", "filling"}
     | {"language_chosen:fr", "language_chosen:en", "no_cv:fr", "no_cv:en"}
+    | {"drafting", "planning", "texts_closed", "changed", "no_fact", "unread_box"}  # a text's
+    | {"no_variant", "retry"}
+    | {"headline_empty", "headline_contract", "headline_company", "headline_long"}  # the CV's
+    | {"headline_two_forms", "headline_ia", "headline_two_lines", "intro_empty", "intro_long"}
 )
 
 
@@ -72,7 +90,12 @@ def test_every_refusal_code_has_a_sentence_wherever_it_shows():
 
 @pytest.mark.parametrize(
     ("folder", "file", "code"),
-    [("extension", "en.js", "refused_language_chosen.fr"), ("web", "fr.json", "refused_by_hand")],
+    [
+        ("extension", "en.js", "refused_language_chosen.fr"),
+        ("extension", "fr.js", "refused_no_variant"),
+        ("web", "fr.json", "refused_by_hand"),
+        ("extension", "fr.js", "refused_headline_two_lines"),
+    ],
 )
 def test_a_code_removed_from_one_dictionary_is_named(
     tmp_path: Path, folder: str, file: str, code: str
@@ -86,6 +109,22 @@ def test_a_code_removed_from_one_dictionary_is_named(
 
     named = f"{folder}/{file.split('.')[0]}: {code.replace('.fr', ':fr')}"
     assert _missing(MODULES, copies["extension"], copies["web"]) == [named]
+
+
+def _uncoded() -> list[str]:
+    """The reasons a title line is refused that have no code."""
+    return [why for why in headline.HEADLINE_REFUSALS if why not in headline.HEADLINE_CODES]
+
+
+def test_every_reason_a_title_line_is_refused_has_a_code():
+    assert _uncoded() == []
+
+
+def test_a_new_reason_with_no_code_is_named(monkeypatch: pytest.MonkeyPatch):
+    reasons = (*headline.HEADLINE_REFUSALS, "holds an emoji")
+    monkeypatch.setattr(headline, "HEADLINE_REFUSALS", reasons)
+
+    assert _uncoded() == ["holds an emoji"]
 
 
 def _nothing_but(engine: Engine) -> tuple[int, ...]:

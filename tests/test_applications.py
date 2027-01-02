@@ -207,6 +207,7 @@ def test_a_row_has_the_offers_company_title_link_and_the_last_change(
         "blocked": None,
         "cause": None,
         "reasons": [],
+        "note": None,
         "duplicate_of": None,
         "tab_open": None,
         "contract_type": None,
@@ -230,7 +231,9 @@ def test_a_row_has_the_offers_company_title_link_and_the_last_change(
         "round_count": 0,
         "rounds": [],
         "answer_late": None,
+        "archived_at": None,
         "sent_at": None,
+        "sent_on": None,
     }
 
 
@@ -419,6 +422,7 @@ def test_an_old_workflow_offer_without_a_notion_status_is_archived_with_its_orig
             "blocked": None,
             "cause": None,
             "reasons": [],
+            "note": None,
             "duplicate_of": None,
             "tab_open": None,
             "contract_type": None,
@@ -442,7 +446,9 @@ def test_an_old_workflow_offer_without_a_notion_status_is_archived_with_its_orig
             "round_count": 0,
             "rounds": [],
             "answer_late": None,
+            "archived_at": None,
             "sent_at": None,
+            "sent_on": None,
         }
     ]
     assert board["sent"] == []
@@ -470,9 +476,9 @@ def test_an_old_workflow_row_is_dated_and_sorted_by_the_day_notion_says_it_was_s
 
     rows = _board(client)["sent"]
 
-    assert [(row["title"], row["changed_at"]) for row in rows] == [
-        ("Chef de quai", "2026-11-09T08:00:00Z"),  # no day in Notion: its last change
-        ("Agent de transit", "2026-11-07T12:00:00Z"),
+    assert [(row["title"], row["changed_at"], row["sent_on"]) for row in rows] == [
+        ("Chef de quai", "2026-11-09T08:00:00Z", None),  # no day in Notion: its last change
+        ("Agent de transit", "2026-11-07T12:00:00Z", "2026-11-07"),
     ]
 
 
