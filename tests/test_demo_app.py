@@ -3,7 +3,6 @@
 import json
 import os
 import shutil
-import socket
 import sqlite3
 from collections.abc import Callable
 from contextlib import closing
@@ -14,7 +13,7 @@ import httpx2
 import pytest
 import uvicorn
 import yaml
-from conftest import build_once  # type: ignore[import-not-found]
+from conftest import build_once, refuse_network  # type: ignore[import-not-found]
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from markupsafe import escape
@@ -126,15 +125,7 @@ def isolated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> list[object]:
         raise AssertionError("the demo built the real backend")
 
     monkeypatch.setattr(claude_cli.ClaudeCLI, "__init__", no_claude)
-    connections: list[object] = []
-
-    def refuse(_: socket.socket, address: object) -> None:
-        connections.append(address)
-        raise OSError("a test reaches no network")
-
-    monkeypatch.setattr(socket.socket, "connect", refuse)
-    monkeypatch.setattr(socket.socket, "connect_ex", refuse)
-    return connections
+    return refuse_network(monkeypatch, lambda _: False)  # not even this machine
 
 
 def _run_demo(

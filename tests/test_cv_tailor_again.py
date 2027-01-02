@@ -6,7 +6,6 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-import httpx2
 import pytest
 from cv_correcting import REORDER, REWORD, application_url, decide_change, served_cv
 from cv_tailoring import (
@@ -21,6 +20,7 @@ from cv_tailoring import (
 from cv_tailoring import data_dir as data_dir  # fixture
 from demo_cv import demo_headline
 from fastapi.testclient import TestClient
+from helpers import offline_client
 from pivoine_filling import NOON
 from sqlalchemy import Engine
 
@@ -35,7 +35,7 @@ FAILED = AgentError(AGENT, FailureKind.TIMEOUT)
 
 
 def _client(data_dir: Path, backend: FakeBackend) -> TestClient:
-    watch = Watch(http=httpx2.Client(), runner=AgentRunner(backend), ms_client_id=None)
+    watch = Watch(http=offline_client(), runner=AgentRunner(backend), ms_client_id=None)
     app = create_app(data_dir, frontend_dir=data_dir / "none", watch=watch, clock=lambda: NOON)
     return TestClient(app, base_url="http://127.0.0.1")
 

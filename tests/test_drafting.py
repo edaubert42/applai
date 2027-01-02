@@ -9,10 +9,10 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-import httpx2
 import pytest
 from demo_profile import write_profile_without_cv_sources
 from fastapi.testclient import TestClient
+from helpers import offline_client
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
@@ -729,7 +729,7 @@ def test_a_form_with_only_identity_and_a_cv_is_drafted_with_no_agent_run(
 @pytest.fixture
 def client(data_dir: Path, engine: Engine) -> Iterator[TestClient]:
     runner = AgentRunner(FakeBackend([ANSWER, SUPPORTED]))
-    watch = Watch(http=httpx2.Client(), runner=runner, ms_client_id=None)
+    watch = Watch(http=offline_client(), runner=runner, ms_client_id=None)
     app = create_app(data_dir, frontend_dir=data_dir / "none", watch=watch)
     with TestClient(app, base_url="http://127.0.0.1") as client:
         yield client
@@ -754,7 +754,7 @@ def test_drafting_is_retried_on_a_failed_application_and_refused_in_other_states
 @contextmanager
 def _client_on(data_dir: Path, backend: FakeBackend) -> Generator[tuple[TestClient, AgentRunner]]:
     runner = AgentRunner(backend)
-    watch = Watch(http=httpx2.Client(), runner=runner, ms_client_id=None)
+    watch = Watch(http=offline_client(), runner=runner, ms_client_id=None)
     app = create_app(data_dir, frontend_dir=data_dir / "none", watch=watch)
     with TestClient(app, base_url="http://127.0.0.1") as client:
         yield client, runner

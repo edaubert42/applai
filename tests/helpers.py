@@ -95,11 +95,20 @@ def edit_cv_source(
     path.write_text(yaml.safe_dump(source, allow_unicode=True), encoding="utf-8")
 
 
+def offline_client() -> httpx2.Client:
+    """The HTTP client of an app whose test reads no page: every address is unreachable."""
+
+    def unreachable(request: httpx2.Request) -> httpx2.Response:
+        raise httpx2.ConnectError("a test reaches no network", request=request)
+
+    return httpx2.Client(transport=httpx2.MockTransport(unreachable))
+
+
 @contextmanager
 def client_with(data_dir: Path, backend: FakeBackend | None = None) -> Generator[TestClient]:
     """The app on data_dir, its model calls answered by backend when there is one."""
     watch = (
-        Watch(http=httpx2.Client(), runner=AgentRunner(backend), ms_client_id=None)
+        Watch(http=offline_client(), runner=AgentRunner(backend), ms_client_id=None)
         if backend is not None
         else None
     )
