@@ -42,11 +42,11 @@ from applai.settings import SettingsError
 from applai.texts.cv_tailoring import (
     AGENT,
     CV_TAILORING_MODEL,
-    checked,
     store,
     system_prompt,
     tailor_cv,
 )
+from applai.texts.draft.cv_checks import checked
 from applai.texts.drafting import draft_application
 from applai.texts.pdf.cv_source import source_dump
 
@@ -500,7 +500,7 @@ def test_without_the_setting_bullets_are_not_reworded_nor_dropped(engine: Engine
     assert cv_application(engine, application_id).cv_headline == "Analytics engineer"
     data = source_dump(data_dir, "cv/cv_fr.yaml")
     kept, refusals = checked(tailored_cv(*changes).output, data, load_profile(data_dir),
-                             "Pivoine Analytics", "permanent", reword_bullets=False)  # fmt: skip
+                             ("Pivoine Analytics", "permanent"), reword_bullets=False)  # fmt: skip
     assert [c.op for c in kept.changes] == ["reorder"]
     assert refusals == [f"change {n}: rewording and dropping bullets is off" for n in (1, 2)]
     on = FakeBackend([tailored_cv()])
