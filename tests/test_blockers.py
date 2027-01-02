@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 import yaml
 from blockers import blocked_by, main
+from questions import CUT_AGAIN
 
 WORKFLOWS = Path(__file__).parents[1] / ".github/workflows"
 OWNER = "owner-example"
@@ -85,9 +86,13 @@ ISSUES[54] = {**ISSUES[52], "user": {"login": "passer-by"}}  # not opened by the
 ISSUES[55] = {**ISSUES[52], "events": [RED_MAIN, _labeled("passer-by")]}
 ISSUES[56] = {**ISSUES[52], "events": [RED_MAIN, _labeled(BOT), _unlabeled(OWNER)]}
 ISSUES[57] = {**ISSUES[52], "events": [RED_MAIN]}
+# Cut twice with its branch pushed, then labeled again by the owner.
+CUT = {"user": {"login": BOT}, "body": "Coder: stopped (run).\n\nEnded: at the time limit.\n"}
+ISSUES[58] = {**ISSUES[44], "comments": [CUT, CUT, {"user": {"login": BOT}, "body": CUT_AGAIN}]}
 BRANCHES = ["agent/issue-40-backup", "agent/issue-300-other", "agent/issue-41-pages",
             "agent/issue-42-pages", "agent/issue-43-pages", "agent/issue-44-pages",
-            "agent/issue-45-pages", "agent/issue-46-pages", "agent/issue-47-pages"]  # fmt: skip
+            "agent/issue-45-pages", "agent/issue-46-pages", "agent/issue-47-pages",
+            "agent/issue-58-pages"]  # fmt: skip
 
 
 class FakeGh:
@@ -220,6 +225,7 @@ def test_a_coder_that_stopped_on_an_error_starts_again_on_its_branch(
     assert _run(capsys, ISSUES, "check", "45") == (0, "already started\n")  # its PR is open
     assert _run(capsys, ISSUES, "check", "46") == (0, "already started\n")  # its last stop
     assert _run(capsys, ISSUES, "check", "47") == (0, "ready\n")  # a refused start since
+    assert _run(capsys, ISSUES, "check", "58") == (0, "ready\n")  # the sweep refused it
 
 
 def test_the_label_put_by_the_job_that_opened_a_red_main_issue_starts_the_coder(

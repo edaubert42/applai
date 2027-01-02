@@ -51,6 +51,7 @@ REFUSED = (
     f"Sweep: coder not started again: it started again {RESTARTS} times today (UTC) "
     "after an error. The owner starts it."
 )
+CUT_RESTART = f"{STARTED_AGAIN} after its time limit."
 CUT_AGAIN = (
     "Sweep: coder not started again: it reached its time limit again, so the issue is probably "
     "too big. The owner splits it, or labels it again to start it as it is."
@@ -226,19 +227,19 @@ def restart_after_error(comments: list[dict[str, Any]], now: datetime) -> str | 
     """The `Sweep:` comment for a coder that stopped on an error 1 hour ago, else None.
 
     One per stop: none once any comment of the agents or the sweep followed it. Past RESTARTS
-    the same UTC day, or cut at the time limit for the second time on the issue, the comment says
-    the owner starts it, and nothing starts.
+    after an error the same UTC day, or cut at the time limit for the second time on the issue,
+    the comment says the owner starts it, and nothing starts.
     """
     ours = [c for c in comments if _login(c) in (AGENT, BOT)]
     if not ours or not _error_stop(ours[-1]) or _age(ours[-1], now) <= ERROR_WAIT:
         return None
-    cuts = [c for c in ours if _error_stop(c, (ENDED_AT_LIMIT,))]
-    if len(cuts) > 1 and cuts[-1] is ours[-1]:
-        return CUT_AGAIN
+    if _error_stop(ours[-1], (ENDED_AT_LIMIT,)):
+        cuts = sum(_error_stop(c, (ENDED_AT_LIMIT,)) for c in ours)
+        return CUT_AGAIN if cuts > 1 else CUT_RESTART
     today = [
         c
         for c in ours
-        if _body(c).startswith(STARTED_AGAIN)
+        if _body(c).startswith(f"{STARTED_AGAIN} (")  # a cut's restart has no count
         and datetime.fromisoformat(str(c["created_at"])).astimezone(UTC).date() == now.date()
     ]
     return REFUSED if len(today) >= RESTARTS else f"{STARTED_AGAIN} ({len(today) + 1}/{RESTARTS})."

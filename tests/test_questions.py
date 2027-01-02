@@ -20,6 +20,7 @@ from questions import (
     ANSWERER_REFUSED,
     ANSWERER_STARTED,
     CUT_AGAIN,
+    CUT_RESTART,
     NOT_STARTED,
     RETRIED,
     default_answers,
@@ -436,14 +437,14 @@ def test_a_cut_coder_starts_again_once_an_hour_later(capsys: pytest.CaptureFixtu
     assert pending(github, OWNER, datetime.now(UTC)) == 0
     assert capsys.readouterr().out.strip() == "true"
     assert main(["sweep"], run=github) == 0
-    assert (github.started, github.posted) == ([40, 42], [(40, _again(1)), (42, _again(1))])
+    assert (github.started, github.posted) == ([40, 42], [(40, CUT_RESTART), (42, CUT_RESTART)])
     assert main(["sweep"], run=github) == 0
     assert github.started == [40, 42]
 
 
 def test_a_coder_cut_again_asks_once_for_a_split(capsys: pytest.CaptureFixture[str]):
     day, hours = timedelta(days=1), timedelta(hours=3)
-    thread = [_comment(BOT, CUT_STOP, day), _comment(BOT, _again(1), day)]
+    thread = [_comment(BOT, CUT_STOP, day), _comment(BOT, CUT_RESTART, day)]
     github = FakeGitHub({40: [*thread, _comment(BOT, CUT_STOP, HOUR_1_01)]})
     assert pending(github, OWNER, datetime.now(UTC)) == 0
     assert capsys.readouterr().out.strip() == "false"  # no probe of Claude for it
@@ -457,6 +458,19 @@ def test_a_coder_cut_again_asks_once_for_a_split(capsys: pytest.CaptureFixture[s
     errors = FakeGitHub({41: after, 42: before})
     assert main(["sweep"], run=errors) == 0
     assert errors.started == [41, 42]
+
+
+def test_a_cut_and_an_api_error_each_keep_their_own_restarts():
+    errors = [_at(ERROR_STOP, 9), _at(_again(1), 8), _at(ERROR_STOP, 7), _at(_again(2), 6)]
+    github = FakeGitHub(
+        {
+            40: [*errors, _at(ERROR_STOP, 5), _at(_again(3), 4), _at(CUT_STOP, 2)],
+            41: [_at(CUT_STOP, 11), _at(CUT_RESTART, 10), *errors, _at(ERROR_STOP, 2)],
+        }
+    )
+    assert sweep(github, OWNER, NOW) == 0
+    assert github.posted == [(40, CUT_RESTART), (41, _again(3))]
+    assert github.started == [40, 41]
 
 
 def test_a_failed_start_leaves_no_sweep_comment_and_the_next_run_tries_again(
