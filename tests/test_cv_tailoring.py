@@ -373,6 +373,8 @@ def test_the_agent_gets_the_contracts_intro_and_an_intro_citing_facts_reaches_th
     (INTRO, (), "intro: cites no fact"),
     (INTRO.replace("Lyon", "Ortie"), ("F3",), "intro: holds a capitalized word or a number"),
     (INTRO.replace("120", "130"), ("F3",), "intro: holds a capitalized word or a number"),
+    (INTRO.replace("Je cherche", "Ortie cherche"), ("F3",), "intro: holds a capitalized word"),
+    (INTRO.replace("Je cherche", "130 fois, je cherche"), ("F3",), "intro: holds a capitalized"),
     (INTRO + " " + INTRO, ("F3",), "intro: longer than the contract's intro plus 20 %"),
     (INTRO.replace(", dont", " \N{EM DASH} dont"), ("F3",), "intro: holds an em or en dash"),
 ])  # fmt: skip
@@ -390,6 +392,37 @@ def test_an_intro_without_facts_inventing_or_too_long_is_refused_and_tailoring_a
         with Session(engine) as session, session.begin():
             store(session, session.get_one(Application, application_id), tailored)
     assert [(c.op, c.new_text) for c in cv_changes(engine)] == [("intro", INTRO)]
+
+
+# « depuis » is in the CV, « forecast » in F3: both in lowercase only.
+LOWERCASE_WORDS = ["Depuis", "Forecast"]
+
+
+def _two_parts(between: str, word: str) -> AgentResult:
+    intro = f"Ingénieure data à Lyon{between}{word} six ans, je construis des pipelines fiables."
+    return tailored_cv(intro=intro, intro_facts=("F3",))
+
+
+@pytest.mark.parametrize("word", LOWERCASE_WORDS)
+@pytest.mark.parametrize("end", [". ", " ! ", "\N{NO-BREAK SPACE}? ", "… ", "... ", "\n"])
+def test_an_intro_sentence_may_start_with_a_word_known_in_lowercase(
+    engine: Engine, data_dir: Path, end: str, word: str
+):
+    drafted(engine, data_dir, _two_parts(end, word))
+
+    assert [c.op for c in cv_changes(engine)] == ["intro"]
+    assert _run(engine).outcome == "ok"
+
+
+@pytest.mark.parametrize("word", LOWERCASE_WORDS)
+@pytest.mark.parametrize("between", [" ", ", ", " : ", " ; ", ",\n", " :\n", " ;\n", ".", "., "])
+def test_a_word_known_in_lowercase_is_refused_capitalized_inside_a_sentence(
+    engine: Engine, data_dir: Path, between: str, word: str
+):
+    drafted(engine, data_dir, _two_parts(between, word))
+
+    assert cv_changes(engine) == []
+    assert "intro: holds a capitalized word" in _run(engine).outcome
 
 
 LONG_SOURCE_INTRO_WORDS = 330  # the CV holds one page with it, two with 20 % more (392 words)

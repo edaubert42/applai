@@ -188,6 +188,8 @@ def chosen_source(
 
 
 _TOKEN = re.compile(r"\w+")
+# The space after a sentence's end mark, or a line break that follows no , : ;
+_SENTENCE_BREAK = re.compile(r"(?<=[.!?…])\s+|(?<![,:;\s])\s*\n")
 
 
 def _citation_problem(cited: list[str], facts: dict[str, Fact]) -> str | None:
@@ -207,13 +209,14 @@ def _citation_problem(cited: list[str], facts: dict[str, Fact]) -> str | None:
 def _invented(text: str, known: set[str]) -> bool:
     """A capitalized word or a number of text that known lacks.
 
-    The first word may be known in lowercase only: a common word starting the sentence.
+    The first word of a sentence may be known in lowercase only: a common word.
     """
-    for index, token in enumerate(_TOKEN.findall(text)):
-        number = any(char.isdigit() for char in token)
-        sentence_start = not number and not index and token.lower() in known
-        if (number or token[0].isupper()) and token not in known and not sentence_start:
-            return True
+    for sentence in _SENTENCE_BREAK.split(text):
+        for index, token in enumerate(_TOKEN.findall(sentence)):
+            number = any(char.isdigit() for char in token)
+            sentence_start = not number and not index and token.lower() in known
+            if (number or token[0].isupper()) and token not in known and not sentence_start:
+                return True
     return False
 
 
