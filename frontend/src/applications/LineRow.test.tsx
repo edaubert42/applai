@@ -53,6 +53,12 @@ describe("a line of Sent, In process or Ended", () => {
     expect(menu(title)).toBeTruthy();
   });
 
+  it("dates an old workflow row by its day alone: Notion gives no time", async () => {
+    await open("sent", { sent: [app({ id: null, origin: "old_workflow", state: "Refus", contract_type: null, logo: "brindille.png", changed_at: "2026-11-07T12:00:00Z" })] });
+
+    expect(line()).toBe(`Brindille Logistique${TITLE}7 nov.`);
+  });
+
   it("opens the panel from its title, which takes the focus back; a row with no panel has a plain title", async () => {
     await open("sent", { sent: [app(), app({ id: null, offer_id: 9, title: "Cariste", state: "Candidature envoyée" })] });
     const title = within(li()).getByRole("button", { name: TITLE });

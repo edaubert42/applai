@@ -14,6 +14,7 @@ import re
 import urllib.error
 import urllib.request
 import uuid
+from datetime import date
 from pathlib import Path
 from typing import Any, cast
 
@@ -120,10 +121,12 @@ def text(page: dict[str, Any], name: str) -> str | None:
     return plain.strip() or None
 
 
-def has_date(page: dict[str, Any], name: str) -> bool:
+def day(page: dict[str, Any], name: str) -> date | None:
+    """A date property's day (its start), as written in Notion; None if absent or empty."""
     prop = cast(dict[str, Any], page.get("properties") or {}).get(name)
     value = cast(dict[str, Any], prop).get("date") if isinstance(prop, dict) else None
-    return isinstance(value, dict) and bool(cast(dict[str, Any], value).get("start"))
+    start = cast(dict[str, Any], value).get("start") if isinstance(value, dict) else None
+    return date.fromisoformat(str(start)[:10]) if start else None
 
 
 def status_value(container: dict[str, Any], name: str, status: str) -> dict[str, Any]:

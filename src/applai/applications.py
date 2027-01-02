@@ -439,7 +439,7 @@ def board(
                 company=offer.company,
                 state=offer.notion_status,
                 origin=OfferOrigin.OLD_WORKFLOW,
-                changed_at=offer.updated_at,
+                changed_at=offer.notion_sent_at,
                 contract_type=offer.contract_type,
                 logo=offer.logo,
             ),

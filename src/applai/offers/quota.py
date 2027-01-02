@@ -8,8 +8,9 @@ company_limits.yaml, in the data directory, is optional (no file: no limit):
 
 Used is the applications at the company, its name folded as applai.watch.match.offer.company_names
 does, over the last days: applAI applications sent (the date they became sent) or accepted and not
-yet sent (the acceptance date), and old workflow offers with an applied status (updated_at).
-Dropped applications do not count. An invalid file is a QuotaError naming it, never a value.
+yet sent (the acceptance date), and old workflow offers with an applied status
+(Offer.notion_sent_at). Dropped applications do not count. An invalid file is a QuotaError naming
+it, never a value.
 """
 
 import os
@@ -22,7 +23,7 @@ from typing import Annotated
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 from sqlalchemy import Subquery, func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, defer
 
 from applai.models import Application, Offer, OfferOrigin, StateChange
 from applai.orchestrator import SENT_STATES, ApplicationState
@@ -216,12 +217,14 @@ def _application_dates(
         )
         for company, state, created_at, sent_at in rows
     ]
-    old_workflow = session.execute(
-        select(Offer.company, Offer.updated_at).where(
+    old_workflow = session.scalars(
+        select(Offer)
+        .options(defer(Offer.description))
+        .where(
             Offer.user_id == user_id,
             Offer.origin == OfferOrigin.OLD_WORKFLOW,
             Offer.notion_status.in_(applied_statuses),
             Offer.id.not_in(select(Application.offer_id)),
         )
     )
-    return dates + [(company, updated_at) for company, updated_at in old_workflow]
+    return dates + [(offer.company, offer.notion_sent_at) for offer in old_workflow]

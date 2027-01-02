@@ -45,7 +45,7 @@ def to_notify(
 
 def mark_shown(session: Session, user_id: int, offer_ids: Collection[int], now: datetime) -> None:
     """Keep that these offers were notified, in one statement: the first time stays, an unknown id
-    is left out, and updated_at too (the quota counts by it)."""
+    is left out, and updated_at too (Offer.notion_sent_at falls back on it)."""
     session.execute(
         update(Offer)
         .where(Offer.user_id == user_id, Offer.id.in_(offer_ids), Offer.notified_at.is_(None))

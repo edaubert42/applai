@@ -2,7 +2,7 @@
 company, by the To review card's rules (applai.offers.earlier), and the window shows it. In the
 real app; the window in Chromium."""
 
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -30,6 +30,7 @@ def _offer(
     notion_status: str | None = None,
     url: str | None = None,
     offer_state: str = "accepted",
+    sent_on: date | None = None,
 ) -> int:
     """An offer of the old workflow (a Notion status), or one with an application in state."""
     with Session(engine) as session, session.begin():
@@ -41,6 +42,7 @@ def _offer(
             state="new" if notion_status else offer_state,
             origin="old_workflow" if notion_status else "applai",
             notion_status=notion_status,
+            notion_sent_on=sent_on,
             updated_at=datetime(2026, 11, 1),
         )
         session.add(offer)
@@ -92,6 +94,16 @@ def test_applai_s_sends_refused_ones_included_and_notion_s_rows_are_counted(
     _offer(engine, "Analyste", notion_status=NOTION_SENT)
 
     assert _preview(data_dir)["earlier_application"]["count"] == 3
+
+
+def test_the_latest_one_is_told_by_the_day_notion_says_a_row_was_sent(
+    engine: Engine, data_dir: Path
+):
+    # Both rows last changed on the same day: the second one's id would win.
+    _offer(engine, "Data steward", notion_status=NOTION_SENT, sent_on=date(2026, 10, 20))
+    _offer(engine, "Analyste", notion_status="Refus", sent_on=date(2026, 10, 5))
+
+    assert _preview(data_dir)["earlier_application"]["title"] == "Data steward"
 
 
 def test_a_known_offer_in_to_review_gets_its_card_s_answer(engine: Engine, data_dir: Path):
