@@ -443,7 +443,7 @@ def board(
         for application, offer, changed_at, sent_at in applications
     ]
     sends = [
-        (offer, sent_at, _group(application))
+        (application, offer, sent_at)
         for application, offer, _, sent_at in applications
         if sent_at is not None and application.state in SENT_STATES
     ]

@@ -156,10 +156,11 @@ def test_without_a_readable_notion_yaml_the_default_statuses_have_their_group(
         (SENT, "sent", {"archived_at": NOTED}, "archived"),
         (SENT, "refused", {}, "refused"),
         (None, "sent", {}, "sent"),
-        (EXCHANGE, "sent", {"interview_at": NOTED}, "interviews"),
-        (INTERVIEW, "refused", {}, "refused"),
+        (EXCHANGE, "sent", {"interview_at": NOTED}, "interviews"),  # an interview says more
+        (EXCHANGE, "refused", {"exchange_at": NOTED}, "refused"),
+        (INTERVIEW, "refused", {"interview_at": NOTED}, "refused"),
+        (INTERVIEW, "sent", {"interview_at": NOTED, "archived_at": NOTED}, "archived"),
         (REFUSED, "refused", {}, "refused"),
-        (REFUSED, "sent", {"archived_at": NOTED}, "archived"),
     ],
 )
 def test_a_job_sent_by_applai_shows_once_whatever_was_recorded_on_it(
@@ -232,6 +233,35 @@ def test_an_application_applai_did_not_send_hides_no_send_of_the_old_workflow(
     _notion_row(engine)
 
     assert _listed(client) == sorted([(group, True), ("sent", False)])
+
+
+@pytest.mark.parametrize(
+    ("status", "state", "facts", "groups"),
+    [
+        (REFUSED, "sent", {"interview_at": NOTED}, ["interviews", "refused"]),
+        (REFUSED, "sent", {"archived_at": NOTED}, ["archived", "refused"]),
+        (INTERVIEW, "sent", {}, ["sent", "interviews"]),
+        (INTERVIEW, "sent", {"exchange_at": NOTED}, ["exchanges", "interviews"]),
+        (INTERVIEW, "sent", {"archived_at": NOTED}, ["archived", "interviews"]),
+        (INTERVIEW, "refused", {}, ["refused", "interviews"]),
+        (EXCHANGE, "sent", {}, ["sent", "exchanges"]),
+        (EXCHANGE, "sent", {"archived_at": NOTED}, ["archived", "exchanges"]),
+        (EXCHANGE, "refused", {}, ["refused", "exchanges"]),
+    ],
+)
+def test_a_reply_the_application_does_not_have_is_not_lost(
+    engine: Engine,
+    client: TestClient,
+    status: str,
+    state: str,
+    facts: dict[str, Any],
+    groups: list[str],
+):
+    _application(engine, state, **facts)
+    _notion_row(engine, status)
+
+    ours, notions = groups
+    assert _listed(client) == sorted([(ours, True), (notions, False)])
 
 
 def test_a_refusal_only_notion_knows_shows_until_the_application_has_it(

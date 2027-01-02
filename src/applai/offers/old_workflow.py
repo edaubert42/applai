@@ -10,13 +10,11 @@ from sqlalchemy.orm import Session, defer
 
 from applai.models import Application, Offer, OfferOrigin
 from applai.offers.earlier import folded_title
+from applai.orchestrator import ApplicationState
 from applai.watch.match.offer import company_names
 
-# The board's groups of what was sent, from no reply to the application over.
-_FURTHEST = ("sent", "exchanges", "interviews", "refused", "archived")
-
-# An application of applAI sent: its offer, when it was, in UTC, and its group.
-type Send = tuple[Offer, datetime, str]
+# An application of applAI sent, its offer, and when it was, in UTC.
+type Send = tuple[Application, Offer, datetime]
 
 
 def _same_send(row: Offer, offer: Offer, sent_on: date) -> bool:
@@ -34,6 +32,18 @@ def _same_send(row: Offer, offer: Offer, sent_on: date) -> bool:
     )
 
 
+def _has(application: Application, group: str) -> bool:
+    """Whether the application has the reply an old workflow offer's group says, if it says one. An
+    interview says more than an exchange; an archive is no reply."""
+    if group == "refused":
+        return application.state == ApplicationState.REFUSED
+    if group == "interviews":
+        return application.interview_at is not None
+    if group == "exchanges":
+        return application.exchange_at is not None or application.interview_at is not None
+    return True
+
+
 def listed(
     session: Session, user_id: int, groups: Mapping[str, str], sends: Iterable[Send]
 ) -> list[tuple[str, Offer]]:
@@ -43,11 +53,11 @@ def listed(
     status is archived; one with any other is a to-do, which shows on review
     (watch.details.to_read).
     sends: the applications of applAI sent. An offer that is one of them has no row, unless Notion
-    says a reply further than what the application has: both show, so that the reply is not lost.
+    says a reply the application does not have: both show, so that the reply is not lost.
     """
     sent = [
-        (offer, at.replace(tzinfo=UTC).astimezone().date(), _FURTHEST.index(group))
-        for offer, at, group in sends
+        (application, offer, at.replace(tzinfo=UTC).astimezone().date())
+        for application, offer, at in sends
     ]
     offers = session.scalars(
         select(Offer)
@@ -62,7 +72,6 @@ def listed(
     rows: list[tuple[str, Offer]] = []
     for row in offers:
         group = "archived" if row.notion_status is None else groups[row.notion_status]
-        reply = 0 if row.notion_status is None else _FURTHEST.index(group)
-        if not any(reply <= went and _same_send(row, offer, on) for offer, on, went in sent):
+        if not any(_has(ours, group) and _same_send(row, offer, on) for ours, offer, on in sent):
             rows.append((group, row))
     return rows
