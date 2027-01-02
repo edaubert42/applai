@@ -138,6 +138,32 @@ test.each(LANGUAGES)("in %s, the CV's screen: its words and each kind of change"
   expect(other.view.lastElementChild?.textContent).toBe(w.alone);
 });
 
+const REFUSED_INTRO = {
+  fr: "L'intro écrite pour cette offre contenait un mot ou un nombre absent du CV et des faits qu'elle cite : le CV garde l'intro habituelle de son contrat.",
+  en: "The intro written for this offer held a word or a number found neither in the CV nor in the facts it cites: the CV keeps its contract's usual intro.",
+};
+
+test.each(LANGUAGES)("in %s, a tailored intro refused for its words is said, beside another warning too, till the candidate writes theirs", async (language) => {
+  let lost = false;
+  for (const warning of ["cv_intro_refused", "cv_change_left_out: cv_intro_refused: cv_no_photo"]) {
+    const tab = await openCv(await opened(language, { draft: () => { if (lost) throw new TypeError("Failed to fetch"); return { ...DRAFT, cv_warning: warning }; } }));
+    expect(tab.view.textContent).toContain(REFUSED_INTRO[language]);
+    lost = true; // the draft is not read again after the edit
+    const box = tab.view.querySelector("textarea.intro") as HTMLTextAreaElement;
+    box.value = "Mon intro.";
+    box.dispatchEvent(new Event("input"));
+    [...tab.view.querySelectorAll("button")].find((b) => b.textContent === CV[language].modify)?.click();
+    await drawn();
+    await drawn();
+    expect(tab.titled).toHaveLength(1);
+    expect(tab.view.textContent).not.toContain(REFUSED_INTRO[language]);
+    lost = false;
+  }
+
+  const other = await openCv(await opened(language, { draft: { ...DRAFT, cv_warning: "cv_intro_over_one_page" } }));
+  expect(other.view.textContent).not.toContain(REFUSED_INTRO[language]);
+});
+
 test.each(LANGUAGES)("in %s, each answer to a title or an intro posted", async (language) => {
   const w = CV[language];
   const said = {

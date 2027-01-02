@@ -190,6 +190,7 @@ export default {
   "cv.intro.label": "Intro du CV",
   "cv.intro.heading": "Intro",
   "cv.intro.tailored": "Intro · adaptée à l'offre",
+  "cv.intro.refused": "L'intro écrite pour cette offre contenait un mot ou un nombre absent du CV et des faits qu'elle cite : le CV garde l'intro habituelle de son contrat.",
   "cv.intro.changed": "Intro modifiée : le CV est refait.",
   "cv.intro.stopped": "applAI ne répond pas : l'intro n'a pas changé.",
   "cv.sending": "Envoi à applAI…",

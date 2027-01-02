@@ -57,7 +57,7 @@ export interface Draft {
   cv_headline: string | null; // null: the CV source's
   cv_photo: "with" | "without" | "unknown" | null; // null: no CV tailoring
   cv_photo_reason: string | null;
-  cv_warning: string | null; // a message code: of the CV the last fill rendered
+  cv_warning: string | null; // a message code: of the CV's tailoring or its last render
   cv_changes: CvChange[];
   resolved: boolean;
   cv_tailoring?: boolean; // only GET .../draft says it, as src/applai/api/form.py serves it
