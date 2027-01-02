@@ -7,10 +7,9 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-import httpx2
 import pytest
 from fastapi.testclient import TestClient
-from helpers import client_with
+from helpers import client_with, offline_client
 from letters import padded
 from pivoine_drafted import (
     DEMO_DIR,
@@ -202,7 +201,7 @@ def test_a_redrafted_answer_is_judged_again_and_loses_the_old_texts_warnings(
                             usage=Usage(model=JUDGE_MODEL, duration_ms=2000, input_tokens=900,
                                         output_tokens=80))  # fmt: skip
     backend = FakeBackend([REDRAFT, supported])
-    watch = Watch(http=httpx2.Client(), runner=AgentRunner(backend), ms_client_id=None)
+    watch = Watch(http=offline_client(), runner=AgentRunner(backend), ms_client_id=None)
     app = create_app(data_dir, frontend_dir=data_dir / "none", watch=watch)
     application_id, [_, project] = _drafted(engine)
     with Session(engine) as session, session.begin():  # the judge flagged the first text
@@ -223,7 +222,7 @@ def test_a_rejected_answer_whose_redraft_fails_cannot_be_accepted(data_dir: Path
     # The redraft cites a fact not in the profile: code refuses it, and the answer stays rejected.
     unknown = _result({"1": [{"text": REDRAFTED, "facts": ["F99"]}]})
     runner = AgentRunner(FakeBackend([unknown]))
-    watch = Watch(http=httpx2.Client(), runner=runner, ms_client_id=None)
+    watch = Watch(http=offline_client(), runner=runner, ms_client_id=None)
     app = create_app(data_dir, frontend_dir=data_dir / "none", watch=watch)
     application_id, [_, project] = _drafted(engine)
     url = f"/api/applications/{application_id}/draft/{project}"
@@ -284,7 +283,7 @@ def test_a_failed_redraft_keeps_one_label_with_the_rejected_text_and_a_retry_add
 ):
     unknown = _result({"1": [{"text": REDRAFTED, "facts": ["F99"]}]})
     backend = FakeBackend([unknown, REDRAFT])
-    watch = Watch(http=httpx2.Client(), runner=AgentRunner(backend), ms_client_id=None)
+    watch = Watch(http=offline_client(), runner=AgentRunner(backend), ms_client_id=None)
     app = create_app(data_dir, frontend_dir=data_dir / "none", watch=watch)
     application_id, [_, project] = _drafted(engine)
     url = f"/api/applications/{application_id}"
@@ -531,7 +530,7 @@ def test_short_route_replaces_cover_letter_within_200_words_and_keeps_greeting_a
         [{"text": "Rencontrons-nous.", "facts": ["F1"]}],
     ], 175)  # fmt: skip
     backend = FakeBackend([_letter_result(short_paragraphs)])
-    watch = Watch(http=httpx2.Client(), runner=AgentRunner(backend), ms_client_id=None)
+    watch = Watch(http=offline_client(), runner=AgentRunner(backend), ms_client_id=None)
     app = create_app(data_dir, frontend_dir=data_dir / "none", watch=watch)
     application_id, question_id, letter_id = _drafted_with_letter(engine)
     with TestClient(app, base_url="http://127.0.0.1") as client:
@@ -563,7 +562,7 @@ def test_short_route_replaces_cover_letter_within_200_words_and_keeps_greeting_a
 
 def test_the_short_letters_label_keeps_the_long_letters_text(data_dir: Path, engine: Engine):
     short = padded([[{"text": t, "facts": ["F1"]}] for t in ("Bonjour.", SIX_YEARS, "Merci.")], 175)
-    watch = Watch(http=httpx2.Client(), runner=AgentRunner(FakeBackend([_letter_result(short)])),
+    watch = Watch(http=offline_client(), runner=AgentRunner(FakeBackend([_letter_result(short)])),
                   ms_client_id=None)  # fmt: skip
     app = create_app(data_dir, frontend_dir=data_dir / "none", watch=watch)
     application_id, _, letter_id = _drafted_with_letter(engine)
@@ -589,7 +588,7 @@ def test_a_short_letter_not_in_3_or_4_paragraphs_of_150_to_200_words_or_10_perce
     refused = [[{"text": " ".join(["mot"] * words), "facts": ["F1"]}]] * paragraphs
     short = padded([[{"text": "Bonjour.", "facts": ["F1"]}]] * 3, 175)
     backend = FakeBackend([_letter_result(refused), _letter_result(short), _supported(3)])
-    watch = Watch(http=httpx2.Client(), runner=AgentRunner(backend), ms_client_id=None)
+    watch = Watch(http=offline_client(), runner=AgentRunner(backend), ms_client_id=None)
     app = create_app(data_dir, frontend_dir=data_dir / "none", watch=watch)
     application_id, _, letter_id = _drafted_with_letter(engine)
     before = _answer(engine, letter_id)

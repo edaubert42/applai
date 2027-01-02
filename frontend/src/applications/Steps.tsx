@@ -1,45 +1,27 @@
 import { useSettings } from "../shared/lib/settings";
 
-/** The five steps of a card's line, each with the states it covers. */
+/** The four segments of a row's gauge, each with the states it covers. */
 const STEPS = [
   { name: "form", states: ["created", "form_captured"] },
   { name: "texts", states: ["drafted"] },
-  { name: "fill", states: ["answers_checked", "filled"] },
-  { name: "check", states: ["reviewed", "form_checked"] },
-  { name: "send", states: ["validated"] },
+  { name: "fill", states: ["answers_checked"] },
+  { name: "send", states: ["filled", "reviewed", "form_checked", "validated"] },
 ] as const;
 
-/** A progress line across the card: dots joined by a line, each step named under its dot. */
-export default function Steps({ state }: { state: string }) {
+const COLORS = { done: "bg-plus", current: "bg-link", blocked: "bg-minus", next: "bg-outline" };
+
+/** A row's gauge, named after its step: none done before it is started, its step red while blocked. */
+export default function Steps({ state, started, blocked }: { state: string; started: boolean; blocked: boolean }) {
   const { t } = useSettings();
   const current = STEPS.findIndex((step) => (step.states as readonly string[]).includes(state));
-  if (current < 0) return null; // dropped, or a state with no step
-  const dot = { done: "size-3.5 bg-plus", current: "size-4 border-[3px] border-link bg-surface", next: "size-3.5 border-2 border-outline bg-surface" };
+  const step = STEPS[current];
+  if (!step) return null; // dropped, or a state with no step
   return (
-    <div className="flex basis-full py-1 text-sm">
-      {STEPS.map((step, index) => {
-        const status = index < current ? "done" : index === current ? "current" : "next";
-        return (
-          <span
-            key={step.name}
-            data-step={status}
-            aria-current={status === "current" ? "step" : undefined}
-            className={`relative flex flex-1 flex-col items-center gap-1.5 text-center ${status === "current" ? "font-semibold text-link" : "text-muted"}`}
-          >
-            {index > 0 && (
-              <span
-                aria-hidden="true"
-                data-line={index <= current ? "done" : "next"}
-                className={`absolute top-[7px] right-1/2 h-0.5 w-full ${index <= current ? "bg-plus" : "bg-outline"}`}
-              />
-            )}
-            <span aria-hidden="true" className="relative z-10 flex h-4 items-center">
-              <span className={`block rounded-full ${dot[status]}`} />
-            </span>
-            {t(`applications.step.${step.name}`)}
-          </span>
-        );
+    <span role="img" aria-label={t("applications.gauge", { n: current + 1, step: t(`applications.step.${step.name}`) })} className="flex gap-1">
+      {STEPS.map(({ name }, index) => {
+        const status = !started || index > current ? "next" : index < current ? "done" : blocked ? "blocked" : "current";
+        return <span key={name} data-step={status} className={`h-1 flex-1 rounded-full ${COLORS[status]}`} />;
       })}
-    </div>
+    </span>
   );
 }

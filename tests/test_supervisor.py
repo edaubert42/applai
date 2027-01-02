@@ -10,12 +10,12 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-import httpx2
 import pytest
 from chrome_filling import ADDRESS, filled_result
 from chrome_reading import Chrome
 from demo_profile import profile_without_cv_sources
 from fastapi.testclient import TestClient
+from helpers import offline_client
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
@@ -66,7 +66,7 @@ def data_dir(tmp_path: Path) -> Path:
 
 
 def _watch(backend: FakeBackend) -> Watch:
-    return Watch(http=httpx2.Client(), runner=AgentRunner(backend), ms_client_id=None)
+    return Watch(http=offline_client(), runner=AgentRunner(backend), ms_client_id=None)
 
 
 def _client(data_dir: Path, watch: Watch) -> TestClient:

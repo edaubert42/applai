@@ -11,6 +11,7 @@ import pytest
 from extension_pages import CARD, EXTENSION, NOON, PAGE, POSTING
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from helpers import offline_client
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -357,7 +358,7 @@ def test_a_scan_does_not_triage_again_an_offer_whose_posted_page_is_triaging(dat
     usage = Usage(model=TRIAGE_MODEL, input_tokens=900, output_tokens=300)
     hold = threading.Event()
     backend = FakeBackend([AgentResult(output=CARD, usage=usage)] * 2, hold=hold)
-    watch = Watch(http=httpx2.Client(), runner=AgentRunner(backend), ms_client_id=None)
+    watch = Watch(http=offline_client(), runner=AgentRunner(backend), ms_client_id=None)
     later = NOON + timedelta(minutes=1)  # the 10:30 scan is old enough for one by hand
     app = create_app(data_dir, frontend_dir=data_dir / "none", watch=watch, clock=lambda: later)
     page = f"/api/browser/pages/{offer_id}"

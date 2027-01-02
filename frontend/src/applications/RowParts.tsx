@@ -11,7 +11,7 @@ export function RowLinks({ row, formUrl, onTrace }: { row: Row; formUrl: string 
         {t("applications.offer")}
       </a>
       {formUrl && (
-        <a href={formUrl} target="_blank" rel="noreferrer" className={button}>
+        <a href={formUrl} target="_blank" rel="noopener noreferrer" className={button}>
           {t("applications.form")}
         </a>
       )}

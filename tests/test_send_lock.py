@@ -8,9 +8,9 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-import httpx2
 import pytest
 from fastapi.testclient import TestClient
+from helpers import offline_client
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
@@ -133,7 +133,7 @@ def test_a_form_filled_again_is_sent_in_its_last_agents_tab_not_in_the_one_befor
 
 def test_a_lock_says_which_tab_an_agent_works_in_now(tmp_path: Path, engine: Engine):
     """Which the side panel tells the candidate, in each tab of the application."""
-    with httpx2.Client() as http:
+    with offline_client() as http:
         watch = Watch(http=http, runner=AgentRunner(FakeBackend([])), ms_client_id=None)
         app = create_app(tmp_path, frontend_dir=tmp_path / "none", watch=watch, clock=lambda: NOON)
         with TestClient(app, base_url="http://127.0.0.1", headers=EXTENSION) as client:

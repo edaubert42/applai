@@ -487,6 +487,7 @@ describe("the answers gate", () => {
       const calls = fakeApi({
         ...reviewRoutes(),
         "GET /api/applications": () => board["GET /api/applications"],
+        "GET /api/browser/status": board["GET /api/browser/status"],
         [DRAFT]: aDraft([anAnswer({ status: "accepted" }), { ...second, status: "edited", edited_text: "Oui." }]),
         [CHECKED]: () => {
           board = applicationsRoutes({ waiting: [aRow({ state: "answers_checked" })] });

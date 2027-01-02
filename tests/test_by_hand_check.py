@@ -10,12 +10,12 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-import httpx2
 import pytest
 import yaml
 from demo_candidate import data_dir as data_dir  # fixture
 from fastapi.testclient import TestClient
 from generated_letters import ASK_LETTER, LETTER, NOON, judge_result, letter_result
+from helpers import offline_client
 from pypdf import PdfReader
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
@@ -64,7 +64,7 @@ def engine(data_dir: Path) -> Iterator[Engine]:
 
 def _client(data_dir: Path, backend: FakeBackend, now: list[datetime] | None = None) -> TestClient:
     clock = now or [NOON]
-    watch = Watch(http=httpx2.Client(), runner=AgentRunner(backend), ms_client_id=None)
+    watch = Watch(http=offline_client(), runner=AgentRunner(backend), ms_client_id=None)
     app = create_app(data_dir, frontend_dir=data_dir / "none", watch=watch, clock=lambda: clock[0])
     return TestClient(app, base_url="http://127.0.0.1")
 

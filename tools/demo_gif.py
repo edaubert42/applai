@@ -170,6 +170,7 @@ def _record(base: str) -> list[tuple[bytes, float]]:
             _scroll_to(page, board)
             shot(page, "3 · Chaque candidature montre son étape, de l\u2019offre à l\u2019envoi", 5)
             card = page.get_by_role("listitem").filter(has_text="Glycine Réseaux")
+            card.get_by_label(LABELS["more"]).click()
             card.get_by_role("button", name=LABELS["check"]).click()
             page.get_by_text(LABELS["problems"]).wait_for()
             shot(page, "4 · Sonnet relit le formulaire rempli, avec un regard neuf", 4.5)

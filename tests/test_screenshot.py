@@ -218,6 +218,35 @@ def test_the_trace_screen_opens_the_applications_tab_then_the_first_trace(tmp_pa
     assert _png_size(out.read_bytes())[0] == 1280
 
 
+@pytest.mark.parametrize(
+    ("screen", "action", "shown"),
+    [
+        ("correct", "Corriger", "<button>Valider les réponses</button>"),
+        ("validation", "Vérifier", "<h2>Points signalés par la Relecture</h2>"),
+    ],
+)
+def test_a_screen_opens_from_the_menu_of_the_row_that_has_its_action(
+    tmp_path: Path, screen: str, action: str, shown: str
+):
+    page = tmp_path / "page.html"
+    menu = "<li><details><summary aria-label='Plus d&rsquo;actions'>⋯</summary>{}</details></li>"
+    opens = f"document.body.insertAdjacentHTML('beforeend', '{shown}')"
+    page.write_text(
+        "<!doctype html><html><body><nav><button>Candidatures</button></nav>"
+        "<button>À finaliser 2</button><ul>"
+        # The first row has no such action: its menu is not the one to open.
+        + menu.format("<button>Trace</button>")
+        + menu.format(f'<button onclick="{opens}">{action}</button>')
+        + "</ul></body></html>",
+        encoding="utf-8",
+    )
+    out = tmp_path / f"{screen}.png"
+
+    screenshot.capture_screen(screen, out, base=page.as_uri(), timeout_ms=2000)
+
+    assert _png_size(out.read_bytes())[0] == 1280
+
+
 def test_the_generate_screen_is_listed_and_waits_for_the_generer_un_cv_heading(tmp_path: Path):
     assert "generate" in screenshot.SCREENS
     assert "generate" in (ROOT / ".github" / "ISSUE_TEMPLATE" / "task.md").read_text()
