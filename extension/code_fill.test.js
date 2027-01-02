@@ -365,6 +365,51 @@ test("a page's « Postuler » is its first web link outside any form labelled to
   assert.equal(applyHref(page(link("Nos offres", FORM))), null);
 });
 
+// The link applyHref gives on a page of these links.
+const followed = (...links) => applyHref({ querySelectorAll: () => links });
+const ariaLink = (label, href) => ({ ...link("", href), getAttribute: (name) => (name === "aria-label" ? label : null) });
+
+test("a link whose whole label is « I'm interested » or « I am interested », in its text or aria-label, is followed", () => {
+  for (const label of ["I'm interested", "I’m interested", "I'M INTERESTED", "\n  I'm\n interested  ", "I am interested"]) {
+    assert.equal(followed(link(label, FORM)), FORM, label);
+    assert.equal(followed(ariaLink(label, FORM)), FORM, label);
+  }
+});
+
+test("a sentence with « interested » in it is not followed", () => {
+  for (const label of ["You may also be interested in", "Interested in similar jobs?", "Not interested", "I'm not interested",
+    "I'm interested in other offers", "I am interested in other offers"]) {
+    assert.equal(followed(link(label, FORM)), null, label);
+    assert.equal(followed(ariaLink(label, FORM)), null, label);
+  }
+});
+
+test("« intéressé(e) » is followed, « intéresser », « intéressantes » and « intéressement » are not", () => {
+  for (const label of ["Je suis intéressé(e)", "Je suis intéressé·e", "Je suis intéressée", "Intéressé"]) {
+    assert.equal(followed(link(label, FORM)), FORM, label);
+  }
+  for (const label of ["Ces offres peuvent vous intéresser", "Offres intéressantes", "Intéressement et participation"]) {
+    assert.equal(followed(link(label, FORM)), null, label);
+  }
+});
+
+test("« I'm interested » inside a form or off the web is left alone; after « You may also be interested in » it is followed", () => {
+  const dead = [link("I'm interested", OFFER, true), link("I'm interested", "javascript:void(0)"), link("I'm interested", "mailto:jobs@example.org")];
+  assert.equal(followed(...dead), null);
+  assert.equal(followed(...dead, link("You may also be interested in", `${OFFER}#similar`), link("I'm interested", FORM)), FORM);
+});
+
+test("an offer page whose only way to the form is « I'm interested »: the form is read after one step, nothing clicked", async () => {
+  const fake = env({ answers: [FOLLOW(FORM), FILL(FIRST), DONE], url: OFFER, links: [link("I’m interested", FORM)] });
+  fake.state.onWait = () => { fake.tab.status = "complete"; };
+  await fake.run();
+
+  const posted = fake.of("/api/browser/code-fills/42").map(([, read]) => [read.url, read.apply_href]);
+  assert.deepEqual(posted.slice(0, 2), [[OFFER, FORM], [FORM, FORM]]);
+  assert.deepEqual(fake.of("update"), [["update", 7, { url: FORM }]]);
+  assert.deepEqual([fake.of("click"), fake.of("google").filter(([, click]) => click)], [[], []]);
+});
+
 test("two starts on one tab, the click then the tab's load: one loop runs", async () => {
   let answered;
   const known = { tabs: { 7: ENTRY } }; // the tab is locked: its load starts the loop

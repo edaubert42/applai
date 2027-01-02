@@ -71,11 +71,11 @@ export function googleSignIn(root, click) {
   return Boolean(control);
 }
 
-// Run in the page, alone: its first web link outside any form labelled to apply (capture.py's _APPLY)
-// or saying « intéressé(e) », which applAI may follow; else null.
+// Run in the page, alone: its first web link outside any form labelled to apply (capture.py's _APPLY),
+// saying « intéressé(e) », or labelled only « I'm interested », which applAI may follow; else null.
 export function applyHref(root) {
   root ??= document;
-  const APPLY = /\b(postuler|candidater|apply)\b|\binteress/;
+  const APPLY = /\b(postuler|candidater|apply)\b|\binteressee?\b|^i (m|am) interested$/;
   const fold = (text) => (text ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z]+/g, " ").trim();
   const link = [...root.querySelectorAll("a[href]")].find((a) => !a.closest("form") && /^https?:/.test(a.href) &&
     [a.textContent, a.getAttribute("aria-label")].some((label) => APPLY.test(fold(label))));
