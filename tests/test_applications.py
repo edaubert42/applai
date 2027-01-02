@@ -470,8 +470,10 @@ def test_an_old_workflow_offer_sent_in_notion_is_sent_and_a_to_do_one_is_not_lis
 def test_an_old_workflow_row_is_dated_and_sorted_by_the_day_notion_says_it_was_sent(
     engine: Engine, client: TestClient
 ):
-    refused_on = datetime(2026, 11, 30, 9, 30)  # the sync that read its refusal
-    _old_workflow_offer(engine, "agent-de-transit", "Refus", refused_on, date(2026, 11, 7))
+    synced_on = datetime(2026, 11, 30, 9, 30)  # the sync that changed it last
+    _old_workflow_offer(
+        engine, "agent-de-transit", "Candidature envoyée", synced_on, date(2026, 11, 7)
+    )
     _old_workflow_offer(engine, "chef-de-quai", "Candidature envoyée", datetime(2026, 11, 9, 8))
 
     rows = _board(client)["sent"]

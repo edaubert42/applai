@@ -3,8 +3,6 @@ model, on a real database and the real HTTP app, on a machine in Paris."""
 
 import sqlite3
 import threading
-import time
-from collections.abc import Iterator
 from contextlib import closing
 from datetime import date
 from pathlib import Path
@@ -34,6 +32,8 @@ from applai.app import create_app
 from applai.models import InterviewRound
 from applai.rounds import Written
 
+pytestmark = pytest.mark.usefixtures("machine_in_paris")
+
 YEAR = NOW.year + 1
 LINK, OTHER_LINK = "https://meet.example.org/brindille-1", "https://meet.example.org/pivoine-2"
 TEXT = f"Brindille vous invite à un entretien : {LINK}. Autre lien : <{OTHER_LINK}>"
@@ -44,15 +44,6 @@ LAST, LAST_UTC = f"{YEAR}-01-20T10:00", f"{YEAR}-01-20T09:00:00Z"
 # What the agent says of a meeting.
 AT_START, AT_LATER, AT_LAST = {"starts": START}, {"starts": LATER}, {"starts": LAST}
 ON_DAY, BY_LINK, BY_OTHER_LINK = {"starts": DAY}, {"link": LINK}, {"link": OTHER_LINK}
-
-
-@pytest.fixture(autouse=True)
-def machine_in_paris() -> Iterator[None]:
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setenv("TZ", "Europe/Paris")
-        time.tzset()
-        yield
-    time.tzset()
 
 
 class Inbox:

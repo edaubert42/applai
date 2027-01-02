@@ -177,17 +177,27 @@ def _matches(
     return list(by_title.get(key, ())) if key is not None else []
 
 
-def applied_statuses(data_dir: Path | str) -> tuple[str, ...]:
-    """The Notion statuses that say the candidate applied: sent, refused, interview, exchange and
-    keep statuses.
+def status_groups(data_dir: Path | str) -> dict[str, str]:
+    """The group of the Applications board (applai.applications.Board) of each Notion status that
+    says the candidate applied. A keep status is in sent: what it means is not known, unless it is
+    one of the others too.
 
-    Without a readable notion.yaml, the default sent_status: the sync reports the file's error
-    where the candidate sees it, and the list that asks must still show."""
+    Without a readable notion.yaml, the default sent and refused statuses: the sync reports the
+    file's error where the candidate sees it, and the list that asks must still show."""
     try:
         cfg = load_config(data_dir)
     except NotionError:
-        return (SENT_STATUS, REFUSED_STATUS)
-    return (cfg.sent_status, cfg.refused_status, *cfg.fact_statuses, *cfg.keep_statuses)
+        return {SENT_STATUS: "sent", REFUSED_STATUS: "refused"}
+    groups = dict.fromkeys((cfg.sent_status, *cfg.keep_statuses), "sent")
+    known = {cfg.exchange_status: "exchanges", cfg.interview_status: "interviews"}
+    groups |= {status: group for status, group in known.items() if status}
+    return groups | {cfg.refused_status: "refused"}
+
+
+def applied_statuses(data_dir: Path | str) -> tuple[str, ...]:
+    """The Notion statuses that say the candidate applied: sent, refused, interview, exchange and
+    keep statuses (status_groups)."""
+    return tuple(status_groups(data_dir))
 
 
 def _missing_token() -> str:

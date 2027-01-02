@@ -245,6 +245,7 @@ function Board({
                     <LineRow
                       key={row.offer_id}
                       row={row}
+                      group={group}
                       onView={view}
                       onDebrief={openDebrief}
                       selected={row.id !== null && row.id === viewing?.row.id}
