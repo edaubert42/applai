@@ -11,8 +11,8 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy.orm import Session
 
 from applai.models import Application
-from applai.refusal import Refusal
 from applai.texts.draft.answer import AnswerStatus
+from applai.texts.draft.refusal import Refusal
 
 
 class AnswerDecision(StrEnum):

@@ -9,7 +9,7 @@ from collections.abc import Callable
 from contextlib import closing
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from answer_rewriting import redrafted
@@ -19,7 +19,15 @@ from pivoine_filling import ANSWER, IDENTITY, QUESTION, answered_application, fo
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
-from applai.agents import AgentError, AgentResult, AgentSpec, FailureKind, FakeBackend, Usage
+from applai.agents import (
+    AgentError,
+    AgentResult,
+    AgentRunner,
+    AgentSpec,
+    FailureKind,
+    FakeBackend,
+    Usage,
+)
 from applai.apply.code_refill import PageRefill
 from applai.models import Application, DraftAnswer, Label, WritingRule
 from applai.orchestrator import Actor, ApplicationState, move
@@ -39,7 +47,9 @@ ROUTES: dict[str, Any] = {  # what the panel posts, and its body
 
 
 def _no_fact(field: int) -> AgentResult:
-    return AgentResult(output={"answers": {str(field): {"missing": "No fact says it."}}}, usage=OPUS)
+    return AgentResult(
+        output={"answers": {str(field): {"missing": "No fact says it."}}}, usage=OPUS
+    )
 
 
 def _varied() -> AgentResult:
@@ -116,7 +126,7 @@ def test_a_click_while_drafting_runs_is_refused_with_its_code(
     before = _dump(data_dir)
 
     with client_with(data_dir, FakeBackend([])) as client:
-        runner = client.app.state.watch.runner  # type: ignore[attr-defined]
+        runner = cast(AgentRunner, cast(Any, client.app).state.watch.runner)
         with runner.lock(DRAFTING, application_id=aid):
             answers = [_post(client, aid, path) for _ in range(2)]
 
@@ -313,9 +323,16 @@ def test_a_rewrite_of_two_texts_says_a_reason_only_when_both_have_it(
         first = session.scalars(select(DraftAnswer)).one()
         session.add(
             DraftAnswer(
-                user_id=1, application_id=aid, agent_run_id=first.agent_run_id, kind="question",
-                field_index=7, label=OTHER["label"], sentences=[], text=AGAIN, status="accepted",
-            )  # fmt: skip
+                user_id=1,
+                application_id=aid,
+                agent_run_id=first.agent_run_id,
+                kind="question",
+                field_index=7,
+                label=OTHER["label"],
+                sentences=[],
+                text=AGAIN,
+                status="accepted",
+            )
         )
 
     with client_with(data_dir, FakeBackend([_no_fact(6), second])) as client:

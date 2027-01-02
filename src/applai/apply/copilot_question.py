@@ -32,13 +32,13 @@ from applai.form.fill_queue import page_keys
 from applai.models import LOCAL_USER_ID, Application, DraftAnswer, Offer
 from applai.orchestrator import ApplicationState
 from applai.profile import Profile
-from applai.refusal import Refusal
 from applai.texts import drafting
 from applai.texts.adjust import kept_error
 from applai.texts.draft.agent import AGENT as DRAFTING
 from applai.texts.draft.agent import prompt_edits, prompt_writing_rules
 from applai.texts.draft.checks import DraftingError
 from applai.texts.draft.judge import judge_answers
+from applai.texts.draft.refusal import Refusal
 from applai.texts.gate.decision import NotFound
 
 
@@ -104,7 +104,9 @@ def _box(application: Application, n: int) -> int:
         why = f"Application {aid}'s form was not read by code on copilot: write it there."
         raise Refused(why, "refused_unread_box")
     if not drafting.drafts_open(application, copilot=True):
-        raise Refused(f"Application {aid} is {state}: its texts are closed.", "refused_texts_closed")
+        raise Refused(
+            f"Application {aid} is {state}: its texts are closed.", "refused_texts_closed"
+        )
     planning = application.fill_plan is None and application.fill_error is None
     if state == ApplicationState.ANSWERS_CHECKED and planning:
         raise Refused(f"Application {aid}'s fill is being planned: ask after.", "refused_planning")

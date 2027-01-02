@@ -184,8 +184,11 @@ def rewrite(
             message = "; ".join(map(str, errors))
             _set_draft_error(database, application_id, message, key, done, rules_saved)
             codes = {e.code if isinstance(e, DraftingError) else None for e in errors}
-            # One reason for all of them, else none to say.
-            raise DraftingError(message, codes.pop() if len(codes) == 1 else None)
+            code = codes.pop() if len(codes) == 1 else None  # one reason for all, else none
+            with Session(database) as session:  # closed meanwhile: that is the reason
+                if not drafts_open(session.get_one(Application, application_id), copilot=True):
+                    code = "refused_texts_closed"
+            raise DraftingError(message, code)
         with Session(database) as session, session.begin():
             application = session.get_one(Application, application_id)
             if drafts_open(application, copilot=True):

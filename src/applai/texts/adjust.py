@@ -164,8 +164,9 @@ def redraft_passage(
     # each passage's start, text, new sentences and new words
     run_id, replaced = 0, list[tuple[int, str, list[dict[str, Any]], str]]()
     if any(r["passage"] not in shown for r in asked.remarks):  # edited since the remarks
-        why = f"Answer {aid} was changed while it was drafted again."
-        raise DraftingError(why, "refused_changed")
+        raise DraftingError(
+            f"Answer {aid} was changed while it was drafted again.", "refused_changed"
+        )
     for n, remark in enumerate(asked.remarks, 1):
         passage = remark["passage"]
         rejected = {"field": index, "text": shown, "remarks": [remark], "passage": passage}
@@ -184,8 +185,9 @@ def redraft_passage(
         run_id = _run_id(result.run_id)
         new, missing = d._sentences_or_missing(result.output["answers"][str(index)])
         if missing is not None:
-            why = f"Drafting found no fact to write answer {aid}'s passage {n}."
-            raise DraftingError(why, "refused_no_fact")
+            raise DraftingError(
+                f"Drafting found no fact to write answer {aid}'s passage {n}.", "refused_no_fact"
+            )
         _check_citations(database, run_id, [(kind, new)], profile)
         lead, tail = (
             passage[: len(passage) - len(passage.lstrip())],
@@ -204,8 +206,9 @@ def redraft_passage(
         application = session.get_one(Application, answer.application_id)
         now = answer.text, answer.edited_text, answer.status
         if now != before or not d.drafts_open(application, copilot=True):
-            why = f"Answer {aid} was changed while it was drafted again."
-            raise DraftingError(why, d.changed_code(application, copilot=True))
+            raise DraftingError(
+                f"Answer {aid} was changed while it was drafted again.", "refused_changed"
+            )
         answer.agent_run_id, answer.sentences, answer.text = run_id, sentences, text
         answer.status, answer.edited_text, answer.base_answer = AnswerStatus.PENDING, None, None
         answer.judge_issues = judged.judge_issues

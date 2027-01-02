@@ -32,7 +32,7 @@ MODULES = [
         "apply/by_hand",
         "apply/copilot_send",
         "api/apply",
-        "api/panel_route",
+        "api/deps",
         "api/texts",
         "api/form",
         "apply/code_refill",

@@ -29,6 +29,7 @@ from applai.api import (
     apply,
     browser,
     control,
+    deps,
     form,
     notifications,
     offers,
@@ -239,6 +240,7 @@ def create_app(
     app.include_router(training.router)
     app.include_router(texts.router)
     app.include_router(form.router)
+    app.include_router(deps.panel)  # texts' and form's routes the side panel words
     app.include_router(apply.router)
     app.include_router(browser.router)
     app.include_router(notifications.router)

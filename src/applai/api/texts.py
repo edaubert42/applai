@@ -10,8 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy.orm import Session
 
 from applai.agents import AgentError, AlreadyRunning, locked_subject
-from applai.api.deps import _for_agents, _Profile, _Session, _watch
-from applai.api.panel_route import PanelRoute
+from applai.api.deps import _for_agents, _Profile, _Session, _watch, panel
 from applai.apply import copilot
 from applai.apply.code_refill import PageRefill
 from applai.database import hold_write_lock
@@ -38,7 +37,6 @@ from applai.texts.pdf.cv_source import CvError
 from applai.watch.scan import Watch
 
 router = APIRouter(prefix="/api")
-panel = APIRouter(route_class=PanelRoute)  # the side panel words their refusals
 
 
 class FormUrl(BaseModel):
@@ -499,6 +497,3 @@ def remove_writing_rule(rule_id: int, session: _Session) -> None:
             rules.delete_writing_rule(session, LOCAL_USER_ID, rule_id)
     except NotFound:
         raise HTTPException(404, "no such writing rule") from None
-
-
-router.include_router(panel)

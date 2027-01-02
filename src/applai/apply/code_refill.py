@@ -104,7 +104,9 @@ def refill(
     if at is None or not text or not (typed or attached):
         # No text: no fact answered it. No place: applAI did not read its box in the page.
         code = "refused_no_fact" if not text else "refused_unread_box" if at is None else None
-        raise DraftingError(f"Answer {answer.id} has no text a field takes: it keeps its text.", code)
+        raise DraftingError(
+            f"Answer {answer.id} has no text a field takes: it keeps its text.", code
+        )
     if attached and letter is not None:
         _replace(session, *letter)
     answer.status = AnswerStatus.ACCEPTED

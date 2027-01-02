@@ -760,7 +760,7 @@ def test_failed_rewrite_keeps_previous_text_shows_error_and_retry_drafts_it_once
         second_after_fail = _answer(engine, second).text
         retried = client.post(f"/api/applications/{app_id}/rewrite", json=payload)
 
-    assert failed.status_code == 502 and "F99" in failed.json()["detail"]
+    assert (failed.status_code, failed.json()["detail"]) == (502, "refused_retry")
     assert draft_fail["draft_error"] and "F99" in draft_fail["draft_error"]
     assert (board_fail["draft_error"], second_after_fail) == (draft_fail["draft_error"], SIX_YEARS)
     assert retried.status_code == 200 and retried.json()["draft_error"] is None

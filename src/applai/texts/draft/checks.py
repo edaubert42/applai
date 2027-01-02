@@ -15,7 +15,6 @@ from sqlalchemy.orm import Session
 
 from applai.models import AgentRun
 from applai.profile import Diffusion, FactStatus, Profile
-from applai.refusal import Refusal
 from applai.texts.draft.answer import (
     COVER_LETTER,
     LETTER_WORDS,
@@ -25,6 +24,7 @@ from applai.texts.draft.answer import (
     letter_problem,
 )
 from applai.texts.draft.company import company_facts
+from applai.texts.draft.refusal import Refusal
 
 INVALID_CITATION = "invalid_citation"  # the outcome of a run whose citations code refused
 # The outcome of a run whose letter code refused for its structure; past runs have
