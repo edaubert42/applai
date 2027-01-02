@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { api, type Row } from "../api";
+import { api, type Group, type Row } from "../api";
 import ArchiveButton from "./ArchiveButton";
 import ArchivePanel from "./ArchivePanel";
 import ConfirmPanel from "./ConfirmPanel";
@@ -17,10 +17,18 @@ import { currentRound, useRoundTime } from "../shared/lib/rounds";
 import { useSettings } from "../shared/lib/settings";
 import { button } from "../shared/lib/styles";
 
+/** The mark of an old workflow row, whose state is its Notion status as written: its group's. */
+const OLD_MARKS: Partial<Record<Group, "interview" | "exchange" | "refusal">> = {
+  interviews: "interview",
+  exchanges: "exchange",
+  refused: "refusal",
+};
+
 /** A sent or ended application on one line, its actions behind « ⋯ ». What asks for an answer, or says a
  * failure, shows under it. */
 export default function LineRow({
   row,
+  group,
   selected,
   onView,
   onDebrief,
@@ -31,6 +39,8 @@ export default function LineRow({
   onArchiveEnd,
 }: {
   row: Row;
+  /** The group of the board it is in. */
+  group: Group;
   selected: boolean;
   onView: (row: Row, from: HTMLElement) => void;
   /** Opens the panel on the debrief of a round, by its id; from: the button to give the focus back to. */
@@ -50,7 +60,7 @@ export default function LineRow({
   // The furthest a sent application went: an interview, else an exchange.
   const fact = !going ? null : row.interview_at ? "interview" : row.exchange_at ? "exchange" : null;
   // Where a company's reply ended: a refusal, or in process with no round to say where it stands.
-  const mark = row.state === "refused" ? "refusal" : row.round_position === null ? fact : null;
+  const mark = id === null ? OLD_MARKS[group] : row.state === "refused" ? "refusal" : row.round_position === null ? fact : null;
   const round = currentRound(row);
   const toRecord = row.process === "to_record" ? round : undefined;
   const titleButton = useRef<HTMLButtonElement>(null);

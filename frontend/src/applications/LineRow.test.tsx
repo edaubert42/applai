@@ -30,6 +30,8 @@ async function open(toggle: "sent" | "in_process" | "ended", groups: Partial<App
   await screen.findAllByRole("region");
   return calls;
 }
+/** An offer of the old workflow: no application, its Notion status as written. */
+const old = (state: string) => app({ id: null, origin: "old_workflow", state, changed_at: "2026-11-07T12:00:00Z", sent_on: "2026-11-07" });
 const li = (title = TITLE) => screen.getByRole("heading", { level: 3, name: title }).closest("li") as HTMLElement;
 const menu = (title = TITLE) => within(li(title)).getByLabelText(fr["applications.more"]).closest("details") as HTMLElement;
 const actions = (title = TITLE) => [...menu(title).querySelectorAll("a, button")].map((item) => item.textContent);
@@ -62,6 +64,18 @@ describe("a line of Sent, In process or Ended", () => {
     expect(line()).toBe(`Brindille Logistique${TITLE}${shown}`);
   });
 
+  it.each([
+    ["ended", { refused: [old("Non retenue")] }],
+    ["in_process", { interviews: [old("Entretien")] }],
+    ["in_process", { exchanges: [old("Échange")] }],
+  ] as const)("offers only the offer's page on an old workflow row in %s: it has no application", async (toggle, groups) => {
+    await open(toggle, groups as unknown as Partial<Applications>);
+
+    expect(actions()).toEqual([fr["applications.offer"]]);
+    expect(within(li()).queryByRole("button", { name: TITLE })).toBeNull();
+    expect(line()).toContain("7 nov.");
+  });
+
   it("opens the panel from its title, which takes the focus back; a row with no panel has a plain title", async () => {
     await open("sent", { sent: [app(), app({ id: null, offer_id: 9, title: "Cariste", state: "Candidature envoyée" })] });
     const title = within(li()).getByRole("button", { name: TITLE });
@@ -83,6 +97,10 @@ describe("a line of Sent, In process or Ended", () => {
     ["one with a round", "in_process", { interviews: [app({ interview_at: AT, rounds: [aRound({})], round_position: 1, round_count: 1 })] }, null],
     ["a dropped one", "ended", { dropped: [app({ state: "dropped", exchange_at: AT })] }, null],
     ["an archived one", "ended", { archived: [app({ id: null, state: null })] }, null],
+    ["an old workflow row refused in Notion", "ended", { refused: [old("Non retenue")] }, "applications.refuse"],
+    ["one in an interview there", "in_process", { interviews: [old("Entretien")] }, "applications.interview"],
+    ["one in touch with the company there", "in_process", { exchanges: [old("Échange")] }, "applications.exchange"],
+    ["one sent there", "sent", { sent: [old("Candidature envoyée")] }, null],
   ] as const)("has the kind's mark on %s only where a reply ended there", async (_, toggle, groups, key) => {
     await open(toggle, groups as unknown as Partial<Applications>);
 

@@ -6,8 +6,8 @@ sent application with an interview recorded is in interviews instead of sent, an
 with an exchange with the company and no interview is in exchanges; one the candidate
 archived is in archived instead of all three. An
 offer the old workflow handles has no application: the Notion sync only reads it (ADR 0006).
-It is a row of its own, in progress, with its Notion status as written; no status is guessed
-to mean sent or dropped.
+It is a row of its own, with its Notion status as written, in the group that status says; none
+when an application of applAI stands for it (applai.offers.old_workflow).
 """
 
 from collections.abc import Mapping, Sequence
@@ -15,7 +15,7 @@ from datetime import UTC, date, datetime
 from typing import Any, Literal
 
 from pydantic import BaseModel, field_serializer
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, defer
 
 from applai.apply.by_hand import defaults
@@ -33,8 +33,9 @@ from applai.models import (
     OfferOrigin,
     StateChange,
 )
+from applai.offers import old_workflow
 from applai.offers.quota import became_sent
-from applai.orchestrator import ENDED_STATES, ApplicationState
+from applai.orchestrator import ENDED_STATES, SENT_STATES, ApplicationState
 from applai.rounds import Listed, Process
 from applai.texts.capture import WAITING
 from applai.texts.cv import Lang
@@ -315,7 +316,7 @@ def board(
     running: Mapping[int, str] | None = None,
     blocked: Mapping[int, Blocked] | None = None,
     waiting_on: Mapping[int, FillWait] | None = None,
-    sent_statuses: Sequence[str] = (),
+    notion_groups: Mapping[str, str] | None = None,
 ) -> Board:
     """The candidate's applications in eight groups, the latest change first in each.
 
@@ -323,9 +324,8 @@ def board(
     running: the agent running now on each application, by id (AgentRunner.running).
     blocked: the applications marked blocked, by id (applai.control.supervisor.blocked).
     waiting_on: the cap each waiting fill stands behind, by id (applai.form.fill_queue.waits).
-    sent_statuses: the Notion statuses that put an old workflow offer in sent
-      (notion.applied_statuses); one without a status is archived, one with any other is a to-do,
-      not listed.
+    notion_groups: the group of an old workflow offer by its Notion status (notion.status_groups,
+      offers.old_workflow.listed).
     """
     last_change = (
         select(StateChange.application_id, func.max(StateChange.changed_at).label("at"))
@@ -442,20 +442,14 @@ def board(
         )
         for application, offer, changed_at, sent_at in applications
     ]
-    old_workflow = session.scalars(
-        select(Offer)
-        .options(defer(Offer.description))
-        .where(
-            Offer.user_id == user_id,
-            Offer.origin == OfferOrigin.OLD_WORKFLOW,
-            # a to-do status is read and triaged: it shows on review (watch.details.to_read)
-            or_(Offer.notion_status.is_(None), Offer.notion_status.in_(sent_statuses)),
-            Offer.id.not_in(select(Application.offer_id)),
-        )
-    )
+    sends = [
+        (application, offer, sent_at)
+        for application, offer, _, sent_at in applications
+        if sent_at is not None and application.state in SENT_STATES
+    ]
     rows += [
         (
-            _S.SENT if offer.notion_status in sent_statuses else "archived",
+            group,
             Row(
                 id=None,
                 offer_id=offer.id,
@@ -470,7 +464,7 @@ def board(
                 logo=offer.logo,
             ),
         )
-        for offer in old_workflow
+        for group, offer in old_workflow.listed(session, user_id, notion_groups or {}, sends)
     ]
 
     def group(*states: str) -> list[Row]:

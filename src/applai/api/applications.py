@@ -43,9 +43,9 @@ def applications(session: _Session, request: Request) -> Board:
     preparing = _preparing(request)
     blocked = supervisor.blocked(session, LOCAL_USER_ID)
     waits = fill_queue.waits(session, request.app.state.data_dir, running)
-    statuses = notion.applied_statuses(request.app.state.data_dir)
+    groups = notion.status_groups(request.app.state.data_dir)
     tabs = open_tabs(request)
-    found = board(session, LOCAL_USER_ID, tabs, running, blocked, waits, statuses)
+    found = board(session, LOCAL_USER_ID, tabs, running, blocked, waits, groups)
     rows = [*found.in_progress, *found.waiting, *found.sent, *found.refused, *found.dropped]
     rows += [*found.interviews, *found.exchanges, *found.archived]
     rated = glassdoor.ratings(session, LOCAL_USER_ID, [row.company for row in rows])
