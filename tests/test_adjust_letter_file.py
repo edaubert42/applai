@@ -341,7 +341,7 @@ def test_a_letter_over_one_page_or_not_rendered_keeps_text_and_pdf_and_its_retry
         served, attached = _served(client, aid), _attached(client, aid)
 
     assert failed.status_code == 502
-    assert why in failed.json()["detail"] and error == failed.json()["detail"]
+    assert failed.json()["detail"] == "refused_retry" and why in error
     assert kept == (text, pdf)
     assert (nothing.json(), labels) == (NOTHING, [])
     assert retried.status_code == 200, retried.text
@@ -352,7 +352,10 @@ def test_a_letter_over_one_page_or_not_rendered_keeps_text_and_pdf_and_its_retry
 
 
 def test_a_pick_whose_render_fails_keeps_all_says_why_and_the_same_pick_again_succeeds(
-    tmp_path: Path, engine: Engine, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
+    engine: Engine,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
 ):
     backend = Chrome(*lettered(), LookupError("review"), *_drafted("variants", NEW, LONG, NEW))
 
@@ -370,8 +373,8 @@ def test_a_pick_whose_render_fails_keeps_all_says_why_and_the_same_pick_again_su
         attached = _attached(client, aid)
 
     assert (long.status_code, crashed.status_code) == (502, 502)
-    assert "pages" in long.json()["detail"]
-    assert error and error == crashed.json()["detail"] and "RuntimeError" in error
+    assert (long.json()["detail"], crashed.json()["detail"]) == ("refused_retry",) * 2
+    assert "pages" in caplog.text and "RuntimeError" in (error or "")
     assert kept == (text, pdf)
     assert (nothing.json(), labels) == (NOTHING, [])
     assert picked.status_code == 200, picked.text
@@ -431,8 +434,8 @@ def test_sent_dropped_or_planned_while_the_letter_is_drafted_again_it_is_refused
         refused = _rewrite(client, aid)
 
     assert refused.status_code == 502
-    said = {"planning": "being planned", "turned": "no text a field takes"}
-    assert said.get(meanwhile, "was changed while it was drafted again") in refused.json()["detail"]
+    said = {"planning": "refused_planning", "turned": "refused_retry"}
+    assert refused.json()["detail"] == said.get(meanwhile, "refused_texts_closed")
     assert stored_answer(engine, aid, 7).text == text
     assert _path(tmp_path, aid).read_bytes() == pdf
     assert answer_labels(engine, aid) == []

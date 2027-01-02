@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy.orm import Session
 
 from applai.agents import AgentError, AlreadyRunning, locked_subject
-from applai.api.deps import _for_agents, _Profile, _Session, _watch
+from applai.api.deps import _for_agents, _Profile, _Session, _watch, panel
 from applai.apply import copilot
 from applai.apply.code_refill import PageRefill
 from applai.database import hold_write_lock
@@ -298,7 +298,7 @@ def set_letter_formal(
         raise HTTPException(409, str(error)) from None
 
 
-@router.post("/applications/{application_id}/rewrite")
+@panel.post("/applications/{application_id}/rewrite")
 def rewrite_answers(
     application_id: int,
     body: gate_rewrite.RewriteRequest,
@@ -316,14 +316,14 @@ def rewrite_answers(
     except NotFound:
         raise HTTPException(404, "no such application or answer") from None
     except (GateRefused, AlreadyRunning) as error:
-        raise HTTPException(409, str(error)) from None
+        raise HTTPException(409, str(error)) from error
     except gate_rewrite.InvalidPassage as error:
-        raise HTTPException(422, str(error)) from None
+        raise HTTPException(422, str(error)) from error
     except (AgentError, DraftingError) as error:  # these messages hold no candidate data
-        raise HTTPException(502, str(error)) from None
+        raise HTTPException(502, str(error)) from error
 
 
-@router.post("/applications/{application_id}/answers/{answer_id}/variants")
+@panel.post("/applications/{application_id}/answers/{answer_id}/variants")
 def ask_variants(
     application_id: int,
     answer_id: int,
@@ -339,12 +339,12 @@ def ask_variants(
     except NotFound:
         raise HTTPException(404, "no such application or answer") from None
     except (GateRefused, AlreadyRunning) as error:
-        raise HTTPException(409, str(error)) from None
+        raise HTTPException(409, str(error)) from error
     except (AgentError, DraftingError) as error:  # these messages hold no candidate data
-        raise HTTPException(502, str(error)) from None
+        raise HTTPException(502, str(error)) from error
 
 
-@router.post("/applications/{application_id}/answers/{answer_id}/variants/{n}")
+@panel.post("/applications/{application_id}/answers/{answer_id}/variants/{n}")
 def pick_variant(
     application_id: int,
     answer_id: int,
@@ -361,7 +361,7 @@ def pick_variant(
     except NotFound:
         raise HTTPException(404, "no such application or answer") from None
     except (GateRefused, AlreadyRunning, DraftingError) as error:
-        raise HTTPException(502 if isinstance(error, FileNotReady) else 409, str(error)) from None
+        raise HTTPException(502 if isinstance(error, FileNotReady) else 409, str(error)) from error
     with session.begin():
         return correct.draft(session, LOCAL_USER_ID, application_id, profile)
 

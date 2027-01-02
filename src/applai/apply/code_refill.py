@@ -90,17 +90,23 @@ def refill(
     hold_write_lock(session)
     session.refresh(app)
     if app.state in ENDED_STATES:  # sent or dropped while it was drafted again
-        raise DraftingError(f"Application {app.id} is {app.state}: its texts are closed.")
+        why = f"Application {app.id} is {app.state}: its texts are closed."
+        raise DraftingError(why, "refused_texts_closed")
     text, fields = answer.edited_text or answer.text, app.fields_to_fill
     at = {read: index for index, read in app.read_at.items()}.get(answer.field_index)
     if app.fill_plan is None and app.fill_error is None and app.copilot_taken_over_at is None:
-        raise DraftingError(f"Application {app.id}'s fill is being planned: adjust it after.")
+        why = f"Application {app.id}'s fill is being planned: adjust it after."
+        raise DraftingError(why, "refused_planning")
     keys = page_keys(fields)  # a file of a turned page is never attached again
     there = at in keys or not app.code_read  # the candidate may go back to a turned page
     attached = at is not None and there and letter is not None and _takes_file(answer, fields[at])
     typed = at is not None and fields[at]["type"] in ("text", "number", "textarea")
     if at is None or not text or not (typed or attached):
-        raise DraftingError(f"Answer {answer.id} has no text a field takes: it keeps its text.")
+        # No text: no fact answered it. No place: applAI did not read its box in the page.
+        code = "refused_no_fact" if not text else "refused_unread_box" if at is None else None
+        raise DraftingError(
+            f"Answer {answer.id} has no text a field takes: it keeps its text.", code
+        )
     if attached and letter is not None:
         _replace(session, *letter)
     answer.status = AnswerStatus.ACCEPTED

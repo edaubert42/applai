@@ -413,7 +413,9 @@ def redraft_answer(
             else (answer.text, answer.edited_text, answer.status) != before
         )
         if changed or answer.formal != formal or not drafts_open(application, not require_rejected):
-            raise DraftingError(f"Answer {answer_id} was changed while it was drafted again.")
+            raise DraftingError(
+                f"Answer {answer_id} was changed while it was drafted again.", "refused_changed"
+            )
         answer.agent_run_id, answer.sentences, answer.missing = run_id, sentences, None
         answer.text, answer.status, answer.edited_text = text, AnswerStatus.PENDING, None
         answer.base_answer = None  # the agent's now, were it copied from a base answer

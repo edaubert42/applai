@@ -99,7 +99,8 @@ def _open_answer(session: Session, on: On) -> tuple[Application, DraftAnswer]:
     if answer is None or answer.application_id != application.id:
         raise NotFound(on.answer_id)
     if not d.drafts_open(application, copilot=True):
-        raise GateRefused(f"Application {application.id} is {application.state}: texts closed.")
+        why = f"Application {application.id} is {application.state}: texts closed."
+        raise GateRefused(why, "refused_texts_closed")
     c.refuse_earlier(session, application, answer)
     return application, answer
 
@@ -130,7 +131,8 @@ def ask(
             with Session(database) as session, session.begin():
                 application = session.get_one(Application, on.application_id)
                 if not d.drafts_open(application, copilot=True):
-                    raise DraftingError(f"Application {on.application_id} was closed meanwhile.")
+                    why = f"Application {on.application_id} was closed meanwhile."
+                    raise DraftingError(why, "refused_texts_closed")
                 variants = application.answer_variants or {}
                 application.answer_variants = variants | {str(on.answer_id): stored}
                 application.draft_error = kept_error(application)
@@ -220,7 +222,8 @@ def _picked(
     application, answer = _open_answer(session, on)
     stored = (application.answer_variants or {}).get(str(on.answer_id))
     if stored is None or not 0 <= n < len(stored["versions"]):
-        raise GateRefused(f"Answer {on.answer_id} has no variant {n}: ask for them again.")
+        why = f"Answer {on.answer_id} has no variant {n}: ask for them again."
+        raise GateRefused(why, "refused_no_variant")
     offer = session.get_one(Offer, application.offer_id)
     sent = {"title": offer.title, "company": offer.company, "description": offer.description}
     text = answer_text(
@@ -261,7 +264,8 @@ def _store_picked(
         application, answer, stored, text = _picked(session, on, profile)  # before the first write
         version, before = stored["versions"][on.variant], answer.edited_text or answer.text
         if (answer.text, answer.edited_text, answer.status) != seen:
-            raise DraftingError(f"Answer {on.answer_id} was changed while its variant was picked.")
+            why = f"Answer {on.answer_id} was changed while its variant was picked."
+            raise DraftingError(why, "refused_changed")
         answer.agent_run_id, answer.sentences = stored["run_id"], version["sentences"]
         answer.text = text
         answer.judge_issues = version["judge_issues"]

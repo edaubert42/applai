@@ -24,6 +24,7 @@ from applai.texts.draft.answer import (
     letter_problem,
 )
 from applai.texts.draft.company import company_facts
+from applai.texts.draft.refusal import Refusal
 
 INVALID_CITATION = "invalid_citation"  # the outcome of a run whose citations code refused
 # The outcome of a run whose letter code refused for its structure; past runs have
@@ -35,7 +36,7 @@ ANSWER_TOO_LONG = "answer_too_long"  # likewise, an answer over its max_chars or
 type Drafted = tuple[str, dict[str, Any], list[dict[str, Any]], str]
 
 
-class DraftingError(Exception):
+class DraftingError(Refusal):
     """An application not drafted. The message names facts by id, never their text."""
 
 

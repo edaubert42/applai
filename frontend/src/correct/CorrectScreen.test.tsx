@@ -892,7 +892,7 @@ describe("highlight remarks and rewrite", () => {
     const { calls, words } = await openCorrect({
       [REWRITE]: () =>
         ++attempt === 1
-          ? new Promise<Response>((resolve) => (rejectCall = () => resolve(new Response("bad gateway", { status: 502 }))))
+          ? new Promise<Response>((resolve) => (rejectCall = () => resolve(Response.json({ detail: "refused_retry" }, { status: 502 }))))
           : rewritten,
     });
 

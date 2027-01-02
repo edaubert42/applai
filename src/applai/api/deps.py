@@ -3,12 +3,15 @@
 # The helpers the modules share keep their underscore, as in app.py before the split.
 # pyright: reportUnusedFunction=false
 
-from collections.abc import Iterator, Sequence
-from typing import Annotated
+import logging
+from collections.abc import Callable, Coroutine, Iterator, Sequence
+from typing import Annotated, Any
 
-from fastapi import Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi.routing import APIRoute
 from sqlalchemy.orm import Session
 
+from applai.agents import AlreadyRunning
 from applai.applications import Row
 from applai.apply import by_hand, copilot
 from applai.models import LOCAL_USER_ID, Application
@@ -17,6 +20,7 @@ from applai.pipeline.scanner import Scanner
 from applai.profile import Profile, ProfileError, load_profile
 from applai.settings import SettingsError, review_min_score
 from applai.text import slugify
+from applai.texts.draft.refusal import Refusal
 from applai.watch.kept_replies import Kept
 from applai.watch.page.logos import LOGOS_DIR, kept_logos
 from applai.watch.scan import Watch
@@ -85,3 +89,37 @@ def _scanner(request: Request) -> Scanner:
 
 
 _Scanner = Annotated[Scanner, Depends(_scanner)]
+
+
+class PanelRoute(APIRoute):
+    """Every refusal's detail is a code: that of the error it was raised from (`from error`), else
+    « refused_retry », its technical sentence logged. Status and conditions are the route's."""
+
+    def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
+        handle = super().get_route_handler()
+
+        async def coded(request: Request) -> Response:
+            try:
+                return await handle(request)
+            except HTTPException as refused:
+                code = _code(refused, request.url.path)
+                raise HTTPException(refused.status_code, code) from None
+
+        return coded
+
+
+def _code(refused: HTTPException, path: str) -> str:
+    cause = refused.__cause__
+    if isinstance(cause, Refusal) and cause.code:
+        return cause.code
+    if isinstance(cause, AlreadyRunning):
+        return "refused_drafting"
+    if refused.status_code == 503:  # these routes' only 503
+        return "refused_watch_off"
+    log = logging.getLogger(__name__)
+    log.warning("%s refused (%s): %s", path, refused.status_code, refused.detail)
+    return "refused_retry"
+
+
+# The side panel's changes of a text, which it words (message.<code>).
+panel = APIRouter(prefix="/api", route_class=PanelRoute)

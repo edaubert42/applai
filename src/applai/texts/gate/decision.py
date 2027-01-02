@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from applai.models import Application
 from applai.texts.draft.answer import AnswerStatus
+from applai.texts.draft.refusal import Refusal
 
 
 class AnswerDecision(StrEnum):
@@ -58,7 +59,7 @@ class NotFound(Exception):
     """No such application of the candidate, or no such answer of the application."""
 
 
-class GateRefused(Exception):
+class GateRefused(Refusal):
     """The application is not drafted, or an answer is not accepted nor edited yet."""
 
 
