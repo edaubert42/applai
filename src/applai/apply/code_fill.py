@@ -118,7 +118,7 @@ class PageRead(BaseModel):
     fields: list[FormField] = Field(max_length=MAX_FIELDS)
     send: bool  # the page shows a send control
     google_sign_in: bool  # it offers « Sign in with Google »
-    # Its first link outside any form labelled « Postuler » or « intéressé(e) », if any.
+    # Its first link outside any form labelled « Postuler », « intéressé(e) » or « I'm interested ».
     apply_href: str | None = Field(None, max_length=2000, pattern=r"^https?://[^/\s]+")
     unnamed: bool = False  # a field has no name yet: its label is only its control's type
     file_beside_sign_in: bool = False  # it asks for a file outside its password field's form
