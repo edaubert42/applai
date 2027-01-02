@@ -1,5 +1,7 @@
 import { useRef, useState } from "react";
 import { api, type Row } from "../api";
+import ArchiveButton from "../shared/ArchiveButton";
+import ArchivePanel from "./ArchivePanel";
 import ConfirmPanel from "./ConfirmPanel";
 import ExchangeButton from "../shared/ExchangeButton";
 import InterviewButton from "../shared/InterviewButton";
@@ -24,6 +26,9 @@ export default function LineRow({
   onDebrief,
   onTrace,
   onStale,
+  archiving,
+  onArchive,
+  onArchiveEnd,
 }: {
   row: Row;
   selected: boolean;
@@ -32,13 +37,18 @@ export default function LineRow({
   onDebrief: (row: Row, round: number, from: HTMLElement | null) => void;
   onTrace: (row: Row) => void;
   onStale: () => void;
+  /** Its archive panel is open, under it. */
+  archiving: boolean;
+  onArchive: () => void;
+  onArchiveEnd: (moved: boolean) => void;
 }) {
   const { t, lookup, formatTime, formatDay, formatDate } = useSettings();
   const time = useRoundTime();
   const id = row.id;
   const sent = row.state === "sent" || row.state === "refused"; // a refusal does not unsend it
+  const going = row.state === "sent" && row.archived_at === null; // neither refused nor archived
   // The furthest a sent application went: an interview, else an exchange.
-  const fact = row.state !== "sent" ? null : row.interview_at ? "interview" : row.exchange_at ? "exchange" : null;
+  const fact = !going ? null : row.interview_at ? "interview" : row.exchange_at ? "exchange" : null;
   // Where a company's reply ended: a refusal, or in process with no round to say where it stands.
   const mark = row.state === "refused" ? "refusal" : row.round_position === null ? fact : null;
   const round = currentRound(row);
@@ -50,7 +60,7 @@ export default function LineRow({
   // A dropped one says why, one in process where it stands: else the contract type.
   const place =
     row.reasons.map((reason) => lookup(`reason.${reason}`) ?? reason).join(", ") ||
-    (row.state === "sent" && row.round_position !== null
+    (going && row.round_position !== null
       ? t("rounds.position", { n: row.round_position, count: row.round_count })
       : fact
         ? t(`applications.${fact}`)
@@ -116,9 +126,10 @@ export default function LineRow({
             )}
             {id !== null && sent && (
               <>
-                {row.state === "sent" && row.rounds.length === 0 && <InterviewButton id={id} recorded={row.interview_at !== null} onDone={onStale} />}
-                {row.state === "sent" && row.interview_at === null && <ExchangeButton id={id} recorded={row.exchange_at !== null} onDone={onStale} />}
+                {going && row.rounds.length === 0 && <InterviewButton id={id} recorded={row.interview_at !== null} onDone={onStale} />}
+                {going && row.interview_at === null && <ExchangeButton id={id} recorded={row.exchange_at !== null} onDone={onStale} />}
                 <RefusalButton id={id} refused={row.state === "refused"} onDone={onStale} />
+                {row.state === "sent" && <ArchiveButton id={id} archived={!going} open={archiving} onOpen={onArchive} onDone={onStale} />}
               </>
             )}
             <hr className="border-border first:hidden" />
@@ -128,6 +139,7 @@ export default function LineRow({
         {row.state === "sent" && <RefusalNote row={row} onDone={onStale} />}
         {row.answer_late && <p className="basis-full text-sm text-muted">{t("rounds.hint.answer_late", { day: formatDate(row.answer_late) })}</p>}
         <DuplicateLine row={row} />
+        {id !== null && going && archiving && <ArchivePanel id={id} inProcess={fact !== null} onEnd={onArchiveEnd} />}
         {canRescue && confirmRescue && (
           <ConfirmPanel kind="rescue" call={() => api.rescueApplication(id)} onDone={onStale} onCancel={() => setConfirmRescue(false)} />
         )}

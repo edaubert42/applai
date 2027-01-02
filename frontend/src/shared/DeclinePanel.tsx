@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
-import type { DropReason, Reason } from "../api";
+import type { ArchiveReason, DropReason, Reason } from "../api";
 import { useSettings } from "./lib/settings";
 
 // A reason that stands alone: choosing it clears the others, choosing another clears it.
@@ -16,22 +16,27 @@ const REASON_LABELS = {
   other: "reason.other",
   already_applied: "reason.already_applied",
   offer_closed: "reason.offer_closed",
+  exchange: "reason.exchange",
+  no_news: "reason.no_news",
 } as const;
 
-// The words of the panel's title, hint and keys line: declining an offer, or dropping an application.
+// The words of the panel's title, hint and keys line: declining an offer, dropping an application, or
+// archiving one, from "In process" or from "Sent".
 const WORDS = {
   decline: { title: "decline.title", hint: "decline.hint", keys: "decline.keys" },
   drop: { title: "drop.title", hint: "drop.hint", keys: "drop.keys" },
+  archive: { title: "archive.title", hint: "archive.hint", keys: "archive.keys" },
+  archive_sent: { title: "archive.title", hint: "archive.hint_sent", keys: "archive.keys" },
 } as const;
 
 const action = "min-h-11 rounded-pill px-5 font-semibold focus-visible:outline-2 focus-visible:outline-link";
 
 /**
- * Why the candidate declines an offer, or drops an application: the reasons as pills (keys 1
- * to the last) and a note. Enter saves, once a reason is chosen; Escape cancels. Keys typed in
- * another input stay there.
+ * Why the candidate declines an offer, drops or archives an application: the reasons as pills (keys 1
+ * to the last) and a note. Enter saves, once a reason is chosen, which archiving does not ask for;
+ * Escape cancels. Keys typed in another input stay there.
  */
-export default function DeclinePanel<R extends Reason | DropReason>({
+export default function DeclinePanel<R extends Reason | DropReason | ArchiveReason>({
   reasons,
   kind = "decline",
   initial = [],
@@ -54,6 +59,8 @@ export default function DeclinePanel<R extends Reason | DropReason>({
   const [note, setNote] = useState("");
   // The reasons stay in the order of the list, whatever the order they were chosen in.
   const ordered = reasons.filter((reason) => chosen.includes(reason));
+  const optional = kind === "archive" || kind === "archive_sent";
+  const missing = !optional && ordered.length === 0;
 
   function toggle(reason: R) {
     setChosen((now) => {
@@ -70,13 +77,17 @@ export default function DeclinePanel<R extends Reason | DropReason>({
       if (target?.tagName === "INPUT") return;
       const typing = target?.tagName === "TEXTAREA";
       const reason = reasons[Number(event.key) - 1];
+      // Archiving asks for no reason, so a key meant for another control must not save it.
+      const elsewhere = optional && target !== null && target !== document.body && !panel.current?.contains(target);
       if (event.key === "Escape") {
         onCancel();
+      } else if (elsewhere) {
+        return;
       } else if (reason && !typing) {
         toggle(reason);
       } else if (event.key === "Enter" && !event.shiftKey && target?.tagName !== "BUTTON") {
         event.preventDefault();
-        if (ordered.length > 0) onSave(ordered, note.trim());
+        if (!missing) onSave(ordered, note.trim());
       }
     }
     document.addEventListener("keydown", onKey);
@@ -119,7 +130,7 @@ export default function DeclinePanel<R extends Reason | DropReason>({
         />
       </div>
       <div className="flex flex-wrap items-center justify-end gap-3">
-        {ordered.length === 0 && (
+        {missing && (
           <p id={hintId} className="text-sm text-muted">
             {t("decline.needReason")}
           </p>
@@ -129,8 +140,8 @@ export default function DeclinePanel<R extends Reason | DropReason>({
         </button>
         <button
           type="button"
-          disabled={ordered.length === 0}
-          aria-describedby={ordered.length === 0 ? hintId : undefined}
+          disabled={missing}
+          aria-describedby={missing ? hintId : undefined}
           onClick={() => onSave(ordered, note.trim())}
           className={`${action} enabled:cursor-pointer disabled:cursor-not-allowed blue-pill enabled:hover:brightness-90 disabled:bg-raised disabled:text-muted`}
         >

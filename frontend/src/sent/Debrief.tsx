@@ -30,6 +30,7 @@ export interface Draft {
 type Problem = Extract<MessageKey, `debrief.problem.${string}`>;
 const CODES: Record<string, Problem> = {
   debrief_changed: "debrief.problem.changed", debrief_pick: "debrief.problem.pick", debrief_refused: "debrief.problem.refused",
+  debrief_archived: "debrief.problem.archived",
 };
 function problemOf(error: unknown): Problem {
   if (!(error instanceof ApiError)) return "debrief.problem.unreachable";
@@ -60,7 +61,8 @@ export default function Debrief({ row, round, typed, setTyped, onClose, onChange
   const { t, formatDate } = useSettings();
   const time = useRoundTime();
   const id = row.id as number;
-  const open = row.state === "sent"; // refused: no next step to note, nor a refusal
+  const open = row.state === "sent" && row.archived_at === null; // else no next step to note, nor a refusal
+  const refused = row.state === "refused";
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<Problem | null>(null);
   const first = useRef<HTMLInputElement>(null);
@@ -262,8 +264,8 @@ export default function Debrief({ row, round, typed, setTyped, onClose, onChange
       )}
       {gone && <p role="alert" className="text-sm text-minus">{t("debrief.problem.gone")}</p>}
       {/* Refused meanwhile, its refusal is no longer to record: what failed no longer holds. */}
-      {!gone && refusalFailed && !open && !other && draft.saved === JSON.stringify(values) && <p role="status" className="text-sm text-muted">{t("debrief.all_saved")}</p>}
-      {!gone && shown && !(refusalFailed && !open) && (
+      {!gone && refusalFailed && refused && !other && draft.saved === JSON.stringify(values) && <p role="status" className="text-sm text-muted">{t("debrief.all_saved")}</p>}
+      {!gone && shown && !(refusalFailed && refused) && (
         <p role="alert" className="text-sm text-minus">
           {t(shown)}
           {!refusalFailed && open && draft.step === "refusal" && ` ${t("debrief.problem.nor_refusal")}`}
