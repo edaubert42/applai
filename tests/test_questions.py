@@ -19,6 +19,8 @@ import yaml
 from questions import (
     ANSWERER_REFUSED,
     ANSWERER_STARTED,
+    CUT_AGAIN,
+    CUT_RESTART,
     NOT_STARTED,
     RETRIED,
     default_answers,
@@ -361,6 +363,7 @@ ERROR_STOP = STOP + (
 NORMAL_STOP = (
     STOP + "Ended: normally.\n\nDenied: none.\n\nLast message:\n~~~\nEnded: on an error.\n~~~"
 )
+CUT_STOP = STOP + "Ended: at the time limit.\n\nNo execution file: nothing to say.\n"
 HOUR_1_01 = timedelta(hours=1, minutes=1)
 MINUTES_59 = timedelta(minutes=59)
 
@@ -418,6 +421,56 @@ def test_a_fourth_restart_the_same_utc_day_is_refused_and_left_to_the_owner(
     tomorrow = FakeGitHub({40: stops})
     assert sweep(tomorrow, OWNER, NOW + timedelta(hours=7)) == 0
     assert (tomorrow.posted, tomorrow.started) == ([(40, _again(1))], [40])
+
+
+def test_a_cut_coder_starts_again_once_an_hour_later(capsys: pytest.CaptureFixture[str]):
+    github = FakeGitHub(
+        {
+            40: [_comment(BOT, CUT_STOP, HOUR_1_01)],
+            41: [_comment(BOT, CUT_STOP, MINUTES_59)],
+            42: [_comment(BOT, CUT_STOP, HOUR_1_01)],  # its branch is pushed, with no PR
+            43: [_comment(BOT, CUT_STOP, HOUR_1_01)],  # its PR is open
+        },
+        branches=(42, 43),
+        prs=(43,),
+    )
+    assert pending(github, OWNER, datetime.now(UTC)) == 0
+    assert capsys.readouterr().out.strip() == "true"
+    assert main(["sweep"], run=github) == 0
+    assert (github.started, github.posted) == ([40, 42], [(40, CUT_RESTART), (42, CUT_RESTART)])
+    assert main(["sweep"], run=github) == 0
+    assert github.started == [40, 42]
+
+
+def test_a_coder_cut_again_asks_once_for_a_split(capsys: pytest.CaptureFixture[str]):
+    day, hours = timedelta(days=1), timedelta(hours=3)
+    thread = [_comment(BOT, CUT_STOP, day), _comment(BOT, CUT_RESTART, day)]
+    github = FakeGitHub({40: [*thread, _comment(BOT, CUT_STOP, HOUR_1_01)]})
+    assert pending(github, OWNER, datetime.now(UTC)) == 0
+    assert capsys.readouterr().out.strip() == "false"  # no probe of Claude for it
+    assert main(["sweep"], run=github) == 0
+    assert main(["sweep"], run=github) == 0
+    assert (github.started, github.posted) == ([], [(40, CUT_AGAIN)])
+    assert "split" in CUT_AGAIN and "#40" in capsys.readouterr().out
+    # An API error keeps its own restarts, before a cut or after two.
+    after = [*thread, _comment(BOT, CUT_STOP, hours), _comment(BOT, ERROR_STOP, HOUR_1_01)]
+    before = [_comment(BOT, ERROR_STOP, day), _comment(BOT, CUT_STOP, HOUR_1_01)]
+    errors = FakeGitHub({41: after, 42: before})
+    assert main(["sweep"], run=errors) == 0
+    assert errors.started == [41, 42]
+
+
+def test_a_cut_and_an_api_error_each_keep_their_own_restarts():
+    errors = [_at(ERROR_STOP, 9), _at(_again(1), 8), _at(ERROR_STOP, 7), _at(_again(2), 6)]
+    github = FakeGitHub(
+        {
+            40: [*errors, _at(ERROR_STOP, 5), _at(_again(3), 4), _at(CUT_STOP, 2)],
+            41: [_at(CUT_STOP, 11), _at(CUT_RESTART, 10), *errors, _at(ERROR_STOP, 2)],
+        }
+    )
+    assert sweep(github, OWNER, NOW) == 0
+    assert github.posted == [(40, CUT_RESTART), (41, _again(3))]
+    assert github.started == [40, 41]
 
 
 def test_a_failed_start_leaves_no_sweep_comment_and_the_next_run_tries_again(
