@@ -924,6 +924,7 @@
   "message.cv_dashes": "Em or en dashes (U+2014, U+2013) found: {detail}.",
   "message.cv_over_one_page": "with your choices, the CV is over one page. Accept a drop, or reject a longer reword",
   "message.cv_intro_over_one_page": "with your intro, the CV was over one page, so it keeps the original intro.",
+  "message.cv_intro_refused": "the intro written for this offer held a word or a number found neither in your CV nor in the facts it cites, so the CV keeps its contract’s usual intro. {reason}",
   "message.cv_no_photo": "the photo is unknown for this offer, so the CV has none.",
   "message.cv_no_photo_file": "no photo file {detail}, so the CV has no photo.",
   "message.required_empty": "Required field left empty.",

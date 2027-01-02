@@ -69,8 +69,10 @@ def _filled(data_dir: Path, application_id: int, *results: AgentResult) -> tuple
 
 
 def _run(engine: Engine) -> AgentRun:
+    """The tailoring's run, the first one when its intro was asked again."""
     with Session(engine) as session:
-        return session.scalars(select(AgentRun).where(AgentRun.agent == AGENT)).one()
+        query = select(AgentRun).where(AgentRun.agent == AGENT).order_by(AgentRun.id).limit(1)
+        return session.scalars(query).one()
 
 
 def test_a_headline_a_reorder_and_a_reword_citing_a_validated_fact_reach_the_served_cv(

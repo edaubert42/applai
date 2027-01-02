@@ -756,6 +756,16 @@ describe("the CV block", () => {
     expect(screen.getByText(words["validation.cv_warning"].replace("{warning}", why))).toBeTruthy();
   });
 
+  it.each(["fr", "en"] as const)("says in %s that the intro was refused for its words, beside another warning too", async (language) => {
+    const words = language === "fr" ? fr : en;
+    const draft = aDraft([anAnswer({ status: "accepted" })], { cv_photo: "unknown", cv_warning: "cv_intro_refused: cv_no_photo" });
+    await openCorrect({}, language, draft);
+
+    const why = words["message.cv_intro_refused"].replace("{reason}", words["message.cv_no_photo"]);
+    expect(why).toContain(language === "fr" ? "le CV garde l’intro habituelle de son contrat" : "the CV keeps its contract’s usual intro");
+    expect(screen.getByText(words["validation.cv_warning"].replace("{warning}", why))).toBeTruthy();
+  });
+
   it("says which check dropped the tailoring and sets a title line without one", async () => {
     const untailored = aDraft([anAnswer({ status: "accepted" })], { cv_warning: "cv_untailored: 1 em or en dash found" });
     const headlined = { ...untailored, cv_headline: "Data lead", cv_photo: "without" as const, cv_warning: null };

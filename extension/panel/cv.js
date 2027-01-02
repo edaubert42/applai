@@ -14,7 +14,7 @@ const detail = (c) => (c.op === "reorder" ? c.new_items?.slice(0, 3).join(", ") 
 // how it went, back: reads the overview's page again): nodes() are the screen once opened by open() (the
 // overview's CV row), none before; row() is that way in while the status lists no CV file.
 export function cvSection({ applicationId: id, call, redraw, current, draft, preview, files, back }) {
-  let opened = false, posting = null; // the screen shown; the box whose post is running
+  let opened = false, posting = null, introPut = false; // the screen shown; the box whose post is running; the candidate put their own intro
   const boxOf = (input, ...more) => {
     const label = h("span", { class: "note" });
     const box = { input, label, card: h("div", { class: "box" }, h("div", { class: "line" }, label, ...more), input), typed: false, note: "" }; // the box typed in, what applAI answered
@@ -45,6 +45,7 @@ export function cvSection({ applicationId: id, call, redraw, current, draft, pre
     posting = null;
     redraw();
     if (!answered?.ok || !body) return;
+    if (box === intro) introPut = true;
     preview.rendered("cv"); // the CV was rendered again
     const read = reread(box); // its changes too, while it is attached
     const cv = current().files.find((f) => f.slot === "cv");
@@ -69,6 +70,8 @@ export function cvSection({ applicationId: id, call, redraw, current, draft, pre
     const { cv_changes: all, cv_warning: warning } = own ?? draft();
     return all.filter((c) => c.status !== "rejected" && !(c.op === "intro" && warning?.includes("cv_intro_over_one_page")));
   };
+  // The tailored intro was refused for its words: the CV has its contract's, till the candidate's own.
+  const refusedIntro = () => !introPut && (own ?? draft()).cv_warning?.includes("cv_intro_refused");
   const open = () => {
     opened = true;
     redraw();
@@ -91,6 +94,7 @@ export function cvSection({ applicationId: id, call, redraw, current, draft, pre
       ...preview.nodes("cv"),
       ...section(title, t(title.typed || !ofOffer(own ?? draft()) ? "cv.title.heading" : "cv.title.from_offer"), current().cv_title_line, editTitle),
       ...section(intro, t(changes.some((c) => c.op === "intro") ? "cv.intro.tailored" : "cv.intro.heading"), current().cv_intro, editIntro),
+      refusedIntro() && h("p", { class: "note" }, t("cv.intro.refused")),
       changes.length > 0 && h("h2", {}, t("cv.changes")),
       changes.length > 0 && h("ul", { class: "changes" }, changes.map((c) => h("li", { class: "dot in" }, lookup(`cv.change.${c.op}`) ?? c.op, detail(c) && h("p", { class: "note" }, detail(c))))),
       cv && h("div", { class: "actions" }, preview.link("cv"), again),

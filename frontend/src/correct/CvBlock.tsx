@@ -8,7 +8,7 @@ const field = "min-h-11 w-full rounded-block border border-outline bg-raised px-
 const pill = "rounded-pill bg-raised px-3 py-1 text-sm";
 
 /**
- * The CV block of the Correct screen: the last fill's CV warning, the title line, one row per CV
+ * The CV block of the Correct screen: the CV's warning, the title line, one row per CV
  * change (accepted, edited or rejected like an answer) and the photo choice. Without a tailoring,
  * the title line alone. Each call returns what changed; the screen's draft is updated with it.
  */
