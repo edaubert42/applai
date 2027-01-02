@@ -108,7 +108,7 @@ export default {
   "message.refused_headline_long": "Le titre du CV dépasse 45 caractères : raccourcis-le, puis clique sur « Modifier ».",
   "message.refused_headline_two_forms": "Le titre du CV contient « / », H/F, (e) ou un point médian : garde une seule forme, ou mets « & » entre deux mots, puis clique sur « Modifier ».",
   "message.refused_headline_ia": "Le titre du CV met « IA » à côté d'un mot anglais : écris « AI » à la place, puis clique sur « Modifier ».",
-  "message.refused_headline_two_lines": "Avec le contrat, le titre prend deux lignes sur le CV : raccourcis-le, puis clique sur « Modifier ».",
+  "message.refused_headline_two_lines": "Le titre prend deux lignes sur le CV : raccourcis-le, puis clique sur « Modifier ».",
   "message.refused_intro_empty": "L'intro est vide : écris-la, puis clique sur « Modifier ».",
   "message.refused_intro_long": "Avec cette intro, le CV dépasse une page : raccourcis-la, puis clique sur « Modifier ».",
   "contact.found": "Déjà en contact avec {company} : {person}, le {date}. Vérifie où tu en es avant d'envoyer.",

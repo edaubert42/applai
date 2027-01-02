@@ -119,7 +119,7 @@ const OF_A_TITLE: typeof SAID = [
   ["refused_headline_long", "Le titre du CV dépasse 45 caractères : raccourcis-le, puis clique sur « Modifier ».", "The CV's title line is over 45 characters: shorten it, then click “Edit”."],
   ["refused_headline_two_forms", "Le titre du CV contient « / », H/F, (e) ou un point médian : garde une seule forme, ou mets « & » entre deux mots, puis clique sur « Modifier ».", "The CV's title line holds “/”, H/F, (e) or a middle dot: keep one form, or put “&” between two words, then click “Edit”."],
   ["refused_headline_ia", "Le titre du CV met « IA » à côté d'un mot anglais : écris « AI » à la place, puis clique sur « Modifier ».", "The CV's title line puts “IA” next to an English word: write “AI” instead, then click “Edit”."],
-  ["refused_headline_two_lines", "Avec le contrat, le titre prend deux lignes sur le CV : raccourcis-le, puis clique sur « Modifier ».", "With the contract, the title line takes two lines on the CV: shorten it, then click “Edit”."],
+  ["refused_headline_two_lines", "Le titre prend deux lignes sur le CV : raccourcis-le, puis clique sur « Modifier ».", "The title line takes two lines on the CV: shorten it, then click “Edit”."],
 ];
 const OF_AN_INTRO: typeof SAID = [
   ...OF_ANY_CV_CHANGE,

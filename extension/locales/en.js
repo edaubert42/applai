@@ -108,7 +108,7 @@ export default {
   "message.refused_headline_long": "The CV's title line is over 45 characters: shorten it, then click “Edit”.",
   "message.refused_headline_two_forms": "The CV's title line holds “/”, H/F, (e) or a middle dot: keep one form, or put “&” between two words, then click “Edit”.",
   "message.refused_headline_ia": "The CV's title line puts “IA” next to an English word: write “AI” instead, then click “Edit”.",
-  "message.refused_headline_two_lines": "With the contract, the title line takes two lines on the CV: shorten it, then click “Edit”.",
+  "message.refused_headline_two_lines": "The title line takes two lines on the CV: shorten it, then click “Edit”.",
   "message.refused_intro_empty": "The intro is empty: write it, then click “Edit”.",
   "message.refused_intro_long": "With this intro the CV is over one page: shorten it, then click “Edit”.",
   "contact.found": "Already in contact with {company}: {person}, on {date}. Check where you stand before you send.",
