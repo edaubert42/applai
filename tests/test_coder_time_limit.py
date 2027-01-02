@@ -20,6 +20,7 @@ JOB: dict[str, Any] = yaml.safe_load((ROOT / ".github/workflows/agent-coder.yml"
 CODER = next(s for s in JOB["steps"] if s.get("id") == "coder")
 SAY_SO = next(s for s in JOB["steps"] if "without a PR or questions" in s.get("name", ""))
 CUT = "Ended: at the time limit."
+LIMIT: int = CODER["timeout-minutes"]
 GH = """#!/bin/sh
 case "$1 $2" in
   "pr list") echo "$PR" ;;
@@ -56,29 +57,28 @@ def _stop_comment(
 
 def test_the_coder_is_cut_before_its_job_which_keeps_time_to_say_so():
     """GitHub cancels a job at its limit, and every step with it; a step at its own only fails."""
-    limit = CODER["timeout-minutes"]
-    assert limit + 10 <= JOB["timeout-minutes"]
-    assert SAY_SO["env"]["LIMIT"] == limit
+    assert LIMIT + 10 <= JOB["timeout-minutes"]
+    assert SAY_SO["env"]["LIMIT"] == LIMIT
     assert SAY_SO["if"].startswith("${{ !cancelled()")  # a run cancelled by hand stays silent
 
 
 def test_a_coder_cut_at_its_limit_says_so_on_its_issue(tmp_path: Path):
-    posted = _stop_comment(tmp_path, minutes=46)
+    posted = _stop_comment(tmp_path, minutes=LIMIT + 1)
     assert posted and posted.startswith("Coder: stopped without a PR or questions (https://")
     assert CUT in posted.splitlines() and "on an error" not in posted
 
 
 def test_a_coder_cut_after_its_pr_or_its_questions_says_nothing(tmp_path: Path):
-    assert _stop_comment(tmp_path, minutes=46, pr=True) is None
-    assert _stop_comment(tmp_path, minutes=46, said=True) is None
+    assert _stop_comment(tmp_path, minutes=LIMIT + 1, pr=True) is None
+    assert _stop_comment(tmp_path, minutes=LIMIT + 1, said=True) is None
 
 
 @pytest.mark.parametrize(
     ("minutes", "result", "ended"),
     [
-        (44, "", "Ended: on an error."),  # the API failed before the first answer
-        (46, '[{"type": "result", "is_error": true}]', "Ended: on an error."),
-        (46, '[{"type": "result", "is_error": false}]', "Ended: normally."),
+        (LIMIT - 1, "", "Ended: on an error."),  # the API failed before the first answer
+        (LIMIT + 1, '[{"type": "result", "is_error": true}]', "Ended: on an error."),
+        (LIMIT + 1, '[{"type": "result", "is_error": false}]', "Ended: normally."),
     ],
 )
 def test_a_coder_that_ended_by_itself_is_not_said_cut(

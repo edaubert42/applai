@@ -41,7 +41,7 @@ jobs:
           && github.event.sender.login == github.repository_owner
           && contains(github.event.issue.labels.*.name, 'ready-for-agent'))
     runs-on: ubuntu-latest
-    timeout-minutes: 60 # above the coder's own limit: a cancelled job could not say it was cut
+    timeout-minutes: 75 # above the coder's own limit: a cancelled job could not say it was cut
     permissions:
       contents: write
       pull-requests: write
@@ -104,7 +104,7 @@ jobs:
       - uses: anthropics/claude-code-action@e5812cd75691ca7bbfc57c0ecf4441db3a1ab7dd # v1.0.281
         id: coder
         if: steps.ready.outputs.go == 'true'
-        timeout-minutes: 45 # LIMIT below repeats it
+        timeout-minutes: 60 # LIMIT below repeats it
         env:
           # Not --max-turns: the action would fail finished runs over it (#1576).
           CLAUDE_CODE_MAX_TURNS: 200
@@ -163,7 +163,7 @@ jobs:
           STARTED: ${{ steps.ready.outputs.started }}
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           EXECUTION_FILE: ${{ steps.coder.outputs.execution_file }}
-          LIMIT: 45
+          LIMIT: 60
         run: |
           python3 tools/run_report.py "$EXECUTION_FILE" --started "$STARTED" --limit "$LIMIT" > "$RUNNER_TEMP/report.md"
           cat "$RUNNER_TEMP/report.md" >> "$GITHUB_STEP_SUMMARY"
