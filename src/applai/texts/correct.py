@@ -87,7 +87,7 @@ class Draft(BaseModel):
     cv_headline: str | None  # none: the CV source's
     cv_photo: str | None  # with, without, unknown; none: no tailoring
     cv_photo_reason: str | None
-    cv_warning: str | None  # of the CV the last fill rendered (applai.texts.cv_tailoring)
+    cv_warning: str | None  # of its tailoring or last render (applai.texts.cv_tailoring)
     cv_changes: list[CvChangeView]
     resolved: bool  # every answer accepted or edited and every CV change decided
 

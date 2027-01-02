@@ -37,9 +37,10 @@ from applai.profile import Profile, ProfileError, load_profile
 from applai.text import word_diff
 from applai.texts.cv import HEADLINE_SUFFIXES
 from applai.texts.cv_tailoring import AGENT as CV_TAILORING
-from applai.texts.cv_tailoring import INTRO_OVER_ONE_PAGE, INTRO_PATH, chosen_source
+from applai.texts.cv_tailoring import INTRO_OVER_ONE_PAGE, chosen_source
 from applai.texts.draft.agent import AGENT as DRAFTING
 from applai.texts.draft.answer import AnswerStatus
+from applai.texts.draft.cv_checks import INTRO_PATH
 from applai.texts.gate.cv import (
     CV_LEVEL,
     HeadlineRequest,

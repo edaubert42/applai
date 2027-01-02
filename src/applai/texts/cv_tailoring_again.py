@@ -45,5 +45,4 @@ def tailor_again(
                 return
             headline = application.cv_headline or tailored.headline
             store(session, application, tailored)
-            application.cv_headline, application.cv_warning = headline, None
-            application.cv_error = None
+            application.cv_headline, application.cv_error = headline, None
