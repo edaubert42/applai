@@ -1,6 +1,5 @@
 """The candidate archives a sent application (#1603): the routes, the board and Notion."""
 
-from collections.abc import Iterator
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -9,7 +8,8 @@ import pytest
 from code_filling import overlapping_calls
 from fake_microsoft import FakeMicrosoft
 from fake_microsoft import microsoft as microsoft  # fixture
-from fake_notion import DATA_ENGINEER, NOTION_YAML, FakeNotion, notion_row, sent_notion_application
+from fake_notion import DATA_ENGINEER, NOTION_YAML, FakeNotion, sent_notion_application
+from fake_notion import client as client  # fixture
 from fake_notion import data_dir as data_dir  # fixture
 from fake_notion import notion as notion  # fixture
 from fastapi.testclient import TestClient
@@ -26,7 +26,6 @@ from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
 from applai.agents import FakeBackend
-from applai.app import create_app
 from applai.models import Application, Label
 from applai.watch.notion import last_write_status
 
@@ -35,17 +34,6 @@ ARCHIVED_YAML = (
     f"{NOTION_YAML}interview_status: Entretien\narchived_statuses: [Abandonnée, Sans suite]\n"
 )
 NOON = datetime(2026, 12, 18, 12)
-
-
-@pytest.fixture
-def client(
-    data_dir: Path, engine: Engine, notion: FakeNotion, monkeypatch: pytest.MonkeyPatch
-) -> Iterator[TestClient]:
-    monkeypatch.setattr("applai.notion.client.NOTION_API", notion.url)
-    notion.rows = [notion_row(DATA_ENGINEER, "Data Engineer", "Brindille", "Candidature envoyée")]
-    app = create_app(data_dir, frontend_dir=data_dir / "no-frontend")
-    with TestClient(app, base_url="http://127.0.0.1") as client:
-        yield client
 
 
 def _url(app_id: int, end: str = "archive") -> str:

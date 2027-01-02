@@ -131,6 +131,13 @@ describe("archiving a sent application", () => {
     expect(screen.queryByRole("textbox", { name: fr["decline.note"] })).toBeNull();
     expect(screen.getByRole("complementary")).toBeTruthy();
     expect(sent()).toEqual([]);
+    // Closed with the side panel, its question does not come back with it.
+    fireEvent.click(within(screen.getByRole("complementary")).getByRole("button", { name: fr["applications.archive"] }));
+    press("Escape", document.body);
+    fireEvent.click(within(screen.getByRole("complementary")).getByRole("button", { name: fr["applications.archive"] }));
+    fireEvent.click(button(fr["validation.preview.close"]));
+    await openPanel();
+    expect(screen.queryByRole("textbox", { name: fr["decline.note"] })).toBeNull();
   });
 
   it("is said by a round form, a debrief and a training left open, never as a refusal", async () => {

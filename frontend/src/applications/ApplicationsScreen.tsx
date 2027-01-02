@@ -103,6 +103,7 @@ function Board({
     setArchiving(null);
     if (moved) reload();
   }, [reload]);
+  if (!viewing && archiving?.at === "panel") setArchiving(null); // it closed with the side panel
   const opener = useRef<HTMLElement | null>(null); // the button to give the focus back to
   const view = useCallback((row: Row, from: HTMLElement) => {
     opener.current = from;
