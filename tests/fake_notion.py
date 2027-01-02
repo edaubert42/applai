@@ -8,9 +8,11 @@ from pathlib import Path
 from typing import Any, cast
 
 import pytest
+from fastapi.testclient import TestClient
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
+from applai.app import create_app
 from applai.models import Application, Offer
 from applai.orchestrator import ApplicationState
 
@@ -216,6 +218,17 @@ def data_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("APPLAI_DATA_DIR", str(tmp_path))
     monkeypatch.setenv("APPLAI_NOTION_TOKEN", TOKEN)
     return tmp_path
+
+
+@pytest.fixture
+def client(
+    data_dir: Path, engine: Engine, notion: FakeNotion, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[TestClient]:
+    monkeypatch.setattr("applai.notion.client.NOTION_API", notion.url)
+    notion.rows = [notion_row(DATA_ENGINEER, "Data Engineer", "Brindille", "Candidature envoyée")]
+    app = create_app(data_dir, frontend_dir=data_dir / "no-frontend")
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        yield client
 
 
 def sent_notion_application(

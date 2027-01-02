@@ -3,7 +3,7 @@
 Its hard questions join the candidate's questions to work on (applai.training.questions), its next
 step adds the next round or fills one already planned, and the next prep sheet is told of it
 (applai.pipeline.prep_sheet). None of it is a fact. A refusal is no part of it: it has its own
-route, and an application already refused keeps the next step noted before.
+route, and an application already refused, or archived, keeps the next step noted before.
 
 version counts the saves: a page that saves over a version it did not read is refused, unless it
 sends again what is stored already, its answer lost. A debrief adds one round at most (next_round).
@@ -79,15 +79,19 @@ def save(
     writes nothing. Returns the round it added, if any."""
     stored = round.debrief or _NONE
     written = body.model_dump(mode="json", exclude={"version"}, exclude_unset=True)
-    refused = application.state == ApplicationState.REFUSED
-    if refused and body.next is None:
+    closed = None  # why no next step is noted any more
+    if application.state == ApplicationState.REFUSED:
+        closed = "debrief_refused"
+    elif application.archived_at is not None:
+        closed = "debrief_archived"
+    if closed and body.next is None:
         written["next"] = stored["next"]
     if body.version != stored["version"]:
         if written.items() <= stored.items():
             return None
         raise NotSaved("debrief_changed")
-    if refused and body.next is not None:
-        raise NotSaved("debrief_refused")
+    if closed and body.next is not None:
+        raise NotSaved(closed)
     added, next_round = None, stored["next_round"]
     if isinstance(body.next, Another):
         planned = _planned(session, round, body.next, next_round)

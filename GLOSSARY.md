@@ -41,15 +41,15 @@ The toggle of the Applications screen holding the applications neither sent nor 
 _Avoid_: In progress, waiting
 
 **Sent** (« Envoyées »):
-The toggle holding the sent applications with no refusal, interview or exchange recorded.
+The toggle holding the sent applications with no refusal, interview or exchange recorded, and not archived.
 _Avoid_: Submitted
 
 **In process** (« En process »):
-The toggle holding the sent applications with an interview or an exchange recorded, and no refusal.
+The toggle holding the sent applications with an interview or an exchange recorded, neither refused nor archived.
 _Avoid_: Interviewing, pipeline
 
 **Ended** (« Terminées »):
-The toggle holding the applications that are over: refused, dropped or archived (an offer of the old workflow with no Notion status).
+The toggle holding the applications that are over: refused, dropped or archived. Archived is a sent application the candidate stopped with `Archive`, still sent and counted as such, or an offer of the old workflow with no Notion status.
 _Avoid_: Closed (for an application), done
 
 **Interview round** (« Étape »):

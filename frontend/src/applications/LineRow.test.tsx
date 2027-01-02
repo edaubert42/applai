@@ -84,9 +84,9 @@ describe("a line of Sent, In process or Ended", () => {
 
   it.each([
     ["a sent one", "sent", { sent: [app({ form_url: "https://example.org/f" })] },
-      ["applications.interview", "applications.exchange", "applications.refuse", "applications.offer", "applications.form", "trace.open"]],
+      ["applications.interview", "applications.exchange", "applications.refuse", "applications.archive", "applications.offer", "applications.form", "trace.open"]],
     ["one with an interview and an exchange", "in_process", { interviews: [app({ interview_at: AT, exchange_at: AT })] },
-      ["applications.interview_undo", "applications.refuse", "applications.offer", "trace.open"]],
+      ["applications.interview_undo", "applications.refuse", "applications.archive", "applications.offer", "trace.open"]],
     ["a refused one", "ended", { refused: [app({ state: "refused" })] }, ["applications.refuse_undo", "applications.offer", "trace.open"]],
     ["a dropped one", "ended", { dropped: [app({ state: "dropped" })] }, ["applications.rescue.open", "applications.offer", "trace.open"]],
     ["an archived one", "ended", { archived: [app({ id: null, state: null })] }, ["applications.offer"]],

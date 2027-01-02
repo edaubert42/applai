@@ -1,22 +1,22 @@
 """The routes of the Applications dashboard: the board, a trace, a refusal, an interview, its
-rounds, their prep sheets and debriefs, an exchange with the company."""
+rounds, their prep sheets and debriefs, an exchange with the company, an archive."""
 
 # The helpers the modules share keep their underscore, as in app.py before the split.
 # pyright: reportPrivateUsage=false
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
-from pydantic import ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy.orm import Session
 
 from applai import rounds, trace
 from applai.agents import AlreadyRunning, locked_subject
 from applai.api.deps import _company_logos, _Session, _watch
-from applai.applications import Board, board
+from applai.applications import ArchiveReason, Board, board
 from applai.chrome.extension import open_tabs
 from applai.control import supervisor
 from applai.database import hold_write_lock
 from applai.form import fill_queue
-from applai.models import LOCAL_USER_ID, Application, InterviewRound
+from applai.models import LOCAL_USER_ID, Application, InterviewRound, Label
 from applai.models.base import utc
 from applai.orchestrator import Actor, ApplicationState, move
 from applai.pipeline import prep_sheet
@@ -88,11 +88,19 @@ def _locked(session: Session, application_id: int) -> Application:
     return _known(session, application_id)
 
 
-def _locked_sent(session: Session, application_id: int) -> Application:
-    """The same, sent; 409 when it is not."""
+def _sent(session: Session, application_id: int) -> Application:
+    """The same, sent, archived or not; 409 when it is not."""
     application = _locked(session, application_id)
     if application.state != ApplicationState.SENT:
         raise HTTPException(409, f"Application {application_id} is {application.state}.")
+    return application
+
+
+def _locked_sent(session: Session, application_id: int) -> Application:
+    """The same, and not archived: 409 application_archived, which the page words."""
+    application = _sent(session, application_id)
+    if application.archived_at is not None:
+        raise HTTPException(409, "application_archived")
     return application
 
 
@@ -352,3 +360,58 @@ def undo_exchange(
 ) -> None:
     """Undo a recorded exchange."""
     _date(session, request, later, application_id, "exchange", undo=True)
+
+
+class ArchiveRequest(BaseModel):
+    """Why the candidate archives a sent application: any reasons, none included, and a note."""
+
+    model_config = ConfigDict(extra="forbid")
+    reasons: list[ArchiveReason] = Field(max_length=7)
+    note: str | None = Field(default=None, max_length=2000)
+
+
+@router.post("/applications/{application_id}/archive", status_code=204)
+def archive(
+    application_id: int,
+    body: ArchiveRequest,
+    session: _Session,
+    request: Request,
+    later: BackgroundTasks,
+) -> None:
+    """Archive a sent application: it stays sent, its reasons are a label, and Notion follows."""
+    s = request.app.state
+    with session.begin():
+        application = _sent(session, application_id)
+        if application.archived_at is not None:
+            raise HTTPException(409, f"Application {application_id} is archived already.")
+        application.archived_at = utc(s.clock())
+        label = Label(
+            user_id=LOCAL_USER_ID,
+            offer_id=application.offer_id,
+            application_id=application_id,
+            level="application",
+            decision="archived",
+            reasons=list(body.reasons),
+            note=body.note,
+            correction=False,
+        )
+        session.add(label)
+    later.add_task(
+        notion.write_progress_in_background, s.engine, s.data_dir, application_id, "archive"
+    )
+
+
+@router.delete("/applications/{application_id}/archive", status_code=204)
+def undo_archive(
+    application_id: int, session: _Session, request: Request, later: BackgroundTasks
+) -> None:
+    """Undo an archive, and Notion follows."""
+    with session.begin():
+        application = _sent(session, application_id)
+        if application.archived_at is None:
+            raise HTTPException(409, f"Application {application_id} is not archived.")
+        application.archived_at = None
+    s = request.app.state
+    later.add_task(
+        notion.write_progress_in_background, s.engine, s.data_dir, application_id, "archive"
+    )
