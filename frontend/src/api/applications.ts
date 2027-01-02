@@ -209,5 +209,5 @@ export const applicationsApi = {
   /** Start a failed Review again, in the background (202). */
   retryReview: (id: number) => requestEmpty("POST", `/api/applications/${id}/review`),
   /** Ask the extension for the tab of an unfinished application, where copilot goes on (202; 403, 409, 503: a code). */
-  resume: (id: number) => requestEmpty("POST", `/api/applications/${id}/resume`),
+  askForTab: (id: number) => requestEmpty("POST", `/api/applications/${id}/resume`),
 };

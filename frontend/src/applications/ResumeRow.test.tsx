@@ -154,14 +154,14 @@ describe("a row of To finalize", () => {
 
 describe("Resume on a row", () => {
   const filled = aRow({ id: 4, offer_id: 4, state: "filled" });
-  const resume = (words: typeof fr = fr) => row().getByRole("button", { name: words["applications.resume"] }) as HTMLButtonElement;
+  const button = (words: typeof fr = fr) => row().getByRole("button", { name: words["applications.resume"] }) as HTMLButtonElement;
 
   it("opens the panel in the click, asks, then wakes the extension, and stays on the board", async () => {
     const order: string[] = [];
     vi.spyOn(window, "postMessage").mockImplementation((message) => void order.push((message as { type: string }).type));
     await open({ ...board(filled), "POST /api/applications/4/resume": () => (order.push("request"), new Response(null, { status: 202 })) });
 
-    fireEvent.click(resume());
+    fireEvent.click(button());
     expect(order).toEqual(["applai-panel"]); // before any await
 
     await waitFor(() => expect(order).toEqual(["applai-panel", "request", "applai-wake"]));
@@ -176,13 +176,13 @@ describe("Resume on a row", () => {
       "POST /api/applications/4/resume": () => new Promise<Response>((resolve) => (answer = resolve)),
     });
 
-    fireEvent.click(resume());
-    fireEvent.click(resume());
+    fireEvent.click(button());
+    fireEvent.click(button());
 
-    expect(resume().disabled).toBe(true);
+    expect(button().disabled).toBe(true);
     await waitFor(() => expect(posts(calls)).toEqual(["/api/applications/4/resume"]));
     await act(async () => answer(new Response(null, { status: 202 })));
-    await waitFor(() => expect(resume().disabled).toBe(false));
+    await waitFor(() => expect(button().disabled).toBe(false));
     expect(posts(calls)).toHaveLength(1);
   });
 
@@ -200,15 +200,15 @@ describe("Resume on a row", () => {
       );
       const posted = vi.spyOn(window, "postMessage");
 
-      fireEvent.click(resume(words));
+      fireEvent.click(button(words));
 
       const key = `message.${code.replace(":", ".")}` as keyof typeof fr;
       expect(await row().findByText(words[key])).toBeTruthy();
       expect(row().queryByText(code)).toBeNull();
       expect(row().getByText(words["applications.where.filled"])).toBeTruthy(); // the row does not move
       expect(posted.mock.calls.map(([message]) => (message as { type: string }).type)).toEqual(["applai-panel"]);
-      await waitFor(() => expect(resume(words).disabled).toBe(false));
-      fireEvent.click(resume(words));
+      await waitFor(() => expect(button(words).disabled).toBe(false));
+      fireEvent.click(button(words));
       await waitFor(() => expect(posts(calls)).toHaveLength(2));
     },
   );
@@ -224,12 +224,12 @@ describe("Resume on a row", () => {
       "POST /api/applications/4/resume": () => (fails ? failure() : new Response(null, { status: 202 })),
     });
 
-    fireEvent.click(resume());
+    fireEvent.click(button());
     expect(await row().findByText(fr["applications.resume_failed"])).toBeTruthy();
 
     fails = false;
-    await waitFor(() => expect(resume().disabled).toBe(false));
-    fireEvent.click(resume());
+    await waitFor(() => expect(button().disabled).toBe(false));
+    fireEvent.click(button());
     await waitFor(() => expect(posts(calls)).toHaveLength(2));
     expect(row().queryByText(fr["applications.resume_failed"])).toBeNull();
   });
@@ -246,7 +246,7 @@ describe("Resume on a row", () => {
       language,
     );
 
-    fireEvent.click(resume(words));
+    fireEvent.click(button(words));
     expect(await row().findByText(words["applications.extension_off"])).toBeTruthy();
     expect(posts(calls)).toEqual([]);
     fireEvent.click(row().getByRole("button", { name: words["services.reload"] }));
@@ -254,7 +254,7 @@ describe("Resume on a row", () => {
     expect(row().queryByText(words["applications.extension_off"])).toBeNull();
 
     connected = true;
-    fireEvent.click(resume(words));
+    fireEvent.click(button(words));
     await waitFor(() => expect(posts(calls)).toEqual(["/api/applications/4/resume"]));
     expect(row().queryByText(words["applications.extension_off"])).toBeNull();
   });

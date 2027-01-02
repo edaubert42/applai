@@ -84,10 +84,10 @@ export default function ApplicationRow({
     (cause === null || cause === "no_form" || cause === "step_failed" || (cause === "closed" && !row.offer_closed));
   const sent = row.state === "sent" || row.state === "refused"; // a refusal does not unsend it
   const canDrop = id !== null && !sent && row.state !== "dropped";
-  const canResume = canDrop && !row.offer_closed && row.state !== "validated";
-  const [resuming, setResuming] = useState(false);
+  const canAskForTab = canDrop && !row.offer_closed && row.state !== "validated";
+  const [asking, setAsking] = useState(false);
   // Why the last « Reprendre » did not go through: the extension not there, a refusal's code, or "".
-  const [notResumed, setNotResumed] = useState<"offline" | { code: string } | null>(null);
+  const [askStopped, setAskStopped] = useState<"offline" | { code: string } | null>(null);
   // « J'ai postulé »: asked first, as a send cannot be taken back (ADR 0003).
   const [confirmSent, setConfirmSent] = useState(false);
   // « Relire le formulaire »: asked first, never on copilot, by hand, or while an agent works on it.
@@ -108,7 +108,7 @@ export default function ApplicationRow({
   const [cancelFailed, setCancelFailed] = useState(false);
 
   // What takes the step's place: why it is blocked, else the agent at work, else where it stands.
-  const line = notResumed === "offline" ? t("applications.extension_off") : causeLine;
+  const line = askStopped === "offline" ? t("applications.extension_off") : causeLine;
   const working =
     row.agent_state === "running" ? t("applications.agent.running") : row.running && (lookup(`applications.running.${row.running}`) ?? row.running);
   const showsWorking = working && (!line || reading);
@@ -138,26 +138,26 @@ export default function ApplicationRow({
     );
   }
 
-  async function resume(id: number) {
-    if (resuming) return; // clicked again while the ask is on its way
+  async function askForTab(id: number) {
+    if (asking) return; // clicked again while the ask is on its way
     window.postMessage({ type: "applai-panel" }, window.location.origin); // before any await
-    setResuming(true);
-    setNotResumed(null);
+    setAsking(true);
+    setAskStopped(null);
     try {
       // Asked at the click: the board's own answer may be old. The demo has no extension; the API refuses there.
       if (!demo && !(await api.browserStatus()).connected) {
-        setNotResumed("offline");
+        setAskStopped("offline");
         return;
       }
-      await api.resume(id);
+      await api.askForTab(id);
       window.postMessage({ type: "applai-wake" }, window.location.origin); // the tab opens now
       onStale();
     } catch (error) {
       const detail = error instanceof ApiError && typeof error.detail === "string" ? error.detail : "";
-      setNotResumed({ code: detail.startsWith("refused_") ? detail : "" });
+      setAskStopped({ code: detail.startsWith("refused_") ? detail : "" });
       if (error instanceof ApiError && error.status === 409) onStale(); // it may have moved on meanwhile
     } finally {
-      setResuming(false);
+      setAsking(false);
     }
   }
 
@@ -181,7 +181,7 @@ export default function ApplicationRow({
             </p>
           )}
           {line ? (
-            <p role={notResumed !== "offline" && cause === "cap" ? "status" : "alert"} className="text-minus">
+            <p role={askStopped !== "offline" && cause === "cap" ? "status" : "alert"} className="text-minus">
               {line}
             </p>
           ) : (
@@ -190,8 +190,8 @@ export default function ApplicationRow({
           {!notionOnly && row.state && <Steps state={row.state} started={row.state !== "created" || Boolean(line || working)} blocked={Boolean(line)} />}
         </div>
         <div className="ml-auto flex flex-wrap items-center gap-2">
-          {id !== null && canResume && (
-            <button type="button" disabled={resuming} onClick={() => resume(id)} className={button}>
+          {id !== null && canAskForTab && (
+            <button type="button" disabled={asking} onClick={() => askForTab(id)} className={button}>
               {t("applications.resume")}
             </button>
           )}
@@ -210,12 +210,12 @@ export default function ApplicationRow({
               {t("validation.drop")}
             </button>
           )}
-          {(cause === "chrome" || notResumed === "offline") && (
+          {(cause === "chrome" || askStopped === "offline") && (
             <button
               type="button"
               onClick={() => {
                 reloadExtension();
-                setNotResumed(null); // the next click asks again whether it is there
+                setAskStopped(null); // the next click asks again whether it is there
               }}
               className={button}
             >
@@ -294,9 +294,9 @@ export default function ApplicationRow({
           onCancel={() => setConfirmRead(false)}
         />
       )}
-      {notResumed !== null && notResumed !== "offline" && (
+      {askStopped !== null && askStopped !== "offline" && (
         <p role="alert" className="basis-full text-sm text-minus">
-          {notResumed.code ? serverMessage(notResumed.code, lookup) : t("applications.resume_failed")}
+          {askStopped.code ? serverMessage(askStopped.code, lookup) : t("applications.resume_failed")}
         </p>
       )}
       {id !== null && <FormUrlPaste id={id} open={canPaste} onSaved={setSavedFormUrl} onStale={onStale} />}
