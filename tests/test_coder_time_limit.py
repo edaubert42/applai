@@ -57,7 +57,7 @@ def _stop_comment(
 
 def test_the_coder_is_cut_before_its_job_which_keeps_time_to_say_so():
     """GitHub cancels a job at its limit, and every step with it; a step at its own only fails."""
-    assert LIMIT + 10 <= JOB["timeout-minutes"]
+    assert JOB["timeout-minutes"] >= LIMIT + 10
     assert SAY_SO["env"]["LIMIT"] == LIMIT
     assert SAY_SO["if"].startswith("${{ !cancelled()")  # a run cancelled by hand stays silent
 
