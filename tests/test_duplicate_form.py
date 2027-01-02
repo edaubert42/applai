@@ -432,3 +432,22 @@ def test_a_duplicate_already_there_stays_and_leaves_one_notion_row_for_the_job(
     assert _states(engine, kept, there, aid) == ["sent", "drafted", "dropped"]
     written = [body for path, _, body in notion.requests if path == "/v1/pages"]
     assert [body["properties"]["Lien"] for body in written] == [{"url": JOB}]
+
+
+def test_an_archived_application_is_still_the_one_its_form_duplicates(
+    tmp_path: Path, engine: Engine
+):
+    kept = _known(engine)
+
+    with _client(tmp_path, Chrome(form_read(NAME, CV))) as client:
+        archive = client.post(f"/api/applications/{kept}/archive", json={"reasons": []})
+        assert archive.status_code == 204
+        aid = accept_offer(client, engine, "interested", url=LINKEDIN)
+        assert _give_page(client, aid, f"{JOB}?src=LinkedIn") == 204
+        row = _row(client, aid)
+
+    assert (row["state"], row["reasons"], row["duplicate_of"]["id"]) == (
+        "dropped",
+        ["duplicate"],
+        kept,
+    )

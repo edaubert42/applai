@@ -16,8 +16,10 @@ type Problem = Extract<MessageKey, `training.problem.${string}`>;
 const PROBLEMS: Record<number, Problem> = {
   404: "training.problem.gone", 409: "training.problem.refused", 503: "training.problem.off",
 };
-const problemOf = (error: unknown): Problem =>
-  (error instanceof ApiError && PROBLEMS[error.status]) || "training.problem.failed";
+const problemOf = (error: unknown): Problem => {
+  if (error instanceof ApiError && error.detail === "application_archived") return "training.problem.archived";
+  return (error instanceof ApiError && PROBLEMS[error.status]) || "training.problem.failed";
+};
 
 const waits = (question: TrainingQuestion) => question.translating || question.attempts.some((attempt) => attempt.running);
 

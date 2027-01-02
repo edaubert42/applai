@@ -200,6 +200,7 @@ def test_a_row_has_the_offers_company_title_link_and_the_last_change(
         "blocked": None,
         "cause": None,
         "reasons": [],
+        "note": None,
         "duplicate_of": None,
         "tab_open": None,
         "contract_type": None,
@@ -223,6 +224,7 @@ def test_a_row_has_the_offers_company_title_link_and_the_last_change(
         "round_count": 0,
         "rounds": [],
         "answer_late": None,
+        "archived_at": None,
         "sent_at": None,
     }
 
@@ -412,6 +414,7 @@ def test_an_old_workflow_offer_without_a_notion_status_is_archived_with_its_orig
             "blocked": None,
             "cause": None,
             "reasons": [],
+            "note": None,
             "duplicate_of": None,
             "tab_open": None,
             "contract_type": None,
@@ -435,6 +438,7 @@ def test_an_old_workflow_offer_without_a_notion_status_is_archived_with_its_orig
             "round_count": 0,
             "rounds": [],
             "answer_late": None,
+            "archived_at": None,
             "sent_at": None,
         }
     ]

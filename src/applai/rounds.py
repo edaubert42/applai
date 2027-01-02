@@ -3,7 +3,8 @@
 The candidate writes each one (applai.api.applications), and a mail fills what they did not type
 (applai.watch.match.meeting). Where the process stands is computed at each read and never stored: a
 planned round whose time has passed stays planned until the candidate says it is done or cancelled,
-or a mail cancels it. A refusal keeps the rounds, and the process stands nowhere until its undo.
+or a mail cancels it. A refusal or an archive keeps the rounds, and the process stands nowhere
+until its undo.
 The functions that write do it in the caller's session, under the database's write lock.
 """
 
@@ -104,7 +105,7 @@ class Listed(BaseModel):
 class Standing(NamedTuple):
     """Where the process of an application stands, the current round's rank among those not
     cancelled, how many those are, every round, and the day the company gave for its answer once it
-    has passed without a next round. process is none once refused."""
+    has passed without a next round. process is none once refused or archived."""
 
     process: Process | None
     round_position: int | None
@@ -192,19 +193,20 @@ def add(session: Session, application: Application, written: Written) -> Intervi
 
 def standings(session: Session, user_id: int, now: datetime) -> dict[int, Standing]:
     """Where the process of each application with a round stands at now, in UTC, by id."""
+    going = (Application.state == ApplicationState.SENT) & Application.archived_at.is_(None)
     found = session.execute(
-        select(InterviewRound, Application.state)
+        select(InterviewRound, going)
         .join(Application, Application.id == InterviewRound.application_id)
         .where(InterviewRound.user_id == user_id)
         .order_by(InterviewRound.application_id, InterviewRound.position)
     )
     stand: dict[int, Standing] = {}
     for application_id, rows in groupby(found, key=lambda row: row[0].application_id):
-        pairs = [(round, state) for round, state in rows]
+        pairs = [(round, moving) for round, moving in rows]
         kept = [round for round, _ in pairs if round.status != "cancelled"]
         # The first planned one, else the last one done.
         current = next((r for r in kept if r.status == "planned"), kept[-1] if kept else None)
-        process = _process(current, now) if pairs[0][1] == ApplicationState.SENT else None
+        process = _process(current, now) if pairs[0][1] else None
         position = kept.index(current) + 1 if current else None
         rounds = _ranked([round for round, _ in pairs])
         late = _answer_late(current, now) if current and process == "waiting" else None

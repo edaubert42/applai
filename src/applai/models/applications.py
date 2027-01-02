@@ -155,6 +155,9 @@ class Application(Base):
     # When the candidate recorded an exchange with the company, or the date of the first mail a
     # person there wrote about the application: first, undone and kept as interview_at is.
     exchange_at: Mapped[datetime | None]
+    # When the candidate archived a sent application (applai.api.applications), until their undo; a
+    # refusal keeps it. A fact about the application: it stays sent.
+    archived_at: Mapped[datetime | None]
     # The SHA-256 of each file applai check passed, the only ones applai sent keeps (form.sent).
     checked_files: Mapped[list[str] | None] = mapped_column(JSON)
     created_at: Mapped[datetime] = mapped_column(default=utc_now)

@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { api, type FormReview, type ReviewedField, type Row } from "../api";
+import ArchiveButton from "../applications/ArchiveButton";
+import ArchivePanel from "../applications/ArchivePanel";
 import ExchangeButton from "../shared/ExchangeButton";
 import FastApplyMark from "../shared/FastApplyMark";
 import InterviewButton from "../shared/InterviewButton";
@@ -51,14 +53,17 @@ function contents(review: FormReview) {
 }
 
 /** The panel at the right of the board (under it on a phone) for a sent application: its interview rounds,
- * its answers, CV, letter, fields and the screenshot taken before sending, one tab each, « Entretien », « Échange » and « Refus » or their undo
+ * its answers, CV, letter, fields and the screenshot taken before sending, one tab each, « Entretien », « Échange », « Refus » and « Archiver » or their undo
  * (onChanged: the board loads again). debrief: the round whose debrief is open in the first tab, by its id.
  * A new key reloads it (a failed load tries again). */
-export default function SentPanel({ row, debrief, onDebrief, onClose, onChanged }: {
+export default function SentPanel({ row, debrief, onDebrief, onClose, onChanged, archiving, onArchive, onArchiveEnd }: {
   row: Row; debrief: number | null; onDebrief: (round: number | null) => void; onClose: () => void; onChanged: () => void;
+  archiving: boolean; onArchive: () => void; onArchiveEnd: (moved: boolean) => void;
 }) {
   const { t, lookup, formatTime, formatDay } = useSettings();
   const id = row.id as number;
+  const going = row.state === "sent" && row.archived_at === null; // neither refused nor archived
+  const archived = row.state === "sent" && !going;
   const [review, setReview] = useState<FormReview | null>(null);
   const [failed, setFailed] = useState(false);
   const [selected, setSelected] = useState<Tab | null>(row.rounds.length > 0 ? "rounds" : null);
@@ -89,10 +94,10 @@ export default function SentPanel({ row, debrief, onDebrief, onClose, onChanged 
   useEffect(() => {
     // The PDF dialog closes with Escape on its own: not the panel behind it.
     const onKey = (event: globalThis.KeyboardEvent) =>
-      event.key === "Escape" && !document.querySelector('[role="dialog"]') && onClose();
+      event.key === "Escape" && !archiving && !document.querySelector('[role="dialog"]') && onClose();
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }, [onClose, archiving]);
 
   const shown = review && contents(review);
   // The rounds come with the row: a review that did not load does not hide them.
@@ -114,7 +119,7 @@ export default function SentPanel({ row, debrief, onDebrief, onClose, onChanged 
           <CompanyLine company={row.company} glassdoor={row.glassdoor} />
           <h2 id="sent-panel-title" className="text-lg font-semibold [overflow-wrap:anywhere]">{row.title}</h2>
           <p className="text-sm text-muted [overflow-wrap:anywhere]">
-            {row.state === "sent" && row.round_position !== null
+            {going && row.round_position !== null
               ? t("rounds.header", { n: row.round_position, count: row.round_count })
               : formatTime(row.changed_at)}
           </p>
@@ -133,10 +138,17 @@ export default function SentPanel({ row, debrief, onDebrief, onClose, onChanged 
             <p className="text-sm text-muted">{t("applications.interviewed", { day: formatDay(row.interview_at) })}</p>
           )}
           {row.state === "refused" && <RefusalNote row={row} onDone={onChanged} />}
+          {archived && row.archived_at && (
+            <p className="text-sm text-muted">
+              {[t("applications.archived_on", { day: formatDay(row.archived_at) }), ...row.reasons.map((reason) => lookup(`reason.${reason}`) ?? reason)].join(" · ")}
+            </p>
+          )}
+          {archived && row.note && <p className="text-sm whitespace-pre-line text-muted [overflow-wrap:anywhere]">{row.note}</p>}
           <div className="mt-2 flex flex-wrap items-center gap-3">
-            {row.state === "sent" && row.rounds.length === 0 && <InterviewButton id={id} recorded={row.interview_at !== null} onDone={onChanged} />}
-            {row.state === "sent" && row.interview_at === null && <ExchangeButton id={id} recorded={row.exchange_at !== null} onDone={onChanged} />}
+            {going && row.rounds.length === 0 && <InterviewButton id={id} recorded={row.interview_at !== null} onDone={onChanged} />}
+            {going && row.interview_at === null && <ExchangeButton id={id} recorded={row.exchange_at !== null} onDone={onChanged} />}
             <RefusalButton id={id} refused={row.state === "refused"} onDone={onChanged} />
+            {row.state === "sent" && <ArchiveButton id={id} archived={archived} open={archiving} onOpen={onArchive} onDone={onChanged} />}
           </div>
         </div>
         <button ref={closeButton} type="button" aria-label={t("validation.preview.close")} onClick={onClose} className={`${button} px-4`}>
@@ -145,6 +157,8 @@ export default function SentPanel({ row, debrief, onDebrief, onClose, onChanged 
           </svg>
         </button>
       </header>
+
+      {going && archiving && <ArchivePanel id={id} inProcess={row.interview_at !== null || row.exchange_at !== null} onEnd={onArchiveEnd} />}
 
       {review?.send_read_error && (
         <p role="note" className="text-sm text-unknown">{serverMessage(review.send_read_error, lookup)}</p>

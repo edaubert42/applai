@@ -19,7 +19,7 @@ export default function SendStrip({ groups, contract }: { groups: Applications; 
   // "" is no choice yet: the demo's answer may come after the first render.
   const [choice, setChoice] = useStored<Period | "">("applai.period", ["", ...PERIODS], "");
   const period = choice || (demo ? "all" : "week"); // the demo's past sends are months old
-  const sends = [...groups.interviews, ...groups.exchanges, ...groups.sent, ...groups.refused].filter(
+  const sends = [...groups.interviews, ...groups.exchanges, ...groups.sent, ...groups.refused, ...groups.archived].filter(
     (row): row is Row & { sent_at: string } => row.sent_at !== null,
   );
   if (sends.length === 0) return null;
