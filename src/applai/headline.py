@@ -28,6 +28,18 @@ HEADLINE_REFUSALS = (
     "holds two forms (H/F, (e), / or a middle dot)",
     "holds IA next to an English word",
 )
+# applai.texts.cv_tailoring.title_line_problem's, which only the rendered CV tells.
+TITLE_TWO_LINES = "takes two lines on the CV's title line: shorten it"
+# What the side panel words each refusal by (message.<code>).
+HEADLINE_CODES = {
+    "empty": "refused_headline_empty",
+    "holds a contract word": "refused_headline_contract",
+    "holds the company's name": "refused_headline_company",
+    f"over {HEADLINE_MAX} characters": "refused_headline_long",
+    "holds two forms (H/F, (e), / or a middle dot)": "refused_headline_two_forms",
+    "holds IA next to an English word": "refused_headline_ia",
+    TITLE_TWO_LINES: "refused_headline_two_lines",
+}
 SUGGESTED = "suggested_title"  # a Review problem's (applai.form.review.agent.PROBLEMS_SCHEMA)
 REVIEW_RULE = f"""\
 - the CV title line, without its contract's suffix, passes the rules code holds it to; code

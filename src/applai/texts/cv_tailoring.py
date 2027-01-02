@@ -29,6 +29,7 @@ from sqlalchemy import Engine, delete, select
 from sqlalchemy.orm import Session
 
 from applai.agents import AgentRunner, AgentSpec, Effort
+from applai.headline import TITLE_TWO_LINES
 from applai.headline import headline_problem as headline_problem  # applai.texts.correct's from here
 from applai.models import AgentRun, Application, CvChange, Offer
 from applai.offers.triage import prompt_facts
@@ -370,7 +371,7 @@ def title_line_problem(
     if rendered is None:
         return "could not be checked on the CV: try again"
     if rendered.checks.title_lines > 1:
-        return "takes two lines on the CV's title line: shorten it"
+        return TITLE_TWO_LINES
     return None
 
 

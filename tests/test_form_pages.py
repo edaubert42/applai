@@ -259,6 +259,7 @@ def test_a_later_gate_refuses_decisions_on_earlier_answers_and_on_the_cv(
     assert [answer["field_index"] for answer in draft["answers"]] == [5]
     assert (draft["cv_photo"], draft["cv_changes"]) == (None, [])  # the CV was checked before
     assert [response.status_code for response in refused] == [409, 409, 409, 409]
+    assert refused[3].json()["detail"] == "refused_texts_closed"  # the CV checked earlier
     assert model.specs == []
     assert _statuses(engine, application_id) == {4: "accepted", 5: "accepted"}
     assert len(_labels(engine)) == 1  # page 3's answer only
