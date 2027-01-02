@@ -16,7 +16,8 @@ stays the owner's. The sweep starts the coder when no question is left for the o
 
 A coder run that ended on an error of the model's API (tools/run_report.py), the usage limit
 among them, starts again from the sweep once its stop comment is 1 hour old and no PR is open:
-once per stop, at most 3 times a UTC day, then the owner starts it.
+once per stop, at most 3 times a UTC day, then the owner starts it. A run cut at its time limit
+starts again once: cut again, the issue is probably too big, and the owner splits it.
 
 Usage:
   python3 tools/questions.py next ISSUE   prints what comes next
@@ -36,7 +37,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from blockers import READY, check
-from run_report import ENDED_ON_ERROR, FENCE
+from run_report import ENDED_AT_LIMIT, ENDED_ON_ERROR, FENCE
 
 Run = Callable[..., subprocess.CompletedProcess[str]]
 
@@ -49,6 +50,10 @@ STARTED_AGAIN = "Sweep: coder started again"
 REFUSED = (
     f"Sweep: coder not started again: it started again {RESTARTS} times today (UTC) "
     "after an error. The owner starts it."
+)
+CUT_AGAIN = (
+    "Sweep: coder not started again: it reached its time limit again, so the issue is probably "
+    "too big. The owner splits it, or labels it again to start it as it is."
 )
 ANSWERER_STARTED = "Sweep: answerer started again"
 ANSWERER_REFUSED = (
@@ -191,11 +196,17 @@ def _never_started(comments: list[dict[str, Any]], owner: str, now: datetime) ->
     )
 
 
-def _error_stop(comment: dict[str, Any]) -> bool:
-    """True for agent-coder.yml's stop comment on an error; the agent's fenced words never count."""
+def _error_stop(
+    comment: dict[str, Any], ends: Sequence[str] = (ENDED_ON_ERROR, ENDED_AT_LIMIT)
+) -> bool:
+    """True for agent-coder.yml's stop comment on an error or at the time limit.
+
+    The agent's fenced words never count.
+    """
     body = _body(comment)
     outside = body.split(FENCE, 1)[0].splitlines()
-    return _login(comment) == BOT and body.startswith("Coder:") and ENDED_ON_ERROR in outside
+    said = any(end in outside for end in ends)
+    return _login(comment) == BOT and body.startswith("Coder:") and said
 
 
 def stopped_on_error(comments: list[dict[str, Any]]) -> bool:
@@ -215,11 +226,15 @@ def restart_after_error(comments: list[dict[str, Any]], now: datetime) -> str | 
     """The `Sweep:` comment for a coder that stopped on an error 1 hour ago, else None.
 
     One per stop: none once any comment of the agents or the sweep followed it. Past RESTARTS
-    the same UTC day, the comment says the owner starts it, and nothing starts.
+    the same UTC day, or cut at the time limit for the second time on the issue, the comment says
+    the owner starts it, and nothing starts.
     """
     ours = [c for c in comments if _login(c) in (AGENT, BOT)]
     if not ours or not _error_stop(ours[-1]) or _age(ours[-1], now) <= ERROR_WAIT:
         return None
+    cuts = [c for c in ours if _error_stop(c, (ENDED_AT_LIMIT,))]
+    if len(cuts) > 1 and cuts[-1] is ours[-1]:
+        return CUT_AGAIN
     today = [
         c
         for c in ours
@@ -271,7 +286,7 @@ def _needs_agent(
         return next_step(posted, owner) == "restart"
     if _never_started(thread, owner, now) and check(run, number, owner) == "ready":
         return True
-    if (again := restart_after_error(thread, now)) and again != REFUSED:
+    if (again := restart_after_error(thread, now)) and again.startswith(STARTED_AGAIN):
         return check(run, number, owner) == "ready"
     if (ans := restart_answerer(thread, owner, now)) and ans != ANSWERER_REFUSED:
         return check(run, number, owner, for_answerer=True) == "ready"
@@ -336,10 +351,10 @@ def sweep(run: Run, owner: str, now: datetime) -> int:
                 if check(run, number, owner) != "ready":  # also: a PR is open on its branch
                     continue
                 # Started first: a failed start leaves no `Sweep:` comment, the next run retries.
-                if again == REFUSED:
-                    print(f"#{number}: started again {RESTARTS} times today; the owner starts it")
-                else:
+                if again.startswith(STARTED_AGAIN):
                     _gh(run, "workflow", "run", "agent-coder.yml", "-f", f"issue={number}")
+                else:
+                    print(f"#{number}: {again}")
                 _gh(run, "issue", "comment", str(number), "--body", again)
             elif ans := restart_answerer(thread, owner, now):
                 if check(run, number, owner, for_answerer=True) != "ready":
