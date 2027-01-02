@@ -140,6 +140,61 @@ describe("archiving a sent application", () => {
     expect(screen.queryByRole("textbox", { name: fr["decline.note"] })).toBeNull();
   });
 
+  it("drops its question once refused meanwhile: Escape closes the side panel, and the undo does not ask again", async () => {
+    const refusal = "/api/applications/4/refusal";
+    const { now } = await openBoard({}, {
+      [`POST ${refusal}`]: () => {
+        now.row = { ...now.row, state: "refused" };
+        return done();
+      },
+      [`DELETE ${refusal}`]: () => {
+        now.row = { ...now.row, state: "sent" };
+        return done();
+      },
+    });
+    const side = within(await openPanel());
+    const click = async (name: string) => fireEvent.click(await side.findByRole("button", { name }));
+
+    await click(fr["applications.archive"]);
+    await click(fr["applications.refuse"]);
+    await click(fr["applications.refuse_undo"]);
+    await side.findByRole("button", { name: fr["applications.refuse"] });
+    expect(screen.queryByRole("textbox", { name: fr["decline.note"] })).toBeNull();
+
+    await click(fr["applications.archive"]);
+    await click(fr["applications.refuse"]);
+    await side.findByRole("button", { name: fr["applications.refuse_undo"] });
+    press("Escape");
+    expect(screen.queryByRole("complementary")).toBeNull();
+  });
+
+  it("records the refusal a debrief asked to try again, the application archived meanwhile", async () => {
+    let refusals = 0;
+    const { calls } = await openBoard(
+      { interview_at: AT, rounds: [aRound({ status: "done" })], round_position: 1, round_count: 1 },
+      {
+        "PUT /api/applications/4/rounds/1/debrief": { version: 1 },
+        "POST /api/applications/4/refusal": () => (refusals++ === 0 ? new Response(null, { status: 500 }) : done()),
+      },
+      "in_process",
+    );
+    const side = within(await openPanel());
+    const click = async (name: string) => fireEvent.click(await side.findByRole("button", { name }));
+
+    await click(fr["debrief.title"]);
+    fireEvent.click(within(side.getByRole("group", { name: fr["debrief.next"] })).getByRole("button", { name: fr["debrief.next.refusal"] }));
+    await click(fr["correct.save"]);
+    await side.findByText(fr["debrief.problem.refusal"]);
+    await click(fr["applications.archive"]);
+    await click(fr["decline.save"]);
+    await side.findByRole("button", { name: fr["applications.archive_undo"] });
+    await click(fr["correct.save"]);
+
+    await waitFor(() => expect(side.queryByRole("button", { name: fr["correct.save"] })).toBeNull());
+    expect(refusals).toBe(2);
+    expect(calls.filter((call) => call.method === "PUT")).toHaveLength(1);
+  });
+
   it("is said by a round form, a debrief and a training left open, never as a refusal", async () => {
     const refused = new Response(JSON.stringify({ detail: "application_archived" }), { status: 409 });
     const training = "/api/applications/4/rounds/1/training";

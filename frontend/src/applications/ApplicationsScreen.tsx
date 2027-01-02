@@ -103,7 +103,11 @@ function Board({
     setArchiving(null);
     if (moved) reload();
   }, [reload]);
-  if (!viewing && archiving?.at === "panel") setArchiving(null); // it closed with the side panel
+  // The question goes once its application moved on (refused meanwhile), or its side panel closed.
+  const asked = archiving && groups && GROUPS.flatMap((group) => groups[group]).find((row) => row.id === archiving.id);
+  if (archiving && (asked?.state !== "sent" || asked.archived_at !== null || (archiving.at === "panel" && viewing?.row.id !== archiving.id))) {
+    setArchiving(null);
+  }
   const opener = useRef<HTMLElement | null>(null); // the button to give the focus back to
   const view = useCallback((row: Row, from: HTMLElement) => {
     opener.current = from;

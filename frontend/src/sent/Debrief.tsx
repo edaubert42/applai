@@ -118,7 +118,8 @@ export default function Debrief({ row, round, typed, setTyped, onClose, onChange
     if (busy) return; // clicked again while the call is on its way
     setBusy(true);
     setProblem(null);
-    const refusing = open && draft.step === "refusal";
+    // A refusal asked to be tried again stays so once archived: an archived application can still be refused.
+    const refusing = draft.step === "refusal" && (open || (refusalFailed && !refused));
     const sent = JSON.stringify(values);
     let failure: Problem | null = null;
     try {
