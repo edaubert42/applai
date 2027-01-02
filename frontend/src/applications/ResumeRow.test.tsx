@@ -90,7 +90,15 @@ describe("a row of To finalize", () => {
     expect(inMenu(row().getByRole("button", { name: words["validation.drop"] }))).toBe(false);
   });
 
-  it.each(LANGUAGES)("has no Resume once validated: a queued send says so, a failed one keeps its buttons, in %s", async (language, words) => {
+  it.each(LANGUAGES)("says the offer closed rather than an older reason of the form reader, in %s", async (language, words) => {
+    const reason = "Le site demande de créer un compte candidat";
+    await open(board(aRow({ state: "created", offer_closed: true, form_agent_reason: reason, cause: { code: "closed", count: null } })), language);
+
+    expect(row().getByRole("alert").textContent).toBe(words["applications.offer_closed"]);
+    expect(row().queryByText(reason)).toBeNull();
+  });
+
+  it.each(LANGUAGES)("has no Resume once validated:a queued send says so, a failed one keeps its buttons, in %s", async (language, words) => {
     const queued = aRow({ state: "validated", form_url: FORM, send_authorized: true });
     const failed = aRow({ id: 2, offer_id: 2, title: "Magasinier", state: "validated", form_url: FORM, send_error: "send_not_confirmed", cause: stepFailed });
     await open(applicationsRoutes({ waiting: [queued, failed] }), language);

@@ -20,7 +20,7 @@ const READ_AGAIN = ["drafted", "answers_checked", "filled", "reviewed"];
 // The states a row words its own way (applications.where.*); any other keeps the state's words.
 const WHERE: Record<string, string> = { created: "created", drafted: "drafted", filled: "filled", reviewed: "filled", form_checked: "filled" };
 
-/** An application to finalize on one row: where it stands and « Reprendre », the rest behind « ⋯ ». */
+/** An application to finalize on one row: where it stands and Resume, the rest behind More actions. */
 export default function ApplicationRow({
   row,
   extensionConnected,
@@ -70,7 +70,7 @@ export default function ApplicationRow({
     cause === "questions_missing" || cause === "sentences_flagged"
       ? t(`applications.cause.${cause}.${row.cause?.count === 1 ? "one" : "other"}`, { n: row.cause?.count ?? 0 })
       : cause === "closed"
-        ? (row.form_agent_reason ?? t("applications.offer_closed"))
+        ? ((row.offer_closed ? null : row.form_agent_reason) ?? t("applications.offer_closed"))
         : cause === "cap"
           ? row.waiting_on && t(`applications.agent.waiting_on.${row.waiting_on.cap}`, { n: row.waiting_on.count, max: row.waiting_on.max })
           : cause && t(`applications.cause.${cause}`);
@@ -86,7 +86,7 @@ export default function ApplicationRow({
   const canDrop = id !== null && !sent && row.state !== "dropped";
   const canAskForTab = canDrop && !row.offer_closed && row.state !== "validated";
   const [asking, setAsking] = useState(false);
-  // Why the last « Reprendre » did not go through: the extension not there, a refusal's code, or "".
+  // Why the last Resume did not go through: the extension not there, a refusal's code, or "".
   const [askStopped, setAskStopped] = useState<"offline" | { code: string } | null>(null);
   // « J'ai postulé »: asked first, as a send cannot be taken back (ADR 0003).
   const [confirmSent, setConfirmSent] = useState(false);
